@@ -1,0 +1,105 @@
+import { createClient } from "@/lib/supabase/server";
+import { Card, PageHeader, Pill } from "@/components/ui";
+
+const STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = {
+  in_progress: { label: "In progress", tone: "navy" },
+  at_risk: { label: "At risk", tone: "amber" },
+  on_hold: { label: "On hold", tone: "muted" },
+  to_do: { label: "To do", tone: "muted" },
+  waitlist: { label: "Waitlist", tone: "muted" },
+  completed: { label: "Completed", tone: "muted" },
+};
+const ORDER = ["at_risk", "in_progress", "to_do", "on_hold", "waitlist", "completed"];
+const CAPACITY = 40;
+
+type Row = {
+  id: string;
+  name: string;
+  email: string | null;
+  status: string;
+  phase: string | null;
+  nutrition_phase: string | null;
+  current_week: number | null;
+  paid_till: string | null;
+  auth_user_id: string | null;
+};
+
+function fmtDate(d: string | null) {
+  if (!d) return "—";
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(d));
+}
+
+export default async function CoachClientsPage() {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("clients")
+    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id")
+    .order("name");
+  const clients = ((data ?? []) as Row[]).sort(
+    (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name)
+  );
+  const active = clients.filter((c) => c.status === "in_progress" || c.status === "at_risk").length;
+  const today = new Date().toISOString().slice(0, 10);
+
+  return (
+    <>
+      <PageHeader
+        title="Clients"
+        aside={
+          <p className="pt-1 text-right text-sm text-muted">
+            <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
+          </p>
+        }
+      />
+
+      {clients.length === 0 ? (
+        <Card className="text-center text-sm text-muted">No clients yet. They&apos;re imported in Phase 3.</Card>
+      ) : (
+        <Card className="overflow-hidden p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-line bg-paper text-xs uppercase tracking-wider text-muted">
+                <tr>
+                  <th className="px-4 py-2 font-semibold">Client</th>
+                  <th className="px-4 py-2 font-semibold">Status</th>
+                  <th className="px-4 py-2 font-semibold">Week</th>
+                  <th className="px-4 py-2 font-semibold">Phase</th>
+                  <th className="px-4 py-2 font-semibold">Nutrition</th>
+                  <th className="px-4 py-2 font-semibold">Paid till</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {clients.map((c) => {
+                  const s = STATUS[c.status] ?? { label: c.status, tone: "muted" as const };
+                  const overdue = c.paid_till !== null && c.paid_till < today;
+                  return (
+                    <tr key={c.id}>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-ink">{c.name}</p>
+                        <p className="text-xs text-muted">
+                          {c.email ?? "no email"}
+                          {!c.auth_user_id && c.email ? " · not signed in yet" : ""}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3"><Pill tone={s.tone}>{s.label}</Pill></td>
+                      <td className="px-4 py-3 text-ink">{c.current_week ?? "—"}</td>
+                      <td className="px-4 py-3 text-ink">{c.phase ?? "—"}</td>
+                      <td className="px-4 py-3 text-ink">{c.nutrition_phase ?? "—"}</td>
+                      <td className={`px-4 py-3 ${overdue ? "font-semibold text-[#9A5419]" : "text-ink"}`}>
+                        {fmtDate(c.paid_till)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      <p className="mt-3 text-xs text-muted">
+        Client pages (logs, feedback, notes, videos) and the program builder arrive in Phase 2.
+      </p>
+    </>
+  );
+}

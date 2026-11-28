@@ -3,14 +3,29 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-export default function LoginForm() {
+export default function LoginForm({ initialError }: { initialError?: string }) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
-    "idle"
+    initialError ? "error" : "idle"
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  const redirectTo = () => `${window.location.origin}/auth/callback`;
+
+  async function handleGoogle() {
+    setError(null);
+    const supabase = createClient();
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: redirectTo() },
+    });
+    if (error) {
+      setStatus("error");
+      setError(error.message);
+    }
+  }
+
+  async function handleEmail(e: React.FormEvent) {
     e.preventDefault();
     setStatus("sending");
     setError(null);
@@ -18,9 +33,7 @@ export default function LoginForm() {
     const supabase = createClient();
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-      },
+      options: { emailRedirectTo: redirectTo(), shouldCreateUser: true },
     });
 
     if (error) {
@@ -33,37 +46,79 @@ export default function LoginForm() {
 
   if (status === "sent") {
     return (
-      <p className="text-center text-sm text-ink/70">
-        Check your email for a sign-in link — tap it on this phone and
-        you&apos;ll land back here, signed in.
-      </p>
+      <div className="rounded-2xl border border-line bg-white p-5 text-center">
+        <p className="font-medium text-ink">Check your email</p>
+        <p className="mt-1 text-sm text-muted">
+          We sent a sign-in link to <span className="text-ink">{email}</span>.
+          Open it on this phone and you&apos;ll land back here, signed in.
+        </p>
+        <button
+          onClick={() => setStatus("idle")}
+          className="mt-4 text-sm text-navy underline underline-offset-2"
+        >
+          Use a different email
+        </button>
+      </div>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-      <label className="text-sm font-medium text-ink" htmlFor="email">
-        Email
-      </label>
-      <input
-        id="email"
-        type="email"
-        required
-        autoComplete="email"
-        inputMode="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="you@example.com"
-        className="rounded-lg border border-black/10 bg-white px-4 py-3 text-base outline-none focus:border-accent"
-      />
+    <div className="flex flex-col gap-4">
       <button
-        type="submit"
-        disabled={status === "sending"}
-        className="rounded-lg bg-accent px-4 py-3 text-base font-medium text-white disabled:opacity-60"
+        type="button"
+        onClick={handleGoogle}
+        className="flex items-center justify-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-base font-medium text-ink active:bg-paper"
       >
-        {status === "sending" ? "Sending…" : "Send sign-in link"}
+        <GoogleMark />
+        Continue with Google
       </button>
-      {error && <p className="text-sm text-red-600">{error}</p>}
-    </form>
+
+      <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted">
+        <span className="h-px flex-1 bg-line" />
+        or
+        <span className="h-px flex-1 bg-line" />
+      </div>
+
+      <form onSubmit={handleEmail} className="flex flex-col gap-3">
+        <label className="text-sm font-medium text-ink" htmlFor="email">
+          Email
+        </label>
+        <input
+          id="email"
+          type="email"
+          required
+          autoComplete="email"
+          inputMode="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          className="rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-navy"
+        />
+        <button
+          type="submit"
+          disabled={status === "sending"}
+          className="rounded-xl bg-navy px-4 py-3 text-base font-medium text-white disabled:opacity-60"
+        >
+          {status === "sending" ? "Sending…" : "Email me a sign-in link"}
+        </button>
+      </form>
+
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }

@@ -64,7 +64,8 @@ Gaps to fix before building on it:
   - `templates`: your beginner/intermediate/advanced linear-periodisation files, as data
   - `programs` → `weeks`: adds start date, status draft / pending approval / live, phase label, important instructions
   - Under each week:
-    - `sessions` → `exercise_prescriptions` → `set_prescriptions`. Progressed cells are flagged so the app can highlight them green, like your sheets.
+    - `sessions` → `exercise_prescriptions` (sets/reps/weight/rest per exercise, as on the Week tab). Progressed cells are flagged (`progressed_fields`) so the app highlights them green, like your sheets.
+    - `schedule_days`: the Day 1–7 grid, with Set A/B mobility and the session for each day
     - `cardio_prescriptions` (mode, day, type, duration, work:rest, intensity)
     - `mobility_prescriptions`
 - **Logging:**
@@ -84,7 +85,7 @@ Gaps to fix before building on it:
 
 ## Build phases
 
-### Phase 0 — Foundations (≈1 week)
+### Phase 0 — Foundations (≈1 week) — code done 2026-11-28; account steps in SETUP.md
 - git + GitHub + Vercel preview deploys. Separate Supabase **staging** and **production** projects.
 - Schema v2 migration, coach role + RLS, seed with test data.
 - Google sign-in.

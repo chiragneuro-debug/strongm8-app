@@ -1,16 +1,25 @@
+import Logo from "@/components/brand/logo";
 import LoginForm from "./login-form";
 
-export default function LoginPage() {
+const ERRORS: Record<string, string> = {
+  auth: "That sign-in link didn't work — it may have expired. Try again below.",
+};
+
+export default function LoginPage({
+  searchParams,
+}: {
+  searchParams: { error?: string };
+}) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-6">
+    <main className="flex min-h-screen flex-col items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <h1 className="mb-1 text-center text-2xl font-semibold text-ink">
-          StrongM8
-        </h1>
-        <p className="mb-8 text-center text-sm text-ink/60">
-          Sign in to see this week&apos;s plan.
-        </p>
-        <LoginForm />
+        <div className="mb-8 flex flex-col items-center gap-2 text-center">
+          <Logo size="lg" />
+          <p className="text-sm text-muted">
+            Your training, check-ins and coach, in one place.
+          </p>
+        </div>
+        <LoginForm initialError={searchParams.error ? ERRORS[searchParams.error] ?? ERRORS.auth : undefined} />
       </div>
     </main>
   );

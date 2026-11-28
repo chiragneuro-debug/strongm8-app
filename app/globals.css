@@ -4,6 +4,11 @@
 
 html,
 body {
-  background-color: #fafaf9;
-  color: #111318;
+  background-color: #f6f7f9;
+  color: #1c2630;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
 }

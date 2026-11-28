@@ -4,7 +4,7 @@ import RegisterServiceWorker from "./register-sw";
 
 export const metadata: Metadata = {
   title: "StrongM8",
-  description: "Your training plan, logging and check-ins, in one place.",
+  description: "Your training, check-ins and coach, in one place.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -14,9 +14,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#2f6b4f",
+  themeColor: "#2B4C7E",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -26,7 +27,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen">
+      <body className="min-h-screen font-sans antialiased">
         {children}
         <RegisterServiceWorker />
       </body>

@@ -1,0 +1,90 @@
+# Phase 0 setup — your part
+
+The code for Phase 0 is done. These steps connect it to your accounts. They take
+about 45 minutes in total. Do them in order. Each step says what you should see
+when it worked.
+
+You'll end up with:
+
+- **Staging**: your existing Supabase project (the one in `.env.local`), used for testing
+- **Production**: a second Supabase project, created later, before the pilot
+
+---
+
+## 1. Update the database (Supabase, ~5 min)
+
+1. Open your project at [supabase.com/dashboard](https://supabase.com/dashboard) → **SQL Editor** → **New query**.
+2. Paste the whole of `supabase/migrations/0002_schema_v2.sql` and click **Run**.
+   ✅ "Success. No rows returned."
+3. Open `supabase/seed.sql`. Change `test-client@example.com` (near the top) to an email inbox you can open that **isn't** chirag@strongm8.com. A Gmail alias works, e.g. `yourname+test@gmail.com`.
+4. Paste the edited seed into a new query and **Run**.
+   ✅ In **Table Editor → clients**, there's a "Test Client" row with your test email.
+
+> This adds you as the coach (chirag@strongm8.com) and a test client with a live Week 1. A draft Week 2 is included too, to prove that clients can't see drafts.
+
+## 2. Allow sign-in links back to the app (Supabase, ~2 min)
+
+**Authentication → URL Configuration**:
+
+- **Site URL**: `https://app.strongm8.com`
+- **Redirect URLs**, add all three:
+  - `http://localhost:3000/auth/callback`
+  - `https://app.strongm8.com/auth/callback`
+  - `https://*-strongm8.vercel.app/auth/callback` (Vercel test previews; adjust the team name in step 5 if it differs)
+
+## 3. Google sign-in (Google Cloud + Supabase, ~15 min)
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com), signed in as chirag@strongm8.com. Create a project called **StrongM8 App**.
+   (Phase 5 reuses this project for Calendar booking.)
+2. **APIs & Services → OAuth consent screen**:
+   - User type **External**, app name **StrongM8**, support email chirag@strongm8.com
+   - App domain `strongm8.com`
+   - Scopes: leave the defaults (email, profile, openid)
+   - Publish the app, so it's not stuck in "Testing" and limited to test users
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - Type **Web application**, name **StrongM8 Supabase**
+   - **Authorized redirect URI**: copy it from Supabase → **Authentication → Sign In / Providers → Google** (it looks like `https://<your-project>.supabase.co/auth/v1/callback`)
+4. Copy the **Client ID** and **Client secret** into that same Supabase Google provider page, turn it **on**, and **Save**.
+   ✅ The Google provider shows as Enabled.
+
+## 4. Code on GitHub (~5 min)
+
+1. Create a **private** repository at [github.com/new](https://github.com/new) called `strongm8-app`. Don't add a README.
+2. Tell me the repository address. I'll connect this folder and push the code. (Your `.env.local` keys are excluded and never uploaded.)
+
+## 5. Hosting on Vercel (~10 min)
+
+1. At [vercel.com](https://vercel.com), sign in with GitHub. Then **Add New → Project** → import `strongm8-app`. Vercel detects Next.js automatically.
+2. Before deploying, open **Environment Variables** and add the same two values as your `.env.local`:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. **Deploy**.
+   ✅ You get a `*.vercel.app` link that shows the StrongM8 sign-in page.
+4. Choose the **Pro** plan (≈$20/month). The free plan isn't allowed for commercial use.
+
+## 6. app.strongm8.com (~5 min + DNS wait)
+
+1. In Vercel, go to **Project → Settings → Domains** and add `app.strongm8.com`.
+2. Vercel shows a **CNAME** record (`app` → `cname.vercel-dns.com`). Add it wherever strongm8.com's DNS is managed, e.g. your domain registrar or website host.
+   ✅ Within minutes to a few hours, `https://app.strongm8.com` shows the sign-in page.
+
+## 7. Try it
+
+1. On your phone, open `https://app.strongm8.com` → **Continue with Google** as chirag@strongm8.com.
+   ✅ You land on the **Clients** console and see "Test Client".
+2. Sign out, then sign in with the test email (Google or email link).
+   ✅ You land on **Today**, and **Plan** shows Week 1 only (no draft Week 2).
+3. Add it to your home screen:
+   - iPhone: Share → Add to Home Screen
+   - Android: the install prompt
+
+   ✅ It opens full-screen with the placeholder S8 icon.
+
+Tell me anything that doesn't match the ✅ lines.
+
+---
+
+## Later (not needed yet)
+
+- **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.
+- **Supabase Pro** (≈$25/month): before videos are uploaded in Phase 4.

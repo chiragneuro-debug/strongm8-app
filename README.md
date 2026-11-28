@@ -1,82 +1,58 @@
-# StrongM8 — Phase 1 thin slice
+# StrongM8 app
 
-This is the first working piece of the client app from the Phase 1 Plan doc:
-**sign in by email, see this week's sessions and exercises.** Nothing else
-yet, on purpose — logging, diet, feedback and your coach view come next, in
-the order the plan lays out.
+The StrongM8 client app and coach console. Clients get their weekly plan, log
+training, weight and nutrition, chat with Chirag, book calls and see their
+progress. Chirag builds and approves programs and reviews everything.
 
-It's a Next.js app that works as an installable web app (PWA) on a phone, backed
-by Supabase (database + login).
+It's an installable web app (PWA) built with Next.js, hosted on Vercel, with
+Supabase as the database and login.
 
-## 1. Set up Supabase
+- **[PLAN.md](PLAN.md):** the full build plan, phase by phase, and every product decision
+- **[SETUP.md](SETUP.md):** account setup steps (Supabase, Google sign-in, GitHub, Vercel, domain)
 
-1. Create a free project at [supabase.com](https://supabase.com) (use an
-   account you control, not a developer's personal one).
-2. In the project's **SQL Editor**, paste and run `supabase/migrations/0001_init.sql`.
-   This creates every table from the Data model section of the plan, plus the
-   security rules that keep each client seeing only their own data.
-3. (Optional, recommended for a first look) Paste and run `supabase/seed.sql`
-   — it creates one "Test Client" with a live week and two exercises, so there's
-   something real to see immediately.
-4. Go to **Authentication -> Providers** and make sure **Email** is enabled
-   (it is by default). No password needed — clients sign in with a one-tap
-   email link (a "magic link"), so there's nothing for them to forget.
-5. Go to **Authentication -> Users** and create a user with your own email
-   (click **Add user -> Create new user**, or just sign in once from the app
-   and it'll appear here). Copy that user's **UID**.
-6. Back in the SQL Editor, link that login to the test client:
-   ```sql
-   update public.clients set auth_user_id = '<paste-the-UID>'
-   where name = 'Test Client';
-   ```
-7. Go to **Project Settings -> API** and copy the **Project URL** and the
-   **anon public** key — you'll need both next.
-
-## 2. Run it locally
-
-```bash
-npm install
-cp .env.local.example .env.local
-# paste your Project URL and anon key into .env.local
-npm run dev
-```
-
-Open http://localhost:3000, sign in with the email you linked above, open the
-magic link from your inbox, and you should land on the week view.
-
-## 3. Deploy it
-
-1. Push this folder to a GitHub repo (or ask whoever's building it to).
-2. Create a project at [vercel.com](https://vercel.com) (again, an account
-   you control) and import that repo. Vercel auto-detects Next.js — no config
-   needed.
-3. In the Vercel project's **Settings -> Environment Variables**, add
-   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` with the
-   same values as your `.env.local`.
-4. Deploy. You'll get a `*.vercel.app` URL — open it on your own phone and add
-   it to your home screen (Share -> Add to Home Screen on iPhone, or the
-   install prompt on Android) to see it as an installed app.
-
-## What's deliberately not here yet
-
-Per the plan's build order, this slice stops at "see this week." Not built:
-logging a set, weight, diet or feedback; the coach admin view; linking new
-clients to their ClickUp record automatically (for now, link `auth_user_id`
-by hand, as above, for each pilot client). Each of those is a contained next
-step on top of this same schema and auth setup — nothing here needs to be
-rebuilt to add them.
-
-## Project layout
+## Where things are (Phase 0)
 
 ```
 app/
-  login/            email sign-in (magic link)
-  auth/callback/     exchanges the magic-link code for a session
-  week/              the main client-facing view
-lib/supabase/        browser + server Supabase clients
-middleware.ts         keeps the session fresh, redirects signed-out visitors to /login
+  login/               Google sign-in + email link
+  auth/callback/       finishes sign-in, links the login to a client/coach by email
+  welcome/             signed in but email not on a client record yet
+  (client)/            client app: today, plan, progress, chat, me (bottom tabs)
+  coach/               coach console: clients, programs, inbox, calendar
+  icons/, apple-icon   placeholder app icons (generated)
+components/
+  brand/logo.tsx       PLACEHOLDER wordmark: swap here for the new logo
+  program-blocks.tsx   exercise / session / cardio / mobility display
+  tab-bar.tsx, ui.tsx  navigation and shared UI
+lib/
+  auth.ts              who's signed in (coach / client / none)
+  program.ts           loads a client's current live week
+  supabase/            browser + server database clients
 supabase/
-  migrations/0001_init.sql   the full Phase 1 schema + row-level security
-  seed.sql                   optional sample data
-public/manifest.json  PWA manifest (placeholder icons — swap public/icons/*.png for real ones anytime)
+  migrations/0001_init.sql      v1 schema
+  migrations/0002_schema_v2.sql full v2 schema + security rules (Phase 0)
+  seed.sql                      test data (staging only)
+tailwind.config.ts     colour palette (navy / amber), in one place
 ```
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://localhost:3000. It needs `.env.local` with
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (see
+`.env.local.example`).
+
+## Security model
+
+Every table has row-level security:
+
+- **Clients** see only their own rows, and only **live** weeks (never drafts).
+- **Coach-only data** (coach notes, the health register's coach fields, AI drafts, templates, waitlist) has no client access at all. Clients see restrictions only through the friendly `my_restrictions` view.
+- **The coach** (anyone in the `coaches` table) has full access.
+- **Signed-out visitors** get nothing.
+
+Logins are linked to records by verified email on first sign-in.
