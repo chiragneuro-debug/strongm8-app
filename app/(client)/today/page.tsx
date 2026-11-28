@@ -88,20 +88,54 @@ export default async function TodayPage() {
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as never[] }),
     supabase.from("weekly_feedback").select("id").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
-    session
-      ? supabase
-          .from("logged_sets")
-          .select("exercise_prescription_id")
-          .in("exercise_prescription_id", session.exercise_prescriptions.map((e) => e.id))
-      : Promise.resolve({ data: [] as never[] }),
+    supabase
+      .from("logged_sets")
+      .select("exercise_prescription_id")
+      .in("exercise_prescription_id", week.sessions.flatMap((x) => x.exercise_prescriptions.map((e) => e.id))),
   ]);
 
   const mobilityDone = new Set((mobilityRes.data ?? []).map((m) => m.set_label));
   const cardioLog = (id: string) =>
     ((cardioRes.data ?? []) as (CardioLog & { cardio_prescription_id: string })[]).find((l) => l.cardio_prescription_id === id) ?? null;
-  const setsLogged = (setsRes.data ?? []).length;
-  const setsTotal = session?.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0) ?? 0;
+  // Sets logged / prescribed for every session this week
+  const loggedIds = (setsRes.data ?? []).map((r) => r.exercise_prescription_id);
+  const sessionProgress = (x: (typeof week.sessions)[number]) => {
+    const ids = new Set(x.exercise_prescriptions.map((e) => e.id));
+    return {
+      logged: loggedIds.filter((id) => ids.has(id)).length,
+      total: x.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0),
+    };
+  };
+  const { logged: setsLogged, total: setsTotal } = session ? sessionProgress(session) : { logged: 0, total: 0 };
+  const otherSessions = week.sessions.filter((x) => x.id !== session?.id);
   const feedbackDue = !feedbackRes.data && day !== null && day >= 6;
+
+  const sessionsList = otherSessions.length > 0 && (
+          <Card>
+            <SectionTitle>{session ? "Other sessions this week" : "Train a session"}</SectionTitle>
+            <ul className="divide-y divide-line">
+              {otherSessions.map((x) => {
+                const p = sessionProgress(x);
+                const done = p.logged >= p.total && p.total > 0;
+                return (
+                  <li key={x.id}>
+                    <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 py-2.5">
+                      <span>
+                        <span className="font-semibold text-ink">{x.label}</span>
+                        <span className="block text-xs text-muted">
+                          {p.logged ? `${p.logged} of ${p.total} sets logged` : `${x.exercise_prescriptions.length} exercises · ${p.total} sets`}
+                        </span>
+                      </span>
+                      <span className={`text-sm font-medium ${done ? "text-muted" : "text-navy"}`}>
+                        {done ? "Done ✓" : p.logged ? "Continue" : "Start"}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+  );
 
   const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: client.timezone }).format(new Date());
 
@@ -137,6 +171,8 @@ export default async function TodayPage() {
             </Link>
           </Card>
         )}
+
+        {!session && sessionsList}
 
         {session && (
           <Link href={`/session/${session.id}`} className="block rounded-2xl border border-line bg-white p-4 active:bg-paper">
@@ -185,6 +221,8 @@ export default async function TodayPage() {
         )}
 
         {checkIn}
+
+        {session && sessionsList}
 
         {!feedbackDue && (
           <Link href="/feedback" className="text-center text-sm font-medium text-navy">
