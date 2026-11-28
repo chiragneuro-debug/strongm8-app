@@ -85,7 +85,7 @@ Gaps to fix before building on it:
 
 ## Build phases
 
-### Phase 0 — Foundations (≈1 week) — code done 2026-11-28; account steps in SETUP.md
+### Phase 0 — Foundations (≈1 week) — ✅ done 2026-11-28, live at app.strongm8.com
 - git + GitHub + Vercel preview deploys. Separate Supabase **staging** and **production** projects.
 - Schema v2 migration, coach role + RLS, seed with test data.
 - Google sign-in.
