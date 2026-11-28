@@ -1,36 +1,107 @@
 import Link from "next/link";
 import { firstName, requireClient } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 import { dayOfWeek, getCurrentWeek, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
-import { CardioItem, MobilityList, SessionBlock } from "@/components/program-blocks";
+import { CardioItem, MobilityList } from "@/components/program-blocks";
+import { CardioLogger, DailyCheckIn, MobilityDone, type CardioLog, type Targets } from "@/components/loggers";
+import WarmCache from "@/components/warm-cache";
 
 export default async function TodayPage() {
-  const viewer = await requireClient();
-  const { client } = viewer;
-  const week = await getCurrentWeek(client.id);
+  const { client } = await requireClient();
+  const supabase = createClient();
+  const today = todayIn(client.timezone);
   const greeting = `Hey ${firstName(client.name)}`;
+
+  const [week, weightRes, nutritionRes, targetsRes] = await Promise.all([
+    getCurrentWeek(client.id),
+    supabase.from("weight_logs").select("weight").eq("client_id", client.id).eq("log_date", today).maybeSingle(),
+    supabase
+      .from("nutrition_logs")
+      .select("calories, protein, carbs, fat, fiber")
+      .eq("client_id", client.id)
+      .eq("log_date", today)
+      .maybeSingle(),
+    supabase
+      .from("nutrition_targets")
+      .select("goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g")
+      .eq("client_id", client.id)
+      .lte("effective_from", today)
+      .order("effective_from", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const s = (x: unknown) => (x == null ? "" : String(x));
+  const checkIn = (
+    <Card>
+      <SectionTitle aside={targetsRes.data?.goal ? <span className="text-xs text-muted">Goal: {targetsRes.data.goal}</span> : undefined}>
+        Today&apos;s check-in
+      </SectionTitle>
+      <DailyCheckIn
+        clientId={client.id}
+        timezone={client.timezone}
+        unit={client.weight_unit}
+        targets={targetsRes.data as Targets}
+        initial={{
+          weight: s(weightRes.data?.weight),
+          calories: s(nutritionRes.data?.calories),
+          protein: s(nutritionRes.data?.protein),
+          carbs: s(nutritionRes.data?.carbs),
+          fat: s(nutritionRes.data?.fat),
+          fiber: s(nutritionRes.data?.fiber),
+        }}
+      />
+    </Card>
+  );
 
   if (!week) {
     return (
       <>
         <PageHeader eyebrow={greeting} title="Today" />
-        <Card className="text-center">
-          <p className="font-medium text-ink">Your plan isn&apos;t live yet</p>
-          <p className="mt-1 text-sm text-muted">Chirag will publish it soon — you&apos;ll see it here.</p>
-        </Card>
+        <div className="flex flex-col gap-4">
+          {checkIn}
+          <Card className="text-center">
+            <p className="font-medium text-ink">Your plan isn&apos;t live yet</p>
+            <p className="mt-1 text-sm text-muted">Chirag will publish it soon. You&apos;ll see it here.</p>
+          </Card>
+        </div>
       </>
     );
   }
 
-  const today = todayIn(client.timezone);
   const day = dayOfWeek(week.start_date, today);
-  const weekOver = day !== null && day > 7;
-  const notStarted = day !== null && day < 1;
-  const scheduled = day && day >= 1 && day <= 7 ? week.schedule.find((d) => d.day_number === day) : undefined;
-  const session = scheduled?.session_id ? week.sessions.find((s) => s.id === scheduled.session_id) : undefined;
+  const inWeek = day !== null && day >= 1 && day <= 7;
+  const scheduled = inWeek ? week.schedule.find((d) => d.day_number === day) : undefined;
+  const session = scheduled?.session_id ? week.sessions.find((x) => x.id === scheduled.session_id) : undefined;
   const mobility = scheduled?.mobility_set ? week.mobility.filter((m) => m.set_label === scheduled.mobility_set) : [];
-  const cardio = day ? week.cardio.filter((c) => c.day_number === day) : [];
+  const cardio = inWeek ? week.cardio.filter((c) => c.day_number === day) : [];
   const restDay = scheduled && !session && cardio.length === 0;
+
+  const [mobilityRes, cardioRes, feedbackRes, setsRes] = await Promise.all([
+    supabase.from("mobility_logs").select("set_label").eq("client_id", client.id).eq("log_date", today),
+    cardio.length
+      ? supabase
+          .from("cardio_logs")
+          .select("id, cardio_prescription_id, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
+          .in("cardio_prescription_id", cardio.map((c) => c.id))
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
+    supabase.from("weekly_feedback").select("id").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
+    session
+      ? supabase
+          .from("logged_sets")
+          .select("exercise_prescription_id")
+          .in("exercise_prescription_id", session.exercise_prescriptions.map((e) => e.id))
+      : Promise.resolve({ data: [] as never[] }),
+  ]);
+
+  const mobilityDone = new Set((mobilityRes.data ?? []).map((m) => m.set_label));
+  const cardioLog = (id: string) =>
+    ((cardioRes.data ?? []) as (CardioLog & { cardio_prescription_id: string })[]).find((l) => l.cardio_prescription_id === id) ?? null;
+  const setsLogged = (setsRes.data ?? []).length;
+  const setsTotal = session?.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0) ?? 0;
+  const feedbackDue = !feedbackRes.data && day !== null && day >= 6;
 
   const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: client.timezone }).format(new Date());
 
@@ -38,19 +109,26 @@ export default async function TodayPage() {
     <>
       <PageHeader
         eyebrow={greeting}
-        title={day && day >= 1 && day <= 7 ? `Day ${day} of Week ${week.week_number}` : `Week ${week.week_number}`}
+        title={inWeek ? `Day ${day} of Week ${week.week_number}` : `Week ${week.week_number}`}
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
 
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
-        {(weekOver || notStarted || day === null) && (
+        {feedbackDue && (
+          <Link href="/feedback" className="block rounded-2xl bg-navy px-4 py-3 text-white">
+            <p className="font-semibold">Weekly check-in due</p>
+            <p className="text-sm text-white/80">9 quick questions about your week. Takes 2 minutes.</p>
+          </Link>
+        )}
+
+        {!inWeek && (
           <Card>
             <p className="font-medium text-ink">
-              {weekOver
+              {day !== null && day > 7
                 ? "This week's plan is done. Your next week will appear here once Chirag publishes it."
-                : notStarted
+                : day !== null && day < 1
                   ? "Your week hasn't started yet."
                   : "Pick a session from your plan for today."}
             </p>
@@ -60,36 +138,62 @@ export default async function TodayPage() {
           </Card>
         )}
 
-        {restDay && (
-          <Card>
-            <p className="font-medium text-ink">No session or cardio today.</p>
-            <p className="mt-1 text-sm text-muted">Recover well — mobility below if it&apos;s on the plan.</p>
-          </Card>
-        )}
-
-        {mobility.length > 0 && (
-          <Card>
-            <SectionTitle>Mobility · Set {scheduled?.mobility_set}</SectionTitle>
-            <MobilityList items={mobility} />
-          </Card>
-        )}
-
         {session && (
-          <Card>
-            <SessionBlock session={session} />
-            <p className="mt-4 rounded-xl bg-paper px-3 py-2 text-center text-sm text-muted">
-              Logging your sets arrives with the next update.
-            </p>
-          </Card>
+          <Link href={`/session/${session.id}`} className="block rounded-2xl border border-line bg-white p-4 active:bg-paper">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Training</p>
+            <div className="mt-1 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-lg font-bold text-ink">{session.label}</p>
+                <p className="text-sm text-muted">
+                  {session.exercise_prescriptions.length} exercises · {setsLogged ? `${setsLogged} of ${setsTotal} sets logged` : `${setsTotal} sets`}
+                </p>
+              </div>
+              <span className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white">
+                {setsLogged === 0 ? "Start" : setsLogged >= setsTotal ? "Review" : "Continue"}
+              </span>
+            </div>
+          </Link>
         )}
 
         {cardio.map((c) => (
           <Card key={c.id}>
             <SectionTitle>Cardio</SectionTitle>
             <CardioItem c={c} />
+            <CardioLogger clientId={client.id} timezone={client.timezone} prescriptionId={c.id} mode={c.mode} existing={cardioLog(c.id)} />
           </Card>
         ))}
+
+        {mobility.length > 0 && scheduled?.mobility_set && (
+          <Card>
+            <SectionTitle>Mobility · Set {scheduled.mobility_set}</SectionTitle>
+            <MobilityList items={mobility} />
+            <MobilityDone
+              clientId={client.id}
+              weekId={week.id}
+              timezone={client.timezone}
+              setLabel={scheduled.mobility_set}
+              initiallyDone={mobilityDone.has(scheduled.mobility_set)}
+            />
+          </Card>
+        )}
+
+        {restDay && (
+          <Card>
+            <p className="font-medium text-ink">No session or cardio today.</p>
+            <p className="mt-1 text-sm text-muted">Recover well, and do your mobility if it&apos;s on the plan.</p>
+          </Card>
+        )}
+
+        {checkIn}
+
+        {!feedbackDue && (
+          <Link href="/feedback" className="text-center text-sm font-medium text-navy">
+            {feedbackRes.data ? "Edit this week's check-in answers" : "Fill in this week's check-in early"}
+          </Link>
+        )}
       </div>
+
+      <WarmCache urls={["/plan", "/feedback", ...week.sessions.map((x) => `/session/${x.id}`)]} />
     </>
   );
 }

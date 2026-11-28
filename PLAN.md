@@ -95,7 +95,7 @@ Gaps to fix before building on it:
 - StrongM8 visual style. Colours from your approved PDF palette: navy #2B4C7E, amber #E08A3C.
 - Placeholder wordmark and app icon, kept in one place so the new logo is a single-file swap.
 
-### Phase 1 — Client training core (≈2 weeks)
+### Phase 1 — Client training core (≈2 weeks) — built 2026-11-28, awaiting phone test
 - **Today screen:** today's session from your Set A / Set B schedule, warm-up, then each exercise. Shows prescribed sets/reps/weight/rest, video link, instructions, and "last time you did…" from previous logs.
 - **Logging:**
   - Set-by-set: reps, weight (kg/lb, stored with unit), RIR, notes; rest timer; edit/undo

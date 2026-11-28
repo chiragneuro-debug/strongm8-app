@@ -1,4 +1,5 @@
 import TabBar, { type Tab } from "@/components/tab-bar";
+import SyncStatus from "@/components/sync-status";
 import { requireClient } from "@/lib/auth";
 
 const TABS: Tab[] = [
@@ -16,6 +17,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <main className="mx-auto min-h-screen max-w-md px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))]">
         {children}
       </main>
+      <SyncStatus />
       <TabBar tabs={TABS} />
     </>
   );

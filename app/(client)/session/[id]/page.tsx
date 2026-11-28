@@ -1,0 +1,66 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireClient } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import type { Session } from "@/lib/program";
+import type { LoggedSet } from "@/lib/logging";
+import SessionLogger from "./session-logger";
+
+export default async function SessionPage({ params }: { params: { id: string } }) {
+  const { client } = await requireClient();
+  const supabase = createClient();
+
+  // RLS only returns sessions from this client's LIVE weeks.
+  const { data } = await supabase
+    .from("sessions")
+    .select(
+      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index )"
+    )
+    .eq("id", params.id)
+    .maybeSingle();
+  if (!data) notFound();
+
+  const session = data as unknown as Session & { week_id: string; weeks: { week_number: number } | null };
+  const exercises = [...session.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index);
+  const ids = exercises.map((e) => e.id);
+  const names = Array.from(new Set(exercises.map((e) => e.exercise_name)));
+
+  const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
+  const [{ data: logged }, { data: history }] = await Promise.all([
+    supabase.from("logged_sets").select(cols).in("exercise_prescription_id", ids),
+    supabase
+      .from("logged_sets")
+      .select(`${cols}, exercise_prescriptions!inner ( exercise_name )`)
+      .in("exercise_prescriptions.exercise_name", names)
+      .not("exercise_prescription_id", "in", `(${ids.join(",")})`)
+      .order("session_date", { ascending: false })
+      .limit(400),
+  ]);
+
+  // Most recent previous session's sets, per exercise name
+  const lastTime: Record<string, LoggedSet[]> = {};
+  const lastDate: Record<string, string> = {};
+  for (const row of (history ?? []) as unknown as (LoggedSet & { exercise_prescriptions: { exercise_name: string } })[]) {
+    const name = row.exercise_prescriptions.exercise_name;
+    if (!lastDate[name]) lastDate[name] = row.session_date;
+    if (row.session_date === lastDate[name]) (lastTime[name] ??= []).push(row);
+  }
+  Object.values(lastTime).forEach((sets) => sets.sort((a, b) => a.set_number - b.set_number));
+
+  return (
+    <>
+      <Link href="/plan" className="text-sm font-medium text-navy">
+        ← Week {session.weeks?.week_number ?? ""}
+      </Link>
+      <SessionLogger
+        clientTimezone={client.timezone}
+        defaultUnit={client.weight_unit}
+        session={{ id: session.id, label: session.label, warmup: session.warmup, cooldown: session.cooldown }}
+        exercises={exercises}
+        logged={(logged ?? []) as LoggedSet[]}
+        lastTime={lastTime}
+        lastDate={lastDate}
+      />
+    </>
+  );
+}

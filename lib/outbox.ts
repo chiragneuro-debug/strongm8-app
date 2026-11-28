@@ -1,0 +1,137 @@
+"use client";
+
+// Offline-first save queue. Every write from the client app goes through here:
+// it's stored on the phone first, then sent to Supabase as soon as there's a
+// connection. Writes are upserts/deletes keyed so that retrying is harmless.
+
+import { createClient } from "@/lib/supabase/client";
+
+type Upsert = {
+  kind: "upsert";
+  table: string;
+  row: Record<string, unknown>;
+  onConflict: string;
+};
+type Delete = {
+  kind: "delete";
+  table: string;
+  match: Record<string, string | number>;
+};
+export type Op = (Upsert | Delete) & { key: string; queuedAt: number };
+
+const STORAGE_KEY = "sm8-outbox-v1";
+type Status = { pending: number; syncing: boolean; lastError: string | null };
+let status: Status = { pending: 0, syncing: false, lastError: null };
+const listeners = new Set<(s: Status) => void>();
+
+function read(): Op[] {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+function write(ops: Op[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(ops));
+  } catch {
+    // Storage full or blocked: the op stays in memory for this page only.
+  }
+  setStatus({ pending: ops.length });
+}
+
+function setStatus(patch: Partial<Status>) {
+  status = { ...status, ...patch };
+  listeners.forEach((l) => l(status));
+}
+
+export function subscribe(listener: (s: Status) => void) {
+  listeners.add(listener);
+  listener({ ...status, pending: read().length });
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+// Queue a write. A newer write with the same key replaces an older unsent one
+// (e.g. editing the same set twice offline sends only the final values).
+function enqueue(op: Upsert | Delete, key: string) {
+  const full = { ...op, key, queuedAt: Date.now() } as Op;
+  const ops = read().filter((o) => o.key !== key);
+  ops.push(full);
+  write(ops);
+  void flush();
+}
+
+export function saveRow(table: string, row: Record<string, unknown>, onConflict: string, key: string) {
+  enqueue({ kind: "upsert", table, row, onConflict }, key);
+}
+
+export function deleteRow(table: string, match: Record<string, string | number>, key: string) {
+  enqueue({ kind: "delete", table, match }, key);
+}
+
+let flushing: Promise<void> | null = null;
+
+export function flush(): Promise<void> {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    const supabase = createClient();
+    setStatus({ syncing: true });
+    try {
+      for (;;) {
+        const ops = read();
+        if (ops.length === 0) break;
+        const op = ops[0];
+        const res =
+          op.kind === "upsert"
+            ? await supabase.from(op.table).upsert(op.row, { onConflict: op.onConflict })
+            : await supabase.from(op.table).delete().match(op.match);
+
+        if (res.error) {
+          // Network trouble: stop and retry later. A rejected write (bad data
+          // or not allowed) is dropped so it can't block everything behind it.
+          const isNetwork = !res.status || res.status >= 500 || /fetch|network/i.test(res.error.message);
+          if (isNetwork) {
+            setStatus({ lastError: "Offline — saved on your phone" });
+            return;
+          }
+          console.error("StrongM8: dropped a write that the server rejected", op, res.error);
+          setStatus({ lastError: "One change couldn't be saved. Please re-enter it." });
+        } else {
+          setStatus({ lastError: null });
+        }
+        // Remove exactly this op (a newer one with the same key may have arrived meanwhile)
+        write(read().filter((o) => !(o.key === op.key && o.queuedAt === op.queuedAt)));
+      }
+    } catch {
+      setStatus({ lastError: "Offline — saved on your phone" });
+    } finally {
+      setStatus({ syncing: false });
+    }
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+// Unsent values for a key, so screens can show what's been logged offline.
+export function pendingRow(key: string): Record<string, unknown> | null | undefined {
+  const op = read().find((o) => o.key === key);
+  if (!op) return undefined;
+  return op.kind === "upsert" ? op.row : null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => void flush());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void flush();
+  });
+}
+
+// Today's date (YYYY-MM-DD) in a timezone, client-side.
+export function localDate(timezone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date());
+}

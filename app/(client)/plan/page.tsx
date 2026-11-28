@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireClient } from "@/lib/auth";
 import { getCurrentWeek } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
@@ -73,6 +74,12 @@ export default async function PlanPage() {
         {week.sessions.map((s) => (
           <Card key={s.id}>
             <SessionBlock session={s} />
+            <Link
+              href={`/session/${s.id}`}
+              className="mt-4 block rounded-xl bg-navy py-2.5 text-center text-sm font-medium text-white"
+            >
+              Log {s.label}
+            </Link>
           </Card>
         ))}
 

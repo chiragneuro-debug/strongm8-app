@@ -10,6 +10,7 @@ export type ClientRecord = {
   nutrition_phase: string | null;
   current_week: number | null;
   timezone: string;
+  weight_unit: "kg" | "lb";
 };
 
 export type Viewer =
@@ -36,7 +37,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
 
   const { data: client } = await supabase
     .from("clients")
-    .select("id, name, status, phase, nutrition_phase, current_week, timezone")
+    .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit")
     .eq("auth_user_id", user.id)
     .maybeSingle();
   if (client) return { role: "client", ...base, client: client as ClientRecord };

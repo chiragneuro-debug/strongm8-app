@@ -1,0 +1,232 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { pendingRow, saveRow } from "@/lib/outbox";
+
+export type FeedbackValues = {
+  resistance_done: Tri | null;
+  resistance_comment: string | null;
+  cardio_done: Tri | null;
+  cardio_comment: string | null;
+  mobility_done: Tri | null;
+  mobility_comment: string | null;
+  exercise_problems: boolean | null;
+  exercise_problems_comment: string | null;
+  weight_goal_progress: boolean | null;
+  weight_goal_comment: string | null;
+  performance: number | null;
+  performance_comment: string | null;
+  sleep: number | null;
+  sleep_comment: string | null;
+  energy: number | null;
+  energy_comment: string | null;
+  anything_else: string | null;
+};
+type Tri = "yes" | "partly" | "no";
+
+const EMPTY: FeedbackValues = {
+  resistance_done: null, resistance_comment: null, cardio_done: null, cardio_comment: null,
+  mobility_done: null, mobility_comment: null, exercise_problems: null, exercise_problems_comment: null,
+  weight_goal_progress: null, weight_goal_comment: null, performance: null, performance_comment: null,
+  sleep: null, sleep_comment: null, energy: null, energy_comment: null, anything_else: null,
+};
+
+// The 9 questions from the WEEKLY FEEDBACK table, in the same order.
+type Q =
+  | { kind: "tri"; field: "resistance_done" | "cardio_done" | "mobility_done"; comment: keyof FeedbackValues; text: string }
+  | { kind: "bool"; field: "exercise_problems" | "weight_goal_progress"; comment: keyof FeedbackValues; text: string; askWhenYes?: boolean }
+  | { kind: "rating"; field: "performance" | "sleep" | "energy"; comment: keyof FeedbackValues; text: string };
+
+const QUESTIONS: Q[] = [
+  { kind: "tri", field: "resistance_done", comment: "resistance_comment", text: "Did you complete all resistance training sessions?" },
+  { kind: "tri", field: "cardio_done", comment: "cardio_comment", text: "Did you complete all cardio sessions?" },
+  { kind: "tri", field: "mobility_done", comment: "mobility_comment", text: "Did you do mobility training this week?" },
+  { kind: "bool", field: "exercise_problems", comment: "exercise_problems_comment", text: "Did you face any problems with any of the exercises?", askWhenYes: true },
+  { kind: "bool", field: "weight_goal_progress", comment: "weight_goal_comment", text: "Did you make any progress towards your weight goal this week?" },
+  { kind: "rating", field: "performance", comment: "performance_comment", text: "How would you rate your performance this week?" },
+  { kind: "rating", field: "sleep", comment: "sleep_comment", text: "How would you rate your sleep this week?" },
+  { kind: "rating", field: "energy", comment: "energy_comment", text: "How would you rate your energy levels this week?" },
+];
+
+function Choice<T extends string | boolean | number>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { label: string; value: T }[];
+  value: T | null;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="mt-2 flex gap-2">
+      {options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={`flex-1 rounded-xl py-2.5 text-sm font-medium ${
+            value === o.value ? "bg-navy text-white" : "border border-line bg-white text-ink"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function FeedbackForm({
+  clientId,
+  weekId,
+  initial,
+}: {
+  clientId: string;
+  weekId: string;
+  initial: FeedbackValues | null;
+}) {
+  const router = useRouter();
+  const key = `feedback:${weekId}`;
+  const [v, setV] = useState<FeedbackValues>({ ...EMPTY, ...(initial ?? {}) });
+  const [openComments, setOpenComments] = useState<Set<string>>(
+    () => new Set(QUESTIONS.filter((q) => initial?.[q.comment]).map((q) => q.comment as string))
+  );
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    const p = pendingRow(key);
+    if (p) setV((cur) => ({ ...cur, ...(p as Partial<FeedbackValues>) }));
+  }, [key]);
+
+  const set = <K extends keyof FeedbackValues>(k: K, val: FeedbackValues[K]) => setV((cur) => ({ ...cur, [k]: val }));
+  const answered = QUESTIONS.filter((q) => v[q.field] != null).length;
+
+  function submit() {
+    const row: Record<string, unknown> = { client_id: clientId, week_id: weekId, submitted_at: new Date().toISOString() };
+    for (const [k, val] of Object.entries(v)) row[k] = typeof val === "string" ? val.trim() || null : val;
+    saveRow("weekly_feedback", row, "client_id,week_id", key);
+    setSent(true);
+    window.scrollTo({ top: 0 });
+  }
+
+  if (sent) {
+    return (
+      <div className="rounded-2xl border border-line bg-white p-6 text-center">
+        <p className="text-lg font-bold text-ink">Thanks! Check-in sent.</p>
+        <p className="mt-1 text-sm text-muted">Chirag will go through it before your weekly call.</p>
+        <div className="mt-5 flex justify-center gap-4">
+          <button onClick={() => setSent(false)} className="text-sm font-medium text-navy">
+            Edit answers
+          </button>
+          <button onClick={() => router.push("/today")} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white">
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 pb-6">
+      {QUESTIONS.map((q, i) => {
+        const showComment =
+          openComments.has(q.comment as string) || (q.kind === "bool" && q.askWhenYes && v[q.field] === true);
+        return (
+          <section key={q.field} className="rounded-2xl border border-line bg-white p-4">
+            <p className="text-sm font-semibold text-ink">
+              <span className="mr-1.5 text-muted">{i + 1}.</span>
+              {q.text}
+            </p>
+
+            {q.kind === "tri" && (
+              <Choice
+                options={[
+                  { label: "Yes", value: "yes" as Tri },
+                  { label: "Partly", value: "partly" as Tri },
+                  { label: "No", value: "no" as Tri },
+                ]}
+                value={v[q.field]}
+                onChange={(val) => set(q.field, val)}
+              />
+            )}
+            {q.kind === "bool" && (
+              <Choice
+                options={[
+                  { label: "Yes", value: true },
+                  { label: "No", value: false },
+                ]}
+                value={v[q.field]}
+                onChange={(val) => set(q.field, val)}
+              />
+            )}
+            {q.kind === "rating" && (
+              <div className="mt-2">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={1}
+                    max={5}
+                    step={0.5}
+                    value={v[q.field] ?? 3}
+                    onChange={(e) => set(q.field, Number(e.target.value))}
+                    // A tap on the default position (3) still counts as an answer
+                    onClick={(e) => set(q.field, Number(e.currentTarget.value))}
+                    aria-label={q.text}
+                    className={`flex-1 accent-navy ${v[q.field] == null ? "opacity-40" : ""}`}
+                  />
+                  <span className="w-12 text-right text-lg font-bold tabular-nums text-ink">
+                    {v[q.field] ?? "–"}
+                    <span className="text-xs font-normal text-muted">/5</span>
+                  </span>
+                </div>
+                <div className="mt-0.5 flex justify-between pr-14 text-[11px] text-muted">
+                  <span>Poor</span>
+                  <span>Great</span>
+                </div>
+              </div>
+            )}
+
+            {showComment ? (
+              <textarea
+                value={(v[q.comment] as string) ?? ""}
+                onChange={(e) => set(q.comment, e.target.value as never)}
+                rows={2}
+                placeholder={q.kind === "bool" && q.askWhenYes ? "Which exercise, and what happened?" : "Comment (optional)"}
+                className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setOpenComments(new Set(openComments).add(q.comment as string))}
+                className="mt-2 text-xs text-muted"
+              >
+                + comment
+              </button>
+            )}
+          </section>
+        );
+      })}
+
+      <section className="rounded-2xl border border-line bg-white p-4">
+        <p className="text-sm font-semibold text-ink">
+          <span className="mr-1.5 text-muted">9.</span>Anything else you would like me to know about?
+        </p>
+        <textarea
+          value={v.anything_else ?? ""}
+          onChange={(e) => set("anything_else", e.target.value)}
+          rows={3}
+          className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
+        />
+      </section>
+
+      <button
+        onClick={submit}
+        disabled={answered < QUESTIONS.length}
+        className="rounded-xl bg-navy py-3 text-base font-medium text-white disabled:opacity-50"
+      >
+        {answered < QUESTIONS.length ? `Answer questions 1-8 to send (${answered}/${QUESTIONS.length})` : "Send check-in"}
+      </button>
+    </div>
+  );
+}
