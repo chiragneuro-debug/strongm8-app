@@ -57,9 +57,26 @@ function ApprovePrice({ s }: { s: BillingState }) {
 }
 
 /** Me: the client's membership at a glance. */
-export async function MembershipCard({ clientId, currency, today, paidTill }: { clientId: string; currency: string; today: string; paidTill: string | null }) {
+export async function MembershipCard({
+  clientId, currency, today, paidTill, status,
+}: { clientId: string; currency: string; today: string; paidTill: string | null; status: string }) {
   const s = await load(clientId, currency, today);
   const m = s?.main;
+  // New clients (accepted, not yet paying) can subscribe here. Existing
+  // clients are linked to the subscription they already have instead.
+  if (!m && s && status === "to_do" && s.currentPrice) {
+    return (
+      <Card>
+        <SectionTitle>Membership</SectionTitle>
+        <p className="text-sm text-ink">
+          Weekly coaching: <b>{fmtMoney(s.currentPrice.amount_minor, s.currentPrice.currency)} a week</b>, paid automatically by UPI Autopay or card. Cancel any time by messaging Chirag.
+        </p>
+        <div className="mt-3">
+          <CheckoutButton purpose="subscribe" label="Subscribe" />
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card>
       <SectionTitle>Membership</SectionTitle>

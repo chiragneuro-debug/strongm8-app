@@ -76,7 +76,7 @@ export default async function MePage() {
 
         <NextCall clientId={client.id} timeZone={client.timezone} />
 
-        <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} />
+        <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} status={client.status} />
 
         <div className="pt-2 text-center">
           <SignOutButton />

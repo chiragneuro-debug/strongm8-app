@@ -9,6 +9,10 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
     initialError ? "error" : "idle"
   );
   const [error, setError] = useState<string | null>(initialError ?? null);
+  // Password sign-in: only for accounts given a password (e.g. the payment
+  // provider's review account). Everyone else uses Google or an email link.
+  const [withPassword, setWithPassword] = useState(false);
+  const [password, setPassword] = useState("");
 
   const redirectTo = () => `${window.location.origin}/auth/callback`;
 
@@ -42,6 +46,21 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
       return;
     }
     setStatus("sent");
+  }
+
+  async function handlePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("sending");
+    setError(null);
+    const supabase = createClient();
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setStatus("error");
+      setError("That email and password don't match.");
+      return;
+    }
+    await supabase.rpc("link_account");
+    window.location.href = "/";
   }
 
   if (status === "sent") {
@@ -102,6 +121,34 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
           {status === "sending" ? "Sending…" : "Email me a sign-in link"}
         </button>
       </form>
+
+      {withPassword ? (
+        <form onSubmit={handlePassword} className="flex flex-col gap-3 border-t border-line pt-4">
+          <label className="text-sm font-medium text-ink" htmlFor="password">
+            Password
+          </label>
+          <input
+            id="password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-navy"
+          />
+          <button
+            type="submit"
+            disabled={status === "sending" || !email}
+            className="rounded-xl border border-navy px-4 py-3 text-base font-medium text-navy disabled:opacity-60"
+          >
+            {status === "sending" ? "Signing in…" : "Sign in with password"}
+          </button>
+        </form>
+      ) : (
+        <button type="button" onClick={() => setWithPassword(true)} className="text-center text-xs text-muted underline underline-offset-2">
+          Have a password? Sign in with it
+        </button>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-700">
