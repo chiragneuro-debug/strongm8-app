@@ -6,6 +6,7 @@ import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { CardioItem, MobilityList } from "@/components/program-blocks";
 import { CardioLogger, DailyCheckIn, MobilityDone, type CardioLog, type Targets } from "@/components/loggers";
 import WarmCache from "@/components/warm-cache";
+import PushSetup from "@/components/push-setup";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
@@ -59,6 +60,7 @@ export default async function TodayPage() {
     return (
       <>
         <PageHeader eyebrow={greeting} title="Today" />
+        <PushSetup compact />
         <div className="flex flex-col gap-4">
           {checkIn}
           <Card className="text-center">
@@ -146,6 +148,7 @@ export default async function TodayPage() {
         title={inWeek ? `Day ${day} of Week ${week.week_number}` : `Week ${week.week_number}`}
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
+      <PushSetup compact />
 
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}

@@ -7,12 +7,14 @@ import WeekReview from "@/components/coach/week-review";
 import Analysis from "@/components/coach/analysis";
 import ProgramActions from "@/components/coach/program-actions";
 import WeeksList from "@/components/coach/weeks-list";
+import MediaTab from "@/components/coach/media-tab";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
 const TABS = [
   ["week", "This week"],
   ["program", "Program"],
   ["analysis", "Analysis"],
+  ["media", "Videos & photos"],
   ["profile", "Notes & details"],
 ] as const;
 
@@ -34,7 +36,12 @@ export default async function CoachClientPage({ params, searchParams }: { params
       <PageHeader
         title={client.name}
         eyebrow={[client.email ?? "no email", !client.auth_user_id ? "not signed in yet" : null].filter(Boolean).join(" · ")}
-        aside={<Pill tone={client.status === "at_risk" ? "amber" : "navy"}>{STATUS[client.status] ?? client.status}</Pill>}
+        aside={
+          <div className="flex flex-col items-end gap-1.5">
+            <Pill tone={client.status === "at_risk" ? "amber" : "navy"}>{STATUS[client.status] ?? client.status}</Pill>
+            <Link href={`/coach/inbox/${client.id}`} className="text-sm font-medium text-navy">Chat →</Link>
+          </div>
+        }
       />
       <div className="-mt-2 mb-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
         <span>Week <b className="text-ink">{client.current_week ?? "–"}</b></span>
@@ -66,6 +73,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         <ProgramTab clientId={client.id} program={program} weeks={weeks} level={client.training_status} />
       )}
       {tab === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
+      {tab === "media" && <MediaTab clientId={client.id} />}
       {tab === "profile" && <ProfileTab client={client} />}
     </>
   );

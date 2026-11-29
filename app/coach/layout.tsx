@@ -2,6 +2,7 @@ import TabBar, { SideNav, type Tab } from "@/components/tab-bar";
 import Logo from "@/components/brand/logo";
 import SignOutButton from "@/components/sign-out-button";
 import { requireCoach } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 
 const TABS: Tab[] = [
   { href: "/coach", label: "Clients", icon: "clients", exact: true },
@@ -12,6 +13,12 @@ const TABS: Tab[] = [
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
   const viewer = await requireCoach();
+  const sb = createClient();
+  const [{ count: unread }, { count: videos }] = await Promise.all([
+    sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", "client").is("read_at", null),
+    sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").is("reviewed_at", null),
+  ]);
+  const tabs = TABS.map((t) => (t.href === "/coach/inbox" ? { ...t, badge: (unread ?? 0) + (videos ?? 0) } : t));
   return (
     <div className="min-h-screen md:flex">
       <aside className="hidden w-56 shrink-0 flex-col gap-6 border-r border-line bg-white px-3 py-5 md:flex">
@@ -19,7 +26,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
           <Logo />
           <p className="mt-0.5 text-xs text-muted">Coach · {viewer.coach.name}</p>
         </div>
-        <SideNav tabs={TABS} />
+        <SideNav tabs={tabs} />
         <div className="mt-auto px-3">
           <SignOutButton />
         </div>
@@ -28,7 +35,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
         {children}
       </main>
       <div className="md:hidden">
-        <TabBar tabs={TABS} />
+        <TabBar tabs={tabs} />
       </div>
     </div>
   );

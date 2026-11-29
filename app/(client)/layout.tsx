@@ -1,6 +1,7 @@
 import TabBar, { type Tab } from "@/components/tab-bar";
 import SyncStatus from "@/components/sync-status";
 import { requireClient } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 
 const TABS: Tab[] = [
   { href: "/today", label: "Today", icon: "today" },
@@ -11,14 +12,21 @@ const TABS: Tab[] = [
 ];
 
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
-  await requireClient();
+  const { client } = await requireClient();
+  const { count } = await createClient()
+    .from("messages")
+    .select("id", { count: "exact", head: true })
+    .eq("client_id", client.id)
+    .eq("sender", "coach")
+    .is("read_at", null);
+  const tabs = TABS.map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
   return (
     <>
       <main className="mx-auto min-h-screen max-w-md px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))]">
         {children}
       </main>
       <SyncStatus />
-      <TabBar tabs={TABS} />
+      <TabBar tabs={tabs} />
     </>
   );
 }

@@ -1,0 +1,241 @@
+"use server";
+
+// Chat, uploads and notifications. Every write runs with the signed-in
+// person's own login, so row-level security decides what they may do. The
+// service-role client is used only to look up who to notify.
+
+import { getViewer } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { coachUserIds, notifyUser, preview, sendPush } from "@/lib/notify";
+
+import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow, type NotificationSettings } from "@/lib/chat";
+
+async function who(clientIdForCoach?: string) {
+  const viewer = await getViewer();
+  if (!viewer || viewer.role === "none") throw new Error("Please sign in again.");
+  if (viewer.role === "client") return { viewer, role: "client" as const, clientId: viewer.client.id, name: viewer.client.name };
+  if (!clientIdForCoach) throw new Error("Which client?");
+  return { viewer, role: "coach" as const, clientId: clientIdForCoach, name: viewer.coach.name };
+}
+
+// Fire-and-forget notifications must never break sending.
+async function safely(fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (e) {
+    console.error("notify", (e as Error).message);
+  }
+}
+
+async function notifyOtherSide(role: "client" | "coach", clientId: string, senderName: string, body: string, url: { client: string; coach: string }) {
+  const admin = createAdminClient();
+  if (!admin) return;
+  const first = senderName.trim().split(/\s+/)[0];
+  if (role === "client") {
+    for (const uid of await coachUserIds(admin)) {
+      await notifyUser(admin, uid, "messages", { title: senderName, body, url: url.coach, tag: `thread-${clientId}` });
+    }
+  } else {
+    const { data } = await admin.from("clients").select("auth_user_id").eq("id", clientId).maybeSingle();
+    if (data?.auth_user_id) await notifyUser(admin, data.auth_user_id, "messages", { title: first, body, url: url.client, tag: "chat" });
+  }
+}
+
+export async function sendMessage(input: { clientId?: string; body?: string; mediaId?: string; replyToMediaId?: string }) {
+  const { role, clientId, name } = await who(input.clientId);
+  const body = input.body?.trim() || null;
+  if (!body && !input.mediaId) throw new Error("Type a message first.");
+  const sb = createClient();
+  const { data, error } = await sb
+    .from("messages")
+    .insert({
+      client_id: clientId,
+      sender: role,
+      body,
+      media_upload_id: input.mediaId ?? null,
+      reply_to_media_id: role === "coach" ? input.replyToMediaId ?? null : null,
+    })
+    .select(MSG_COLS)
+    .single();
+  if (error) throw new Error(error.message);
+  if (role === "coach" && input.replyToMediaId) {
+    await sb.from("media_uploads").update({ reviewed_at: new Date().toISOString() }).eq("id", input.replyToMediaId).is("reviewed_at", null);
+  }
+  const text = body ? preview(body) : role === "coach" ? "Sent you a photo or video" : "Sent a photo or video";
+  await safely(() =>
+    notifyOtherSide(role, clientId, name, input.replyToMediaId ? `About your video: ${text}` : text, {
+      client: "/chat",
+      coach: `/coach/inbox/${clientId}`,
+    })
+  );
+  return data as MessageRow;
+}
+
+/** Called once a file is fully uploaded to storage. */
+export async function registerUpload(input: {
+  clientId?: string;
+  path: string;
+  kind: MediaRow["kind"];
+  mime: string;
+  size: number;
+  duration?: number | null;
+  caption?: string | null;
+  exerciseId?: string | null;
+  setNumber?: number | null;
+  pose?: string | null;
+  takenOn?: string | null;
+}) {
+  const { role, clientId, name } = await who(input.clientId);
+  if (!input.path.startsWith(`${clientId}/`)) throw new Error("Upload went to the wrong folder.");
+  if (role === "coach" && input.kind !== "chat_attachment") throw new Error("Coaches can only attach files in chat.");
+  const sb = createClient();
+  const row = {
+    client_id: clientId,
+    kind: input.kind,
+    storage_path: input.path,
+    mime_type: input.mime || null,
+    size_bytes: input.size,
+    duration_seconds: input.duration ?? null,
+    caption: input.caption?.trim() || null,
+    exercise_prescription_id: input.exerciseId ?? null,
+    set_number: input.setNumber ?? null,
+    pose: input.pose ?? null,
+    taken_on: input.takenOn ?? null,
+  };
+  // The same file sent twice resumes into the same path: reuse that row.
+  const existing = await sb.from("media_uploads").select(MEDIA_COLS).eq("storage_path", input.path).maybeSingle();
+  let media = existing.data as MediaRow | null;
+  if (!media) {
+    const { data, error } = await sb.from("media_uploads").insert(row).select(MEDIA_COLS).single();
+    if (error) throw new Error(error.message);
+    media = data as MediaRow;
+  }
+
+  let message: MessageRow | null = null;
+  if (input.kind === "form_video") {
+    // A form video always shows in chat, so the coach can reply under it.
+    const { data, error } = await sb
+      .from("messages")
+      .insert({ client_id: clientId, sender: "client", body: media.caption, media_upload_id: media.id })
+      .select(MSG_COLS)
+      .single();
+    if (error) throw new Error(error.message);
+    message = data as MessageRow;
+    await safely(() =>
+      notifyOtherSide("client", clientId, name, `New form video${media!.caption ? `: ${media!.caption}` : ""}`, {
+        client: "/chat",
+        coach: `/coach/inbox/${clientId}`,
+      })
+    );
+  }
+  return { media, message };
+}
+
+export async function notifyPhotosAdded(count: number) {
+  const { role, clientId, name } = await who();
+  if (role !== "client" || count < 1) return;
+  await safely(async () => {
+    const admin = createAdminClient();
+    if (!admin) return;
+    for (const uid of await coachUserIds(admin)) {
+      await notifyUser(admin, uid, "messages", {
+        title: name,
+        body: `Added ${count} physique photo${count === 1 ? "" : "s"}`,
+        url: `/coach/clients/${clientId}?tab=media`,
+        tag: `photos-${clientId}`,
+      });
+    }
+  });
+}
+
+export async function markThreadRead(clientId?: string) {
+  const { role, clientId: id } = await who(clientId);
+  const sb = createClient();
+  await sb
+    .from("messages")
+    .update({ read_at: new Date().toISOString() })
+    .eq("client_id", id)
+    .eq("sender", role === "client" ? "coach" : "client")
+    .is("read_at", null);
+}
+
+export async function setReviewed(mediaId: string, reviewed: boolean) {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Coach only.");
+  const sb = createClient();
+  const { error } = await sb.from("media_uploads").update({ reviewed_at: reviewed ? new Date().toISOString() : null }).eq("id", mediaId);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteMedia(mediaId: string) {
+  const viewer = await getViewer();
+  if (!viewer || viewer.role === "none") throw new Error("Please sign in again.");
+  const sb = createClient();
+  const { data } = await sb.from("media_uploads").select("storage_path, kind").eq("id", mediaId).maybeSingle();
+  if (!data) return;
+  // Clients can delete their own physique photos; chat items stay for the record.
+  if (viewer.role === "client" && data.kind !== "physique_photo") throw new Error("Only photos can be deleted.");
+  await sb.storage.from("client-media").remove([data.storage_path]);
+  const { error } = await sb.from("media_uploads").delete().eq("id", mediaId);
+  if (error) throw new Error(error.message);
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+export async function saveNotificationSettings(s: NotificationSettings) {
+  const viewer = await getViewer();
+  if (!viewer) throw new Error("Please sign in again.");
+  const sb = createClient();
+  const { error } = await sb
+    .from("notification_settings")
+    .upsert({ user_id: viewer.userId, ...s, reminder_hour: Math.max(0, Math.min(23, Math.round(s.reminder_hour))), updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+}
+
+export async function sendTestNotification() {
+  const viewer = await getViewer();
+  if (!viewer) throw new Error("Please sign in again.");
+  const admin = createAdminClient();
+  if (!admin) throw new Error("Notifications aren't set up on the server yet (SUPABASE_SERVICE_ROLE_KEY is missing).");
+  const n = await sendPush(admin, viewer.userId, {
+    title: "StrongM8",
+    body: "Notifications are working.",
+    url: viewer.role === "coach" ? "/coach/inbox" : "/me",
+    tag: "test",
+  });
+  return n;
+}
+
+/** Coach approved a week: tell the client it's ready (push, else email). */
+export async function notifyWeekLive(weekId: string) {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") return;
+  await safely(async () => {
+    const admin = createAdminClient();
+    if (!admin) return;
+    const { data: w } = await admin
+      .from("weeks")
+      .select("id, status, week_number, programs!inner ( client_id, clients!inner ( name, auth_user_id ) )")
+      .eq("id", weekId)
+      .maybeSingle();
+    const week = w as unknown as { status: string; week_number: number; programs: { clients: { name: string; auth_user_id: string | null } } } | null;
+    if (!week || week.status !== "live" || !week.programs.clients.auth_user_id) return;
+    const first = week.programs.clients.name.trim().split(/\s+/)[0];
+    await notifyUser(
+      admin,
+      week.programs.clients.auth_user_id,
+      "new_week",
+      { title: `Week ${week.week_number} is ready`, body: "Your new week is live. Have a look before your first session.", url: "/plan", tag: "new-week" },
+      {
+        once: `week:${weekId}`,
+        emailNow: {
+          subject: `Your Week ${week.week_number} is ready`,
+          lines: [`Hi ${first},`, `Week ${week.week_number} of your program is live in the StrongM8 app.`],
+          button: "Open my week",
+        },
+      }
+    );
+  });
+}

@@ -1,13 +1,21 @@
 import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, ComingSoon, PageHeader, SectionTitle } from "@/components/ui";
+import Link from "next/link";
 import SignOutButton from "@/components/sign-out-button";
+import PushSetup from "@/components/push-setup";
+import NotificationSettingsForm from "@/components/notification-settings";
+import type { NotificationSettings } from "@/lib/chat";
 
 export default async function MePage() {
   const viewer = await requireClient();
   const { client } = viewer;
   const supabase = createClient();
-  const { data: restrictions } = await supabase.from("my_restrictions").select("id, client_label, client_explanation");
+  const [{ data: restrictions }, { data: ns }] = await Promise.all([
+    supabase.from("my_restrictions").select("id, client_label, client_explanation"),
+    supabase.from("notification_settings").select("messages, new_week, reminders, email, reminder_hour").eq("user_id", viewer.userId).maybeSingle(),
+  ]);
+  const settings: NotificationSettings = ns ?? { messages: true, new_week: true, reminders: true, email: true, reminder_hour: 19 };
 
   const facts = [
     ["Training phase", client.phase],
@@ -45,6 +53,22 @@ export default async function MePage() {
             </ul>
           </Card>
         )}
+
+        <Card>
+          <SectionTitle>Notifications</SectionTitle>
+          <PushSetup />
+          <NotificationSettingsForm initial={settings} />
+        </Card>
+
+        <Link href="/photos" className="block">
+          <Card className="flex items-center justify-between">
+            <span>
+              <span className="block font-semibold text-ink">Physique photos</span>
+              <span className="block text-sm text-muted">Optional. Only you and your coach can see them.</span>
+            </span>
+            <span className="text-navy">→</span>
+          </Card>
+        </Link>
 
         <ComingSoon title="Calls, payments and your profile" phase="Phases 5–7">
           Book your weekly call, see your subscription and renewal date, and view

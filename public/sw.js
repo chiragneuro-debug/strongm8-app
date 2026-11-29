@@ -7,8 +7,9 @@
 // - Logged data never goes through here. It's queued on the phone
 //   (lib/outbox.ts) and sent to the database when back online.
 // - Nothing is cached for sign-in, the coach console, or other sites.
+// - Push notifications: shows them, and opens the right screen when tapped.
 
-const VERSION = "v2";
+const VERSION = "v3";
 const STATIC = `sm8-static-${VERSION}`;
 const PAGES = `sm8-pages-${VERSION}`;
 const CLIENT_PAGES = /^\/(today|plan|progress|chat|me|feedback|session\/[^/]+)\/?$/;
@@ -93,3 +94,44 @@ async function networkFirst(req, path) {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Push notifications
+// ---------------------------------------------------------------------------
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  const title = data.title || "StrongM8";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || "",
+      icon: "/icons/192.png",
+      badge: "/icons/192.png",
+      tag: data.tag || undefined,
+      renotify: !!data.tag,
+      data: { url: data.url || "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of windows) {
+        if (new URL(w.url).origin === self.location.origin) {
+          await w.focus();
+          if ("navigate" in w) return w.navigate(url);
+          return;
+        }
+      }
+      return self.clients.openWindow(url);
+    })()
+  );
+});

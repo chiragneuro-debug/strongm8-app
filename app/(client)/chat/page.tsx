@@ -1,13 +1,19 @@
-import { ComingSoon, PageHeader } from "@/components/ui";
+import { requireClient } from "@/lib/auth";
+import { COACH_NAME, loadThread } from "@/lib/chat-server";
+import { PageHeader } from "@/components/ui";
+import ChatThread from "@/components/chat/thread";
+import PushSetup from "@/components/push-setup";
 
-export default function ChatPage() {
+export const dynamic = "force-dynamic";
+
+export default async function ChatPage() {
+  const { client } = await requireClient();
+  const { messages, media, hasMore } = await loadThread(client.id);
   return (
     <>
-      <PageHeader title="Chat" />
-      <ComingSoon title="Message Chirag" phase="Phase 4">
-        Chat with your coach, send form videos straight from a set, and get a
-        notification when he replies. Until then, keep using WhatsApp.
-      </ComingSoon>
+      <PageHeader title={COACH_NAME} eyebrow="Your coach" />
+      <PushSetup compact />
+      <ChatThread clientId={client.id} me="client" otherName={COACH_NAME} initialMessages={messages} initialMedia={media} hasMore={hasMore} />
     </>
   );
 }

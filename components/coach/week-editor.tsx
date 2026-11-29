@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, type EditableWeek, type PrevWeekForCompare } from "@/lib/program-actions";
+import { notifyWeekLive } from "@/app/actions/chat";
 import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 
@@ -478,6 +479,8 @@ export default function WeekEditor({
                 run("approve", async () => {
                   await save();
                   await approveWeek(w.id, clientId, w.week_number);
+                  // Push (or email) the client that their week is ready
+                  await notifyWeekLive(w.id).catch(() => {});
                 })
               }
               disabled={!!busy || problems.length > 0}

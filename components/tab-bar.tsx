@@ -18,7 +18,7 @@ const ICONS = {
   calendar: CalendarIcon,
 };
 
-export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean };
+export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean; badge?: number };
 
 function isActive(pathname: string, tab: Tab) {
   return tab.exact ? pathname === tab.href : pathname === tab.href || pathname.startsWith(tab.href + "/");
@@ -45,7 +45,14 @@ export default function TabBar({ tabs }: { tabs: Tab[] }) {
                   active ? "text-navy" : "text-muted"
                 }`}
               >
-                <Icon className="h-6 w-6" />
+                <span className="relative">
+                  <Icon className="h-6 w-6" />
+                  {!!tab.badge && (
+                    <span className="absolute -right-2 -top-1 min-w-[1.1rem] rounded-full bg-amber px-1 text-center text-[10px] font-bold leading-[1.1rem] text-white">
+                      {tab.badge > 9 ? "9+" : tab.badge}
+                    </span>
+                  )}
+                </span>
                 {tab.label}
               </Link>
             </li>
@@ -74,6 +81,7 @@ export function SideNav({ tabs }: { tabs: Tab[] }) {
           >
             <Icon className="h-5 w-5" />
             {tab.label}
+            {!!tab.badge && <span className="ml-auto rounded-full bg-amber px-1.5 text-xs font-bold text-white">{tab.badge}</span>}
           </Link>
         );
       })}

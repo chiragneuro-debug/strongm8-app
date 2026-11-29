@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
 import { fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
+import FormVideoButton from "@/components/form-video-button";
 
 type Unit = "kg" | "lb";
 type Draft = { amount: string; weight: string; rir: string; notes: string; saved: boolean; showNotes: boolean };
@@ -11,6 +12,7 @@ type Draft = { amount: string; weight: string; rir: string; notes: string; saved
 const setKey = (exId: string, n: number) => `set:${exId}:${n}`;
 
 export default function SessionLogger({
+  clientId,
   clientTimezone,
   defaultUnit,
   session,
@@ -19,6 +21,7 @@ export default function SessionLogger({
   lastTime,
   lastDate,
 }: {
+  clientId: string;
   clientTimezone: string;
   defaultUnit: Unit;
   session: { id: string; label: string; warmup: string | null; cooldown: string | null };
@@ -73,6 +76,7 @@ export default function SessionLogger({
           <ExerciseLogger
             key={ex.id}
             ex={ex}
+            clientId={clientId}
             index={i}
             unit={unit}
             timezone={clientTimezone}
@@ -97,6 +101,7 @@ export default function SessionLogger({
 
 function ExerciseLogger({
   ex,
+  clientId,
   index,
   unit,
   timezone,
@@ -107,6 +112,7 @@ function ExerciseLogger({
   onProgress,
 }: {
   ex: Exercise;
+  clientId: string;
   index: number;
   unit: Unit;
   timezone: string;
@@ -246,7 +252,15 @@ function ExerciseLogger({
             How to
           </a>
         )}
-        {ex.record_video && <span className="text-amber">● Record a video</span>}
+        <FormVideoButton
+          clientId={clientId}
+          exerciseId={ex.id}
+          exerciseName={ex.exercise_name}
+          sets={rows}
+          unit={unit}
+          timed={timed}
+          highlight={ex.record_video}
+        />
       </div>
 
       {lastTime.length > 0 && (

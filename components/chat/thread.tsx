@@ -1,0 +1,345 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
+import { markThreadRead, registerUpload, sendMessage, setReviewed } from "@/app/actions/chat";
+import { isVideo, shrinkPhoto, signedUrls, tooBig, uploadFile, videoDuration } from "@/lib/upload";
+
+type Me = "client" | "coach";
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function dayLabel(iso: string) {
+  const d = new Date(iso);
+  const today = new Date();
+  const y = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+
+export default function ChatThread({
+  clientId,
+  me,
+  otherName,
+  initialMessages,
+  initialMedia,
+  hasMore: initialHasMore,
+  focusMediaId,
+}: {
+  clientId: string;
+  me: Me;
+  otherName: string;
+  initialMessages: MessageRow[];
+  initialMedia: MediaRow[];
+  hasMore: boolean;
+  focusMediaId?: string;
+}) {
+  const router = useRouter();
+  const [messages, setMessages] = useState<MessageRow[]>(initialMessages);
+  const [media, setMedia] = useState<Record<string, MediaRow>>(() => Object.fromEntries(initialMedia.map((m) => [m.id, m])));
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [hasMore, setHasMore] = useState(initialHasMore);
+  const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [upload, setUpload] = useState<{ name: string; progress: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const abort = useRef<AbortController | null>(null);
+  const sb = useMemo(() => createClient(), []);
+
+  // Signed links for any media we don't have a link for yet
+  useEffect(() => {
+    const missing = Object.values(media).filter((m) => !urls[m.storage_path]).map((m) => m.storage_path);
+    if (missing.length) signedUrls(missing).then((u) => setUrls((prev) => ({ ...prev, ...u })));
+  }, [media, urls]);
+
+  const fetchMedia = useCallback(
+    async (ids: string[]) => {
+      const need = ids.filter((id) => id && !media[id]);
+      if (!need.length) return;
+      const { data } = await sb.from("media_uploads").select(MEDIA_COLS).in("id", need);
+      if (data) setMedia((prev) => ({ ...prev, ...Object.fromEntries((data as MediaRow[]).map((m) => [m.id, m])) }));
+    },
+    [media, sb]
+  );
+
+  const markRead = useCallback(() => {
+    if (document.visibilityState === "visible") markThreadRead(me === "coach" ? clientId : undefined).then(() => router.refresh()).catch(() => {});
+  }, [clientId, me, router]);
+
+  // Live updates
+  useEffect(() => {
+    const channel = sb
+      .channel(`thread:${clientId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `client_id=eq.${clientId}` }, (payload) => {
+        const m = payload.new as MessageRow;
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        fetchMedia([m.media_upload_id ?? "", m.reply_to_media_id ?? ""]);
+        if (m.sender !== me) markRead();
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `client_id=eq.${clientId}` }, (payload) => {
+        const m = payload.new as MessageRow;
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, read_at: m.read_at } : x)));
+      })
+      .subscribe();
+    return () => {
+      sb.removeChannel(channel);
+    };
+  }, [clientId, fetchMedia, markRead, me, sb]);
+
+  // Catch up after the phone wakes or the app comes back to the front
+  useEffect(() => {
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible") return;
+      const last = messages[messages.length - 1]?.created_at ?? "1970-01-01";
+      const { data } = await sb.from("messages").select(MSG_COLS).eq("client_id", clientId).gt("created_at", last).order("created_at");
+      if (data?.length) {
+        setMessages((prev) => [...prev, ...(data as MessageRow[]).filter((m) => !prev.some((x) => x.id === m.id))]);
+        fetchMedia((data as MessageRow[]).flatMap((m) => [m.media_upload_id ?? "", m.reply_to_media_id ?? ""]));
+      }
+      markRead();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [clientId, fetchMedia, markRead, messages, sb]);
+
+  useEffect(() => {
+    if (messages.some((m) => m.sender !== me && !m.read_at)) markRead();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Scroll: to the focused video once, otherwise to the newest message
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focusMediaId && !focused.current) {
+      const el = document.getElementById(`media-${focusMediaId}`);
+      if (el) {
+        el.scrollIntoView({ block: "center" });
+        focused.current = true;
+        return;
+      }
+    }
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, focusMediaId]);
+
+  async function loadEarlier() {
+    const first = messages[0]?.created_at;
+    if (!first) return;
+    const { data } = await sb.from("messages").select(MSG_COLS).eq("client_id", clientId).lt("created_at", first).order("created_at", { ascending: false }).limit(50);
+    const older = ((data ?? []) as MessageRow[]).reverse();
+    setHasMore(older.length === 50);
+    setMessages((prev) => [...older, ...prev]);
+    fetchMedia(older.flatMap((m) => [m.media_upload_id ?? "", m.reply_to_media_id ?? ""]));
+  }
+
+  async function send() {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const m = await sendMessage({ clientId: me === "coach" ? clientId : undefined, body: text, replyToMediaId: replyTo ?? undefined });
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      if (replyTo) setMedia((prev) => ({ ...prev, [replyTo]: { ...prev[replyTo], reviewed_at: prev[replyTo].reviewed_at ?? new Date().toISOString() } }));
+      setText("");
+      setReplyTo(null);
+    } catch (e) {
+      setError(navigator.onLine ? (e as Error).message : "You're offline. Your message wasn't sent.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function attach(file: File) {
+    setError(null);
+    const big = tooBig(file);
+    if (big) return setError(big);
+    const f = isVideo(file) ? file : await shrinkPhoto(file);
+    abort.current = new AbortController();
+    setUpload({ name: isVideo(f) ? "video" : "photo", progress: 0 });
+    try {
+      const duration = isVideo(f) ? await videoDuration(f) : null;
+      const { path, contentType } = await uploadFile(clientId, f, (p) => setUpload((u) => u && { ...u, progress: p }), abort.current.signal);
+      const { media: row } = await registerUpload({
+        clientId: me === "coach" ? clientId : undefined,
+        path,
+        kind: "chat_attachment",
+        mime: contentType,
+        size: f.size,
+        duration,
+        caption: text.trim() || null,
+      });
+      setMedia((prev) => ({ ...prev, [row.id]: row }));
+      const m = await sendMessage({ clientId: me === "coach" ? clientId : undefined, body: text, mediaId: row.id });
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      setText("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUpload(null);
+      abort.current = null;
+    }
+  }
+
+  async function toggleReviewed(id: string) {
+    const now = media[id]?.reviewed_at ? null : new Date().toISOString();
+    setMedia((prev) => ({ ...prev, [id]: { ...prev[id], reviewed_at: now } }));
+    await setReviewed(id, !!now).catch(() => {});
+    router.refresh();
+  }
+
+  let lastDay = "";
+  return (
+    <div className="-mb-[3.25rem] flex min-h-[60vh] flex-col md:-mb-10">
+      <ol className="flex flex-1 flex-col gap-2 pb-4">
+        {hasMore && (
+          <li className="text-center">
+            <button onClick={loadEarlier} className="text-sm font-medium text-navy">
+              Show earlier messages
+            </button>
+          </li>
+        )}
+        {messages.length === 0 && (
+          <li className="py-10 text-center text-sm text-muted">
+            {me === "client" ? `Questions, how a session went, a form video: send it here and ${otherName} will reply.` : `No messages with ${otherName} yet.`}
+          </li>
+        )}
+        {messages.map((m) => {
+          const d = dayLabel(m.created_at);
+          const showDay = d !== lastDay;
+          lastDay = d;
+          const mine = m.sender === me;
+          const md = m.media_upload_id ? media[m.media_upload_id] : null;
+          const about = m.reply_to_media_id ? media[m.reply_to_media_id] : null;
+          return (
+            <li key={m.id} className="flex flex-col">
+              {showDay && <p className="my-2 text-center text-xs font-medium text-muted">{d}</p>}
+              <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  id={md ? `media-${md.id}` : undefined}
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-[15px] ${
+                    mine ? "rounded-br-md bg-navy text-white" : "rounded-bl-md border border-line bg-white text-ink"
+                  } ${md && focusMediaId === md.id ? "ring-2 ring-amber" : ""}`}
+                >
+                  {about && (
+                    <button
+                      onClick={() => document.getElementById(`media-${about.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}
+                      className={`mb-1.5 block w-full rounded-lg px-2 py-1 text-left text-xs ${mine ? "bg-white/15 text-white/90" : "bg-navy-tint text-navy"}`}
+                    >
+                      ▶ About {me === "client" ? "your" : "the"} video{about.caption ? `: ${about.caption}` : ""}
+                    </button>
+                  )}
+                  {md && <MediaView m={md} url={urls[md.storage_path]} />}
+                  {m.body && (!md || m.body !== md.caption || md.kind !== "form_video") && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+                  {md?.kind === "form_video" && (
+                    <p className={`text-sm font-medium ${mine ? "text-white" : "text-ink"}`}>
+                      Form video{md.caption ? `: ${md.caption}` : ""}
+                    </p>
+                  )}
+                  <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-white/70" : "text-muted"}`}>
+                    {time(m.created_at)}
+                    {mine && m.read_at ? " · Seen" : ""}
+                  </p>
+                </div>
+              </div>
+              {me === "coach" && md?.kind === "form_video" && !mine && (
+                <div className="mt-1 flex gap-3 pl-1 text-xs">
+                  <button onClick={() => setReplyTo(md.id)} className="font-medium text-navy">
+                    Reply about this video
+                  </button>
+                  <button onClick={() => toggleReviewed(md.id)} className={md.reviewed_at ? "text-muted" : "font-medium text-amber"}>
+                    {md.reviewed_at ? "Reviewed ✓ (undo)" : "Mark reviewed"}
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+        <div ref={bottom} />
+      </ol>
+
+      <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 -mx-4 border-t border-line bg-paper/95 px-4 py-2 backdrop-blur md:bottom-0">
+        {error && <p className="mb-1.5 text-sm text-red-700">{error}</p>}
+        {replyTo && media[replyTo] && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-navy-tint px-3 py-1.5 text-xs text-navy">
+            <span className="truncate">Replying about: {media[replyTo].caption ?? "form video"}</span>
+            <button onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="font-bold">
+              ✕
+            </button>
+          </div>
+        )}
+        {upload && (
+          <div className="mb-1.5 flex items-center gap-2 text-xs text-muted">
+            <span className="shrink-0">Sending {upload.name}… {Math.round(upload.progress * 100)}%</span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+              <div className="h-full bg-navy transition-[width]" style={{ width: `${upload.progress * 100}%` }} />
+            </div>
+            <button onClick={() => abort.current?.abort()} className="shrink-0 font-medium text-navy">
+              Cancel
+            </button>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <button
+            onClick={() => fileInput.current?.click()}
+            disabled={!!upload}
+            aria-label="Attach a photo or video"
+            className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-xl text-navy disabled:opacity-40"
+          >
+            +
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*,video/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) attach(f);
+            }}
+          />
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(min-width: 768px)").matches) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            rows={Math.min(5, Math.max(1, text.split("\n").length))}
+            placeholder={replyTo ? "Your comment on the video" : `Message ${otherName}`}
+            className="min-w-0 flex-1 resize-none rounded-2xl border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy"
+          />
+          <button
+            onClick={send}
+            disabled={!text.trim() || sending}
+            className="mb-0.5 h-10 shrink-0 rounded-full bg-navy px-4 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function MediaView({ m, url, className = "" }: { m: MediaRow; url?: string; className?: string }) {
+  const video = (m.mime_type ?? "").startsWith("video/") || m.kind === "form_video";
+  if (!url) return <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 text-xs ${className}`}>Loading…</div>;
+  if (video)
+    return (
+      // #t=0.1 makes iPhones show the first frame instead of a black box
+      <video controls playsInline preload="metadata" src={`${url}#t=0.1`} className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg bg-black ${className}`} />
+    );
+  return (
+    <a href={url} target="_blank" rel="noreferrer">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={url} alt={m.caption ?? "Photo"} className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg object-cover ${className}`} />
+    </a>
+  );
+}

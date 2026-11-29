@@ -113,7 +113,59 @@ If you spot something wrong, tell me. The files are safe to run again after a fi
 
 ---
 
+## Phase 4: chat, videos and notifications (~30 min, plus up to a day for email)
+
+### 1. Update the database (~2 min)
+In the Supabase **SQL Editor**, run `supabase/migrations/0004_chat_media_push.sql`.
+✅ "Success. No rows returned."
+
+### 2. Larger video uploads (Supabase, ~5 min)
+On the free plan, Supabase caps every upload at **50 MB**, which is about 20–30 seconds of iPhone video. Pro (≈$25/month) lifts that.
+1. **Organization → Billing**: switch to **Pro**.
+2. **Storage → Settings**: set **Upload file size limit** to **200 MB** and save.
+
+If you stay on the free plan for now, skip this step and leave out `NEXT_PUBLIC_MAX_UPLOAD_MB` in step 3. The app then tells clients to trim videos longer than about 25 seconds.
+
+### 3. Keys on Vercel (~10 min)
+Open **Vercel → strongm8-app → Settings → Environment Variables**. Add each of these for **Production** and **Preview**. Tick **Sensitive** for the secret ones (marked 🔒).
+
+| Name | Where the value comes from |
+|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` 🔒 | Supabase → **Project Settings → API Keys** → the `service_role` (secret) key. It lets the server look up who to notify. It's never sent to phones. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Copy from `.env.local` in this folder |
+| `VAPID_PRIVATE_KEY` 🔒 | Copy from `.env.local` |
+| `CRON_SECRET` 🔒 | Copy from `.env.local`. Vercel uses it to run the reminders every 15 minutes. |
+| `NEXT_PUBLIC_MAX_UPLOAD_MB` | `200`, only if you did step 2 |
+
+Then go to **Deployments**, open the latest one, and click **⋯ → Redeploy**.
+✅ **Settings → Cron Jobs** lists `/api/cron/notify`, every 15 minutes.
+
+### 4. Email when notifications are off (optional, ~10 min plus DNS wait)
+Clients who haven't turned on notifications get an email for new messages and a new week. Without this step those emails just don't go out; everything else still works.
+1. Sign up at [resend.com](https://resend.com) with chirag@strongm8.com.
+2. **Domains → Add domain** → `strongm8.com`. Resend shows 3–4 DNS records: add them at GoDaddy (where strongm8.com's DNS is).
+   ✅ Within a few hours the domain shows **Verified**.
+3. **API Keys → Create** (permission: Sending access). Add two more variables in Vercel:
+   - `RESEND_API_KEY` 🔒: the key
+   - `EMAIL_FROM`: `StrongM8 <notifications@strongm8.com>`
+4. Redeploy again.
+
+### 5. Try it on your phones
+1. On your phone, open StrongM8 **from the Home Screen** as chirag@strongm8.com. Go to **Inbox** and tap **Turn on notifications**, then allow.
+2. On a second phone (or the same one in a private Safari tab), sign in as your test client. Go to **Me → Notifications → Turn on notifications on this phone** and tap **Send a test**.
+   ✅ "Notifications are working" arrives within a few seconds.
+3. As the test client:
+   - send a message in **Chat**. ✅ Your phone gets "Test Client: …".
+   - open a session and tap **Send a video** (or **● Record a video**) on an exercise, pick a set, and send. ✅ The progress bar fills, and your phone gets "New form video".
+4. As coach, in **Inbox → Form videos to review**, open the video, tap **Reply about this video**, write a comment and send.
+   ✅ The test client gets the notification, and in their Chat your comment shows under the video.
+5. As the test client, go to **Me → Physique photos**, add a front photo and upload. ✅ It shows on the client page under **Videos & photos**.
+6. Approve a draft week for the test client. ✅ They get "Week N is ready".
+
+Reminders go out at 7 pm in each client's time zone (clients can change the hour under **Me → Notifications**), and only on days with something missing: today's weight or calories not logged, or weekly feedback due on the last two days of the week.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.
-- **Supabase Pro** (≈$25/month): before videos are uploaded in Phase 4.

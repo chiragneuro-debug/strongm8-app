@@ -53,6 +53,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
         ← Week {session.weeks?.week_number ?? ""}
       </Link>
       <SessionLogger
+        clientId={client.id}
         clientTimezone={client.timezone}
         defaultUnit={client.weight_unit}
         session={{ id: session.id, label: session.label, warmup: session.warmup, cooldown: session.cooldown }}
