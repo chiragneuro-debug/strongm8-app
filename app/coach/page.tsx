@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill } from "@/components/ui";
 
@@ -46,9 +47,14 @@ export default async function CoachClientsPage() {
       <PageHeader
         title="Clients"
         aside={
-          <p className="pt-1 text-right text-sm text-muted">
-            <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
-          </p>
+          <div className="flex items-center gap-4 pt-1">
+            <p className="text-right text-sm text-muted">
+              <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
+            </p>
+            <Link href="/coach/clients/new" className="rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white">
+              Add client
+            </Link>
+          </div>
         }
       />
 
@@ -75,7 +81,9 @@ export default async function CoachClientsPage() {
                   return (
                     <tr key={c.id}>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-ink">{c.name}</p>
+                        <Link href={`/coach/clients/${c.id}`} className="font-semibold text-navy hover:underline">
+                          {c.name}
+                        </Link>
                         <p className="text-xs text-muted">
                           {c.email ?? "no email"}
                           {!c.auth_user_id && c.email ? " · not signed in yet" : ""}
@@ -97,9 +105,6 @@ export default async function CoachClientsPage() {
         </Card>
       )}
 
-      <p className="mt-3 text-xs text-muted">
-        Client pages (logs, feedback, notes, videos) and the program builder arrive in Phase 2.
-      </p>
     </>
   );
 }

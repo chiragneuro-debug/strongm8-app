@@ -84,6 +84,17 @@ Tell me anything that doesn't match the ✅ lines.
 
 ---
 
+## Phase 2: program builder data (~3 min)
+
+In the Supabase **SQL Editor**, run these two files in order, each in a new query:
+
+1. `supabase/migrations/0003_program_builder.sql`
+   ✅ "Success. No rows returned."
+2. `supabase/data/library_and_templates.sql`. It's large (about 130 KB), so open it, select all and paste.
+   ✅ In **Table Editor**, `exercise_library` has 198 rows and `templates` has 17.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.

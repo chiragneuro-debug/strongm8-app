@@ -1,0 +1,518 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, type EditableWeek, type PrevWeekForCompare } from "@/lib/program-actions";
+import { createClient } from "@/lib/supabase/client";
+import { Card, Pill, SectionTitle } from "@/components/ui";
+
+type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
+type Exercise = EditableWeek["sessions"][number]["exercises"][number];
+
+const PATTERNS = ["Squat", "Hinge", "Lunge", "Push", "Press", "Vertical Pull", "Horizontal Pull", "Accessory", "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Plyometric", "Shoulder rehab"];
+const base = "w-full rounded-md border border-line px-2 py-1.5 text-sm outline-none focus:border-navy";
+const inp = `${base} bg-white`;
+// Same input, light green when the value was progressed vs last week
+const inpG = (progressed: boolean) => `${base} ${progressed ? "bg-progressed" : "bg-white"}`;
+const uuid = () => crypto.randomUUID();
+
+function blankExercise(order: number, pattern = "Accessory"): Exercise {
+  return {
+    id: uuid(), pattern, exercise_name: "", prescribed_sets: 3, prescribed_reps: "10 to 12", prescribed_weight: null,
+    prescribed_rest: "60s", video_link: null, instructions: null, coach_suggestion: null, record_video: true,
+    progressed_fields: [], order_index: order, template_slot: null, exercise_library_id: null,
+  };
+}
+
+export default function WeekEditor({
+  clientId,
+  clientName,
+  status,
+  templateName,
+  templateWeek,
+  initial,
+  prev,
+  prevWeekNumber,
+  library,
+  draftNotes,
+  loggedExerciseIds,
+}: {
+  clientId: string;
+  clientName: string;
+  status: "draft" | "pending_approval" | "live";
+  templateName: string | null;
+  templateWeek: number | null;
+  initial: EditableWeek;
+  prev: PrevWeekForCompare;
+  prevWeekNumber: number | null;
+  library: LibItem[];
+  draftNotes: { id: string; body: string }[];
+  loggedExerciseIds: string[];
+}) {
+  const router = useRouter();
+  const [w, setW] = useState<EditableWeek>(initial);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState(draftNotes);
+  const original = useMemo(
+    () => ({
+      sessionIds: initial.sessions.map((s) => s.id),
+      exerciseIds: initial.sessions.flatMap((s) => s.exercises.map((e) => e.id)),
+      cardioIds: initial.cardio.map((c) => c.id),
+      mobilityIds: initial.mobility.map((m) => m.id),
+    }),
+    [initial]
+  );
+  const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
+  const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
+  const live = status === "live";
+
+  // Live preview of green highlights vs last week
+  const preview = useMemo(() => applyProgressions(w, prev), [w, prev]);
+
+  const edit = (fn: (draft: EditableWeek) => EditableWeek) => {
+    setW((cur) => fn(cur));
+    setDirty(true);
+  };
+  const editSession = (si: number, patch: Partial<EditableWeek["sessions"][number]>) =>
+    edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, ...patch } : s)) }));
+  const editExercise = (si: number, xi: number, patch: Partial<Exercise>) =>
+    edit((d) => ({
+      ...d,
+      sessions: d.sessions.map((s, i) => (i === si ? { ...s, exercises: s.exercises.map((e, j) => (j === xi ? { ...e, ...patch } : e)) } : s)),
+    }));
+  const moveExercise = (si: number, xi: number, dir: -1 | 1) =>
+    edit((d) => ({
+      ...d,
+      sessions: d.sessions.map((s, i) => {
+        if (i !== si) return s;
+        const ex = [...s.exercises];
+        const j = xi + dir;
+        if (j < 0 || j >= ex.length) return s;
+        [ex[xi], ex[j]] = [ex[j], ex[xi]];
+        return { ...s, exercises: ex };
+      }),
+    }));
+
+  function pickName(si: number, xi: number, name: string) {
+    const lib = libByName.get(name.trim().toLowerCase());
+    const cur = w.sessions[si].exercises[xi];
+    editExercise(si, xi, {
+      exercise_name: name,
+      exercise_library_id: lib?.id ?? null,
+      video_link: lib?.video_url && (!cur.video_link || cur.exercise_library_id) ? lib.video_url : cur.video_link,
+    });
+  }
+
+  // Problems that block approval
+  const problems: string[] = [];
+  if (!w.start_date) problems.push("Set the week's start date.");
+  w.sessions.forEach((s) => s.exercises.forEach((e, i) => !e.exercise_name.trim() && problems.push(`${s.label}: exercise ${i + 1} (${e.pattern}) has no exercise chosen.`)));
+  if (!w.schedule.some((d) => d.session_id)) problems.push("No sessions are scheduled on any day.");
+  const noVideo = w.sessions.flatMap((s) => s.exercises.filter((e) => e.exercise_name && !e.video_link).map((e) => e.exercise_name));
+
+  async function run(kind: string, fn: () => Promise<void>, after?: () => void) {
+    setBusy(kind);
+    setError(null);
+    try {
+      await fn();
+      setDirty(false);
+      after ? after() : router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  const save = () => saveWeek(applyProgressions(w, prev), original);
+
+  function removeExercise(si: number, xi: number) {
+    const e = w.sessions[si].exercises[xi];
+    if (logged.has(e.id) && !confirm(`${clientName} has already logged sets for ${e.exercise_name}. Removing it deletes those logs. Remove anyway?`)) return;
+    edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, exercises: s.exercises.filter((_, j) => j !== xi) } : s)) }));
+  }
+
+  return (
+    <div className="pb-24">
+      <header className="mb-4 mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            Week {w.week_number} <span className="text-base font-normal text-muted">· {clientName}</span>
+          </h1>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <Pill tone={live ? "navy" : "amber"}>{live ? "Live: the client sees this" : "Draft: hidden from the client"}</Pill>
+            {templateName && <span>{templateName}{templateWeek ? ` · block week ${templateWeek} of 4` : ""}</span>}
+            {prevWeekNumber && <span>Green = progressed vs Week {prevWeekNumber}</span>}
+          </p>
+        </div>
+      </header>
+
+      {notes.length > 0 && (
+        <div className="mb-4 flex flex-col gap-2">
+          {notes.map((n) => (
+            <div key={n.id} className="flex items-start justify-between gap-3 rounded-r-xl border-l-4 border-amber bg-amber-tint px-4 py-2 text-sm text-ink">
+              {n.body}
+              <button
+                onClick={async () => {
+                  await createClient().from("coach_notes").update({ resolved_at: new Date().toISOString() }).eq("id", n.id);
+                  setNotes(notes.filter((x) => x.id !== n.id));
+                }}
+                className="shrink-0 text-xs font-medium text-[#9A5419]"
+              >
+                Dismiss
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-4">
+        {/* Week details */}
+        <Card>
+          <SectionTitle>Week details</SectionTitle>
+          <div className="grid gap-3 md:grid-cols-3">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              Training phase (shown to client)
+              <input className={inp} value={w.phase_label ?? ""} onChange={(e) => edit((d) => ({ ...d, phase_label: e.target.value }))} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              Week starts (Day 1)
+              <input type="date" className={inp} value={w.start_date ?? ""} onChange={(e) => edit((d) => ({ ...d, start_date: e.target.value || null }))} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              Concerns (shown to client)
+              <input className={inp} value={w.concerns ?? ""} onChange={(e) => edit((d) => ({ ...d, concerns: e.target.value }))} />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted md:col-span-3">
+              &ldquo;New this week&rdquo; note (amber box on the client&apos;s plan)
+              <textarea className={inp} rows={2} value={w.client_note ?? ""} onChange={(e) => edit((d) => ({ ...d, client_note: e.target.value || null }))} />
+            </label>
+          </div>
+          <p className="mt-3 text-xs font-semibold text-muted">Important instructions</p>
+          <ol className="mt-1 flex flex-col gap-2">
+            {w.important_instructions.map((line, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="pt-1.5 text-sm text-muted">{i + 1}.</span>
+                <textarea
+                  className={inp}
+                  rows={2}
+                  value={line}
+                  onChange={(e) => edit((d) => ({ ...d, important_instructions: d.important_instructions.map((l, j) => (j === i ? e.target.value : l)) }))}
+                />
+                <button onClick={() => edit((d) => ({ ...d, important_instructions: d.important_instructions.filter((_, j) => j !== i) }))} className="text-sm text-muted" aria-label="Remove instruction">
+                  ✕
+                </button>
+              </li>
+            ))}
+          </ol>
+          <button onClick={() => edit((d) => ({ ...d, important_instructions: [...d.important_instructions, ""] }))} className="mt-2 text-sm font-medium text-navy">
+            + Add instruction
+          </button>
+        </Card>
+
+        {/* Schedule */}
+        <Card>
+          <SectionTitle>Schedule</SectionTitle>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
+            {w.schedule.map((d, i) => (
+              <div key={d.day_number} className="rounded-lg bg-paper p-2">
+                <p className="mb-1 text-xs font-bold text-ink">Day {d.day_number}</p>
+                <select
+                  aria-label={`Day ${d.day_number} session`}
+                  className={inp}
+                  value={d.session_id ?? ""}
+                  onChange={(e) => edit((x) => ({ ...x, schedule: x.schedule.map((s, j) => (j === i ? { ...s, session_id: e.target.value || null } : s)) }))}
+                >
+                  <option value="">No session</option>
+                  {w.sessions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label={`Day ${d.day_number} mobility`}
+                  className={`${inp} mt-1`}
+                  value={d.mobility_set ?? ""}
+                  onChange={(e) => edit((x) => ({ ...x, schedule: x.schedule.map((s, j) => (j === i ? { ...s, mobility_set: (e.target.value || null) as "A" | "B" | null } : s)) }))}
+                >
+                  <option value="">No mobility</option>
+                  <option value="A">Mobility A</option>
+                  <option value="B">Mobility B</option>
+                </select>
+                <p className="mt-1 text-[11px] text-[#9A5419]">{w.cardio.filter((c) => c.day_number === d.day_number).map((c) => c.mode).join(", ")}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        {/* Sessions */}
+        {w.sessions.map((s, si) => (
+          <Card key={s.id} className="p-0">
+            <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+              <input className={`${inp} w-40 font-bold`} value={s.label} onChange={(e) => editSession(si, { label: e.target.value })} aria-label="Session name" />
+              <input className={`${inp} min-w-[200px] flex-1`} value={s.warmup ?? ""} onChange={(e) => editSession(si, { warmup: e.target.value })} placeholder="Warm up" aria-label="Warm up" />
+              <button
+                onClick={() => {
+                  const hasLogs = s.exercises.some((e) => logged.has(e.id));
+                  if (!confirm(hasLogs ? `${s.label} has logged sets that will be deleted. Remove the session?` : `Remove ${s.label}?`)) return;
+                  edit((d) => ({ ...d, sessions: d.sessions.filter((_, i) => i !== si), schedule: d.schedule.map((x) => (x.session_id === s.id ? { ...x, session_id: null } : x)) }));
+                }}
+                className="text-sm text-muted"
+              >
+                Remove session
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-sm">
+                <thead className="bg-paper text-[11px] uppercase tracking-wider text-muted">
+                  <tr>
+                    <th className="w-8 px-2 py-2" />
+                    <th className="px-2 py-2 text-left font-semibold">Pattern</th>
+                    <th className="px-2 py-2 text-left font-semibold">Exercise</th>
+                    <th className="w-14 px-2 py-2 text-left font-semibold">Sets</th>
+                    <th className="w-28 px-2 py-2 text-left font-semibold">Reps</th>
+                    <th className="px-2 py-2 text-left font-semibold">Weight</th>
+                    <th className="w-20 px-2 py-2 text-left font-semibold">Rest</th>
+                    <th className="w-10 px-2 py-2 text-left font-semibold">Vid</th>
+                    <th className="w-16 px-2 py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.exercises.map((e, xi) => {
+                    const p = new Set(preview.sessions[si]?.exercises[xi]?.progressed_fields ?? []);
+                    const g = (f: string) => inpG(p.has(f));
+                    return (
+                      <FragmentRows key={e.id}>
+                        <tr className="border-t border-line align-top">
+                          <td className="px-2 pt-2.5 text-center text-xs text-muted">{xi + 1}</td>
+                          <td className="px-2 py-1.5">
+                            <select className={inp} value={e.pattern ?? ""} onChange={(ev) => editExercise(si, xi, { pattern: ev.target.value })}>
+                              {[e.pattern, ...PATTERNS].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => <option key={x!}>{x}</option>)}
+                            </select>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              className={`${inp} ${!e.exercise_name ? "border-amber" : ""}`}
+                              list={`lib-${e.pattern?.replace(/\s/g, "")}`}
+                              value={e.exercise_name}
+                              placeholder={`Choose a ${e.pattern ?? ""} exercise`}
+                              onChange={(ev) => pickName(si, xi, ev.target.value)}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_sets: ev.target.value ? parseInt(ev.target.value, 10) || null : null })} /></td>
+                          <td className="px-2 py-1.5"><input className={g("reps")} value={e.prescribed_reps ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_reps: ev.target.value })} /></td>
+                          <td className="px-2 py-1.5"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></td>
+                          <td className="px-2 py-1.5"><input className={inp} value={e.prescribed_rest ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_rest: ev.target.value || null })} /></td>
+                          <td className="px-2 pt-2.5 text-center">
+                            {e.video_link ? (
+                              <a href={e.video_link} target="_blank" rel="noreferrer" className="text-navy" title={e.video_link}>▶</a>
+                            ) : (
+                              <span className="text-line" title="No video link">–</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-2 pt-2 text-right">
+                            <button onClick={() => moveExercise(si, xi, -1)} className="px-1 text-muted" aria-label="Move up">↑</button>
+                            <button onClick={() => moveExercise(si, xi, 1)} className="px-1 text-muted" aria-label="Move down">↓</button>
+                            <button onClick={() => removeExercise(si, xi)} className="px-1 text-muted" aria-label="Remove exercise">✕</button>
+                          </td>
+                        </tr>
+                        <tr className="align-top">
+                          <td />
+                          <td colSpan={2} className="px-2 pb-2">
+                            <input className={`${inp} text-xs`} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
+                          </td>
+                          <td colSpan={3} className="px-2 pb-2">
+                            <input className={`${inp} text-xs`} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
+                          </td>
+                          <td colSpan={3} className="px-2 pb-2 text-xs">
+                            <label className="flex items-center gap-1.5 pt-1.5 text-muted">
+                              <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked })} />
+                              Ask for a video
+                            </label>
+                          </td>
+                        </tr>
+                        {e.coach_suggestion && (
+                          <tr>
+                            <td />
+                            <td colSpan={8} className="px-2 pb-2">
+                              <p className="flex items-start justify-between gap-3 rounded-md bg-amber-tint px-2 py-1 text-xs text-ink">
+                                <span><b>Suggestion:</b> {e.coach_suggestion}</span>
+                                <button onClick={() => editExercise(si, xi, { coach_suggestion: null })} className="shrink-0 text-[#9A5419]">Dismiss</button>
+                              </p>
+                            </td>
+                          </tr>
+                        )}
+                      </FragmentRows>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2">
+              <button onClick={() => editSession(si, { exercises: [...s.exercises, blankExercise(s.exercises.length)] })} className="text-sm font-medium text-navy">
+                + Add exercise
+              </button>
+              <input className={`${inp} ml-auto max-w-md text-xs`} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
+            </div>
+          </Card>
+        ))}
+        <button
+          onClick={() =>
+            edit((d) => ({
+              ...d,
+              sessions: [...d.sessions, { id: uuid(), label: `Session ${d.sessions.length + 1}`, order_index: d.sessions.length, warmup: "5 minutes of jogging/cycling/brisk walking/rope skipping", cooldown: "Perform static stretching relevant to the muscle groups trained.", exercises: [blankExercise(0)] }],
+            }))
+          }
+          className="self-start text-sm font-medium text-navy"
+        >
+          + Add a session
+        </button>
+
+        {/* Cardio */}
+        <Card>
+          <SectionTitle>Cardio</SectionTitle>
+          <div className="flex flex-col gap-2">
+            {w.cardio.map((c, i) => {
+              const p = new Set(preview.cardio[i]?.progressed_fields ?? []);
+              const set = (patch: Partial<typeof c>) => edit((d) => ({ ...d, cardio: d.cardio.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+              return (
+                <div key={c.id} className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto]">
+                  <select className={inp} value={c.day_number ?? ""} onChange={(e) => set({ day_number: e.target.value ? Number(e.target.value) : null })} aria-label="Day">
+                    <option value="">Any day</option>
+                    {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>Day {n}</option>)}
+                  </select>
+                  <input className={inp} value={c.mode} onChange={(e) => set({ mode: e.target.value })} placeholder="Mode (Cycling)" aria-label="Mode" />
+                  <input className={inpG(p.has("duration"))} value={c.duration ?? ""} onChange={(e) => set({ duration: e.target.value || null })} placeholder="30 minutes" aria-label="Duration" />
+                  <input className={inp} value={c.intensity ?? ""} onChange={(e) => set({ intensity: e.target.value || null })} placeholder="Zone 2" aria-label="Intensity" />
+                  <input className={inp} value={c.work_rest ?? ""} onChange={(e) => set({ work_rest: e.target.value || null })} placeholder="Work:rest" aria-label="Work to rest" />
+                  <input className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
+                  <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="text-sm text-muted" aria-label="Remove cardio">✕</button>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            onClick={() => edit((d) => ({ ...d, cardio: [...d.cardio, { id: uuid(), day_number: null, mode: "", type: null, duration: null, work_rest: null, intensity: "Zone 2", instructions: "Mention the average heart rate, duration, speed, cadence", order_index: d.cardio.length, progressed_fields: [] }] }))}
+            className="mt-2 text-sm font-medium text-navy"
+          >
+            + Add cardio
+          </button>
+        </Card>
+
+        {/* Mobility */}
+        <div className="grid gap-4 md:grid-cols-2">
+          {(["A", "B"] as const).map((set) => (
+            <Card key={set}>
+              <SectionTitle>Mobility · Set {set}</SectionTitle>
+              <div className="flex flex-col gap-1.5">
+                {w.mobility.map((m, i) => {
+                  if (m.set_label !== set) return null;
+                  const p = new Set(preview.mobility[i]?.progressed_fields ?? []);
+                  const upd = (patch: Partial<typeof m>) => edit((d) => ({ ...d, mobility: d.mobility.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+                  return (
+                    <div key={m.id} className="grid grid-cols-[1fr_3rem_5rem_auto] gap-1.5">
+                      <input
+                        className={inp}
+                        list="lib-Mobility"
+                        value={m.exercise_name}
+                        onChange={(e) => {
+                          const lib = libByName.get(e.target.value.trim().toLowerCase());
+                          upd({ exercise_name: e.target.value, video_link: lib?.video_url ?? m.video_link });
+                        }}
+                        aria-label="Mobility drill"
+                      />
+                      <input className={inpG(p.has("sets"))} value={m.sets ?? ""} onChange={(e) => upd({ sets: e.target.value ? parseInt(e.target.value, 10) || null : null })} aria-label="Sets" />
+                      <input className={inpG(p.has("reps"))} value={m.reps ?? ""} onChange={(e) => upd({ reps: e.target.value || null })} aria-label="Reps or hold" />
+                      <button onClick={() => edit((d) => ({ ...d, mobility: d.mobility.filter((_, j) => j !== i) }))} className="text-sm text-muted" aria-label="Remove drill">✕</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <button
+                onClick={() => edit((d) => ({ ...d, mobility: [...d.mobility, { id: uuid(), set_label: set, set_note: d.mobility.find((x) => x.set_label === set)?.set_note ?? (set === "A" ? "Perform at the gym" : "Can perform at gym or at home"), exercise_name: "", sets: 1, reps: "10", video_link: null, order_index: d.mobility.length, progressed_fields: [] }] }))}
+                className="mt-2 text-sm font-medium text-navy"
+              >
+                + Add drill
+              </button>
+            </Card>
+          ))}
+        </div>
+
+        {/* Exercise name suggestions, filtered by pattern */}
+        {Array.from(new Set([...PATTERNS, "Mobility"])).map((p) => (
+          <datalist key={p} id={`lib-${p.replace(/\s/g, "")}`}>
+            {library
+              .filter((l) => (l.pattern ?? "") === p)
+              .concat(p === "Mobility" ? [] : library.filter((l) => (l.pattern ?? "") !== p && l.pattern !== "Mobility"))
+              .map((l) => (
+                <option key={l.id} value={l.name}>{l.video_url ? "▶ " : ""}{l.pattern}</option>
+              ))}
+          </datalist>
+        ))}
+
+        {noVideo.length > 0 && (
+          <p className="text-xs text-muted">No video link yet: {Array.from(new Set(noVideo)).join(", ")}.</p>
+        )}
+      </div>
+
+      {/* Sticky action bar */}
+      <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 backdrop-blur md:left-56">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3 md:px-8">
+          <div className="mr-auto min-w-0 text-sm">
+            {error ? (
+              <p className="text-red-700">{error}</p>
+            ) : problems.length ? (
+              <p className="truncate text-[#9A5419]" title={problems.join("\n")}>
+                {problems.length} thing{problems.length > 1 ? "s" : ""} to fix before approving: {problems[0]}
+              </p>
+            ) : dirty ? (
+              <p className="text-muted">Unsaved changes{live ? ". Saving updates what the client sees right away." : ""}</p>
+            ) : (
+              <p className="text-muted">{live ? "Live. The client sees this week." : "Saved as a draft."}</p>
+            )}
+          </div>
+          {!live && (
+            <button
+              onClick={() => confirm("Delete this draft week?") && run("delete", () => deleteDraft(w.id), () => router.push(`/coach/clients/${clientId}?tab=program`))}
+              disabled={!!busy}
+              className="text-sm text-muted"
+            >
+              Delete draft
+            </button>
+          )}
+          {live && (
+            <button onClick={() => confirm("Hide this week from the client and turn it back into a draft?") && run("unpub", () => unpublishWeek(w.id))} disabled={!!busy} className="text-sm text-muted">
+              Unpublish
+            </button>
+          )}
+          <button
+            onClick={() => run("save", save)}
+            disabled={!!busy || !dirty}
+            className="rounded-lg border-2 border-navy px-4 py-2 text-sm font-medium text-navy disabled:opacity-40"
+          >
+            {busy === "save" ? "Saving…" : "Save"}
+          </button>
+          {!live && (
+            <button
+              onClick={() =>
+                confirm(`Publish Week ${w.week_number} to ${clientName}? They'll see it straight away.`) &&
+                run("approve", async () => {
+                  await save();
+                  await approveWeek(w.id, clientId, w.week_number);
+                })
+              }
+              disabled={!!busy || problems.length > 0}
+              className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+            >
+              {busy === "approve" ? "Publishing…" : "Approve & publish"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FragmentRows({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}

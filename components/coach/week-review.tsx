@@ -1,0 +1,218 @@
+import type { FullWeek, WeekLogs } from "@/lib/coach";
+import { fmtSet } from "@/lib/logging";
+import { prescriptionLine } from "@/lib/program";
+import { Card, SectionTitle } from "@/components/ui";
+
+const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
+
+function day(d: string) {
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date(d + "T12:00:00"));
+}
+
+export default function WeekReview({
+  week,
+  logs,
+  targets,
+}: {
+  week: FullWeek;
+  logs: WeekLogs;
+  targets: { calories_min: number | null; calories_max: number | null; protein_g: number | null } | null;
+}) {
+  const setsFor = (exId: string) => logs.sets.filter((s) => s.exercise_prescription_id === exId).sort((a, b) => a.set_number - b.set_number);
+  const sessionDone = (s: FullWeek["sessions"][number]) => {
+    const total = s.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
+    const logged = s.exercise_prescriptions.reduce((n, e) => n + setsFor(e.id).length, 0);
+    return { logged, total };
+  };
+  const fb = logs.feedback;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Summary strip */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {week.sessions.map((s) => {
+          const d = sessionDone(s);
+          return (
+            <Card key={s.id} className="p-3">
+              <p className="text-xs text-muted">{s.label}</p>
+              <p className={`text-lg font-bold ${d.logged === 0 ? "text-[#9A5419]" : "text-ink"}`}>
+                {d.logged}/{d.total} sets
+              </p>
+            </Card>
+          );
+        })}
+        <Card className="p-3">
+          <p className="text-xs text-muted">Cardio</p>
+          <p className="text-lg font-bold text-ink">
+            {new Set(logs.cardio.map((c) => c.cardio_prescription_id)).size}/{week.cardio.length} done
+          </p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-xs text-muted">Mobility</p>
+          <p className="text-lg font-bold text-ink">{logs.mobility.length} days</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-xs text-muted">Weigh-ins</p>
+          <p className={`text-lg font-bold ${logs.weights.length < 3 ? "text-[#9A5419]" : "text-ink"}`}>{logs.weights.length}/7</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-xs text-muted">Calories logged</p>
+          <p className="text-lg font-bold text-ink">{logs.nutrition.filter((n) => n.calories != null).length}/7 days</p>
+        </Card>
+      </div>
+
+      {week.sessions.map((s) => (
+        <Card key={s.id} className="overflow-hidden p-0">
+          <div className="border-b border-line px-4 py-3">
+            <p className="font-bold text-ink">{s.label}</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead className="bg-paper text-xs uppercase tracking-wider text-muted">
+                <tr>
+                  <th className="px-4 py-2 font-semibold">Exercise</th>
+                  <th className="px-4 py-2 font-semibold">Prescribed</th>
+                  <th className="px-4 py-2 font-semibold">Logged (reps × weight · RIR)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {s.exercise_prescriptions.map((e) => {
+                  const sets = setsFor(e.id);
+                  const notes = sets.filter((x) => x.notes).map((x) => `S${x.set_number}: ${x.notes}`);
+                  return (
+                    <tr key={e.id} className="align-top">
+                      <td className="px-4 py-2.5">
+                        <p className="font-medium text-ink">{e.exercise_name || <span className="text-muted">(no exercise)</span>}</p>
+                        <p className="text-xs text-muted">{e.pattern}</p>
+                      </td>
+                      <td className="px-4 py-2.5 text-ink/80">{prescriptionLine(e)}</td>
+                      <td className="px-4 py-2.5">
+                        {sets.length === 0 ? (
+                          <span className="text-muted">Not logged</span>
+                        ) : (
+                          <>
+                            <p className="text-ink">
+                              {sets.map((x) => `${fmtSet(x)}${x.rir_logged != null ? ` @${x.rir_logged}` : ""}`).join("  ·  ")}
+                            </p>
+                            <p className="text-xs text-muted">{day(sets[0].session_date)}</p>
+                            {notes.length > 0 && <p className="mt-1 text-xs text-[#9A5419]">{notes.join(" · ")}</p>}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <SectionTitle>Cardio</SectionTitle>
+          {week.cardio.length === 0 && <p className="text-sm text-muted">None prescribed.</p>}
+          <ul className="flex flex-col gap-2 text-sm">
+            {week.cardio.map((c) => {
+              const log = logs.cardio.find((l) => l.cardio_prescription_id === c.id);
+              return (
+                <li key={c.id}>
+                  <p className="font-medium text-ink">
+                    Day {c.day_number} · {c.mode} <span className="font-normal text-muted">({[c.duration, c.intensity].filter(Boolean).join(", ")})</span>
+                  </p>
+                  <p className={log ? "text-ink/80" : "text-muted"}>
+                    {log
+                      ? [log.duration_minutes && `${log.duration_minutes} min`, log.distance_km && `${log.distance_km} km`, log.avg_heart_rate && `${log.avg_heart_rate} bpm`, log.notes]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "Not logged"}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+
+        <Card>
+          <SectionTitle>Weight & nutrition</SectionTitle>
+          {logs.dates.length === 0 ? (
+            <p className="text-sm text-muted">Set a start date on this week to see daily logs.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="pb-1 text-left font-semibold">Day</th>
+                  <th className="pb-1 text-right font-semibold">Weight</th>
+                  <th className="pb-1 text-right font-semibold">kcal</th>
+                  <th className="pb-1 text-right font-semibold">P</th>
+                  <th className="pb-1 text-right font-semibold">C</th>
+                  <th className="pb-1 text-right font-semibold">F</th>
+                  <th className="pb-1 text-right font-semibold">Fib</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {logs.dates.map((d) => {
+                  const w = logs.weights.find((x) => x.log_date === d);
+                  const n = logs.nutrition.find((x) => x.log_date === d);
+                  const kcalOff =
+                    n?.calories != null && targets?.calories_min != null && targets?.calories_max != null &&
+                    (n.calories < targets.calories_min * 0.9 || n.calories > targets.calories_max * 1.1);
+                  return (
+                    <tr key={d}>
+                      <td className="py-1 text-muted">{day(d)}</td>
+                      <td className="py-1 text-right text-ink">{w ? `${w.weight}` : "–"}</td>
+                      <td className={`py-1 text-right ${kcalOff ? "font-semibold text-[#9A5419]" : "text-ink"}`}>{n?.calories ?? "–"}</td>
+                      <td className="py-1 text-right text-ink">{n?.protein ?? "–"}</td>
+                      <td className="py-1 text-right text-ink">{n?.carbs ?? "–"}</td>
+                      <td className="py-1 text-right text-ink">{n?.fat ?? "–"}</td>
+                      <td className="py-1 text-right text-ink">{n?.fiber ?? "–"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {targets && (
+            <p className="mt-2 text-xs text-muted">
+              Target {targets.calories_min}-{targets.calories_max} kcal · {targets.protein_g}g protein. Amber = more than 10% outside the calorie target.
+            </p>
+          )}
+        </Card>
+      </div>
+
+      <Card>
+        <SectionTitle>Weekly check-in</SectionTitle>
+        {!fb ? (
+          <p className="text-sm text-muted">Not submitted yet.</p>
+        ) : (
+          <dl className="grid gap-x-6 gap-y-2 text-sm md:grid-cols-2">
+            {[
+              ["All resistance sessions?", TRI[fb.resistance_done as string] ?? "–", fb.resistance_comment],
+              ["All cardio sessions?", TRI[fb.cardio_done as string] ?? "–", fb.cardio_comment],
+              ["Mobility this week?", TRI[fb.mobility_done as string] ?? "–", fb.mobility_comment],
+              ["Problems with exercises?", fb.exercise_problems == null ? "–" : fb.exercise_problems ? "Yes" : "No", fb.exercise_problems_comment],
+              ["Progress toward weight goal?", fb.weight_goal_progress == null ? "–" : fb.weight_goal_progress ? "Yes" : "No", fb.weight_goal_comment],
+              ["Performance", fb.performance != null ? `${fb.performance}/5` : "–", fb.performance_comment],
+              ["Sleep", fb.sleep != null ? `${fb.sleep}/5` : "–", fb.sleep_comment],
+              ["Energy", fb.energy != null ? `${fb.energy}/5` : "–", fb.energy_comment],
+            ].map(([q, a, c]) => (
+              <div key={q as string}>
+                <dt className="text-muted">{q as string}</dt>
+                <dd className="font-semibold text-ink">
+                  {a as string}
+                  {c ? <span className="font-normal text-ink/80"> — {c as string}</span> : null}
+                </dd>
+              </div>
+            ))}
+            {fb.anything_else ? (
+              <div className="md:col-span-2">
+                <dt className="text-muted">Anything else</dt>
+                <dd className="text-ink">{fb.anything_else as string}</dd>
+              </div>
+            ) : null}
+          </dl>
+        )}
+      </Card>
+    </div>
+  );
+}
