@@ -12,3 +12,14 @@ body {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* iPhones zoom the page in when a field with text under 16px is tapped, and
+   stay zoomed (the page then looks cut off at the sides). Keep every form
+   field at 16px on phone-sized screens so that never happens. */
+@media (max-width: 767.98px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
