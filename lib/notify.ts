@@ -19,7 +19,7 @@ function vapid() {
   const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const priv = process.env.VAPID_PRIVATE_KEY;
   vapidReady = !!(pub && priv);
-  if (vapidReady) webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "mailto:chirag@strongm8.com", pub!, priv!);
+  if (vapidReady) webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? "mailto:chirag@strongm8.com", pub!.trim(), priv!.trim());
   return vapidReady;
 }
 
