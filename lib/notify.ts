@@ -41,9 +41,17 @@ export async function hasPush(admin: Admin, userId: string) {
 
 /** Sends to every phone/browser the user turned notifications on for. Returns how many got it. */
 export async function sendPush(admin: Admin, userId: string, payload: Payload) {
-  if (!vapid()) return 0;
-  const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
-  let delivered = 0;
+  return (await sendPushDetailed(admin, userId, payload)).delivered;
+}
+
+export type PushReport = { configured: boolean; devices: number; delivered: number; errors: { status?: number; message: string; host: string }[] };
+
+export async function sendPushDetailed(admin: Admin, userId: string, payload: Payload): Promise<PushReport> {
+  const report: PushReport = { configured: vapid(), devices: 0, delivered: 0, errors: [] };
+  if (!report.configured) return report;
+  const { data: subs, error } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
+  if (error) report.errors.push({ message: error.message, host: "database" });
+  report.devices = subs?.length ?? 0;
   await Promise.all(
     (subs ?? []).map(async (s) => {
       try {
@@ -52,17 +60,19 @@ export async function sendPush(admin: Admin, userId: string, payload: Payload) {
           JSON.stringify(payload),
           { TTL: 60 * 60 * 24, urgency: "normal", topic: payload.tag?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined }
         );
-        delivered++;
+        report.delivered++;
         await admin.from("push_subscriptions").update({ last_success_at: new Date().toISOString() }).eq("id", s.id);
       } catch (e) {
-        const status = (e as { statusCode?: number }).statusCode;
+        const err = e as { statusCode?: number; body?: string; message?: string };
+        const host = new URL(s.endpoint).hostname;
+        report.errors.push({ status: err.statusCode, message: (err.body || err.message || "").slice(0, 200), host });
         // Gone: the user turned notifications off or removed the app.
-        if (status === 404 || status === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
-        else console.error("push failed", status, (e as Error).message);
+        if (err.statusCode === 404 || err.statusCode === 410) await admin.from("push_subscriptions").delete().eq("id", s.id);
+        else console.error("push failed", host, err.statusCode, err.body || err.message);
       }
     })
   );
-  return delivered;
+  return report;
 }
 
 export function emailConfigured() {

@@ -186,8 +186,8 @@ export default function PushSetup({ compact = false }: { compact?: boolean }) {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                const n = await sendTestNotification();
-                setMsg(n ? "Sent. It should arrive in a few seconds." : "Couldn't reach this phone. Try turning notifications off and on again.");
+                const r = await sendTestNotification();
+                setMsg(r.message);
               })
             }
             className="font-medium text-navy"

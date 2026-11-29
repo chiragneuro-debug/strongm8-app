@@ -7,7 +7,7 @@
 import { getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { coachUserIds, notifyUser, preview, sendPush } from "@/lib/notify";
+import { coachUserIds, notifyUser, preview, sendPushDetailed } from "@/lib/notify";
 
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow, type NotificationSettings } from "@/lib/chat";
 
@@ -194,18 +194,28 @@ export async function saveNotificationSettings(s: NotificationSettings) {
   if (error) throw new Error(error.message);
 }
 
-export async function sendTestNotification() {
+/** "Send a test": sends a push to the signed-in person and explains any failure in plain words. */
+export async function sendTestNotification(): Promise<{ ok: boolean; message: string }> {
   const viewer = await getViewer();
-  if (!viewer) throw new Error("Please sign in again.");
+  if (!viewer) return { ok: false, message: "Please sign in again." };
   const admin = createAdminClient();
-  if (!admin) throw new Error("Notifications aren't set up on the server yet (SUPABASE_SERVICE_ROLE_KEY is missing).");
-  const n = await sendPush(admin, viewer.userId, {
+  if (!admin) return { ok: false, message: "Server setup: SUPABASE_SERVICE_ROLE_KEY isn't set on Vercel (or the app wasn't redeployed after adding it)." };
+  // A wrong key (e.g. the anon key pasted by mistake) can't see the coaches table.
+  const { count, error } = await admin.from("coaches").select("id", { count: "exact", head: true });
+  if (error || !count) return { ok: false, message: "Server setup: SUPABASE_SERVICE_ROLE_KEY on Vercel looks wrong. It should be the service_role (secret) key, not the anon key." };
+  const r = await sendPushDetailed(admin, viewer.userId, {
     title: "StrongM8",
     body: "Notifications are working.",
     url: viewer.role === "coach" ? "/coach/inbox" : "/me",
     tag: "test",
   });
-  return n;
+  if (!r.configured) return { ok: false, message: "Server setup: NEXT_PUBLIC_VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY isn't set on Vercel." };
+  if (!r.devices) return { ok: false, message: "This phone isn't registered yet. Tap \"Turn off here\", then turn notifications on again." };
+  if (r.delivered) return { ok: true, message: `Sent to ${r.delivered} device${r.delivered === 1 ? "" : "s"}. It should arrive in a few seconds. If it doesn't, check Settings → Notifications → StrongM8 on the phone, and that Focus / Do Not Disturb is off.` };
+  const e = r.errors[0];
+  if (e.status === 403 || /vapid|jwt|BadJwtToken|credentials/i.test(e.message))
+    return { ok: false, message: `The push service refused the keys (${e.status ?? "error"}: ${e.message}). The two VAPID keys on Vercel probably don't match: re-copy both from .env.local, redeploy, then turn notifications off and on here.` };
+  return { ok: false, message: `Sending failed (${e.host}, ${e.status ?? "no status"}: ${e.message || "no details"}).` };
 }
 
 /** Coach approved a week: tell the client it's ready (push, else email). */

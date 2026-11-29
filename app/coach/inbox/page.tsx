@@ -49,7 +49,11 @@ export default async function InboxPage() {
     <>
       <PageHeader title="Inbox" />
       <div className="flex flex-col gap-4">
-        <PushSetup compact />
+        <Card>
+          <SectionTitle>Notifications on this device</SectionTitle>
+          <PushSetup />
+        </Card>
+
 
         <Card>
           <SectionTitle aside={<Pill tone={videos?.length ? "amber" : "muted"}>{videos?.length ?? 0}</Pill>}>Form videos to review</SectionTitle>
