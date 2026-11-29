@@ -116,8 +116,11 @@ If you spot something wrong, tell me. The files are safe to run again after a fi
 ## Phase 4: chat, videos and notifications (~30 min, plus up to a day for email)
 
 ### 1. Update the database (~2 min)
-In the Supabase **SQL Editor**, run `supabase/migrations/0004_chat_media_push.sql`.
-✅ "Success. No rows returned."
+In the Supabase **SQL Editor**, run these two files, each in a new query:
+1. `supabase/migrations/0004_chat_media_push.sql`
+2. `supabase/migrations/0005_service_role_grants.sql` (lets the server send notifications)
+
+✅ Each says "Success. No rows returned."
 
 ### 2. Larger video uploads (Supabase, ~5 min)
 On the free plan, Supabase caps every upload at **50 MB**, which is about 20–30 seconds of iPhone video. Pro (≈$25/month) lifts that.
