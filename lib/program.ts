@@ -152,13 +152,18 @@ export function prescriptionLine(ex: Exercise) {
 export type WeekProgress = {
   /** sets logged / prescribed, by session id */
   sessions: Record<string, { logged: number; total: number }>;
+  /** sets logged (capped at the prescribed number), by exercise id */
+  exercises: Record<string, number>;
   /** cardio prescription ids with a log */
   cardioDone: Set<string>;
   /** "day:set" keys for mobility marked done (day 0 = date unknown) */
   mobilityDone: Set<string>;
 };
 
+// A session counts as completed once every prescribed set of every planned
+// exercise is logged (extra sets on one exercise don't make up for another).
 export const sessionDone = (p?: { logged: number; total: number }) => !!p && p.total > 0 && p.logged >= p.total;
+export const sessionPartial = (p?: { logged: number; total: number }) => !!p && p.logged > 0 && p.logged < p.total;
 
 // What the client has already completed this week, for the plan and schedule.
 export async function getWeekProgress(clientId: string, week: LiveWeek): Promise<WeekProgress> {
@@ -177,7 +182,9 @@ export async function getWeekProgress(clientId: string, week: LiveWeek): Promise
   const counts = new Map<string, number>();
   for (const r of sets.data ?? []) counts.set(r.exercise_prescription_id, (counts.get(r.exercise_prescription_id) ?? 0) + 1);
   const sessions: WeekProgress["sessions"] = {};
+  const exercises: WeekProgress["exercises"] = {};
   for (const s of week.sessions) {
+    for (const e of s.exercise_prescriptions) exercises[e.id] = Math.min(counts.get(e.id) ?? 0, e.prescribed_sets ?? 1);
     sessions[s.id] = {
       // count each exercise up to its prescribed sets, so extra sets don't hide a skipped exercise
       logged: s.exercise_prescriptions.reduce((n, e) => n + Math.min(counts.get(e.id) ?? 0, e.prescribed_sets ?? 1), 0),
@@ -194,6 +201,7 @@ export async function getWeekProgress(clientId: string, week: LiveWeek): Promise
 
   return {
     sessions,
+    exercises,
     cardioDone: new Set((cardio.data ?? []).map((r) => r.cardio_prescription_id)),
     mobilityDone,
   };

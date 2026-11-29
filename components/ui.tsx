@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-2xl border border-line bg-white p-4 ${className}`}>{children}</section>;
+  // A className with its own background or border colour replaces the defaults
+  const bg = /(^|\s)bg-/.test(className) ? "" : "bg-white";
+  const border = /(^|\s)border-(?!0|2|4|t|b|l|r|x|y|dashed)[a-z]/.test(className) ? "" : "border-line";
+  return <section className={`rounded-2xl border ${border} ${bg} p-4 ${className}`}>{children}</section>;
 }
 
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
@@ -13,11 +16,12 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
   );
 }
 
-export function Pill({ children, tone = "navy" }: { children: ReactNode; tone?: "navy" | "amber" | "muted" }) {
+export function Pill({ children, tone = "navy" }: { children: ReactNode; tone?: "navy" | "amber" | "muted" | "done" }) {
   const tones = {
     navy: "bg-navy-tint text-navy",
     amber: "bg-amber-tint text-[#9A5419]",
     muted: "bg-paper text-muted",
+    done: "bg-done text-white",
   };
   return (
     <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>

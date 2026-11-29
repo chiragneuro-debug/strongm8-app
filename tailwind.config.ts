@@ -17,6 +17,7 @@ const config: Config = {
         line: "#E3E7ED",
         paper: "#F6F7F9",
         progressed: "#D9EAD3", // same light green as the program sheets
+        done: { DEFAULT: "#3D7A45", tint: "#EEF6EB" }, // completed sessions
       },
       fontFamily: {
         sans: [

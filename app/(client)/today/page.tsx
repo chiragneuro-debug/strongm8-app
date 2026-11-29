@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { firstName, requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { dayOfWeek, getCurrentWeek, todayIn } from "@/lib/program";
+import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { CardioItem, MobilityList } from "@/components/program-blocks";
 import { CardioLogger, DailyCheckIn, ExtraCardio, MobilityDone, type CardioLog, type ExtraCardioLog, type Targets } from "@/components/loggers";
@@ -81,7 +81,7 @@ export default async function TodayPage() {
   const cardio = inWeek ? week.cardio.filter((c) => c.day_number === day) : [];
   const restDay = scheduled && !session && cardio.length === 0;
 
-  const [mobilityRes, cardioRes, feedbackRes, setsRes, extraRes] = await Promise.all([
+  const [mobilityRes, cardioRes, feedbackRes, progress, extraRes] = await Promise.all([
     supabase.from("mobility_logs").select("set_label").eq("client_id", client.id).eq("log_date", today),
     cardio.length
       ? supabase
@@ -91,10 +91,7 @@ export default async function TodayPage() {
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as never[] }),
     supabase.from("weekly_feedback").select("id").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
-    supabase
-      .from("logged_sets")
-      .select("exercise_prescription_id")
-      .in("exercise_prescription_id", week.sessions.flatMap((x) => x.exercise_prescriptions.map((e) => e.id))),
+    getWeekProgress(client.id, week),
     supabase
       .from("cardio_logs")
       .select("id, cardio_prescription_id, mode, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
@@ -112,17 +109,13 @@ export default async function TodayPage() {
   const mobilityDone = new Set((mobilityRes.data ?? []).map((m) => m.set_label));
   const cardioLog = (id: string) =>
     ((cardioRes.data ?? []) as (CardioLog & { cardio_prescription_id: string })[]).find((l) => l.cardio_prescription_id === id) ?? null;
-  // Sets logged / prescribed for every session this week
-  const loggedIds = (setsRes.data ?? []).map((r) => r.exercise_prescription_id);
-  const sessionProgress = (x: (typeof week.sessions)[number]) => {
-    const ids = new Set(x.exercise_prescriptions.map((e) => e.id));
-    return {
-      logged: loggedIds.filter((id) => ids.has(id)).length,
-      total: x.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0),
-    };
-  };
+  // Sets logged / prescribed for every session this week (same rules as the plan screen)
+  const sessionProgress = (x: (typeof week.sessions)[number]) => progress.sessions[x.id] ?? { logged: 0, total: 0 };
+
   const { logged: setsLogged, total: setsTotal } = session ? sessionProgress(session) : { logged: 0, total: 0 };
   const otherSessions = week.sessions.filter((x) => x.id !== session?.id);
+  // Partly logged sessions (today's own session shows its state on its card)
+  const partialSessions = otherSessions.filter((x) => sessionPartial(sessionProgress(x)));
   const feedbackDue = !feedbackRes.data && day !== null && day >= 6;
 
   const sessionsList = otherSessions.length > 0 && (
@@ -131,7 +124,7 @@ export default async function TodayPage() {
             <ul className="divide-y divide-line">
               {otherSessions.map((x) => {
                 const p = sessionProgress(x);
-                const done = p.logged >= p.total && p.total > 0;
+                const done = sessionDone(p);
                 return (
                   <li key={x.id}>
                     <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 py-2.5">
@@ -141,8 +134,8 @@ export default async function TodayPage() {
                           {p.logged ? `${p.logged} of ${p.total} sets logged` : `${x.exercise_prescriptions.length} exercises · ${p.total} sets`}
                         </span>
                       </span>
-                      <span className={`text-sm font-medium ${done ? "text-muted" : "text-navy"}`}>
-                        {done ? "Done ✓" : p.logged ? "Continue" : "Start"}
+                      <span className={`text-sm font-medium ${done ? "text-done" : p.logged ? "text-[#9A5419]" : "text-navy"}`}>
+                        {done ? "Completed ✓" : p.logged ? "Complete logging" : "Start"}
                       </span>
                     </Link>
                   </li>
@@ -179,6 +172,29 @@ export default async function TodayPage() {
           </Link>
         )}
 
+        {partialSessions.length > 0 && (
+          <div className="rounded-2xl border border-amber/60 bg-amber-tint p-4">
+            <p className="font-semibold text-ink">{partialSessions.length === 1 ? "A session is only partly logged" : `${partialSessions.length} sessions are only partly logged`}</p>
+            <p className="mt-0.5 text-sm text-ink/80">What you logged is saved. Log the remaining sets to complete {partialSessions.length === 1 ? "it" : "them"}.</p>
+            <ul className="mt-3 flex flex-col gap-2">
+              {partialSessions.map((x) => {
+                const p = sessionProgress(x);
+                return (
+                  <li key={x.id}>
+                    <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5">
+                      <span>
+                        <span className="font-semibold text-ink">{x.label}</span>
+                        <span className="block text-xs text-muted">{p.logged} of {p.total} sets logged</span>
+                      </span>
+                      <span className="rounded-lg bg-amber px-3 py-1.5 text-sm font-medium text-white">Complete logging</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         {!inWeek && (
           <Card>
             <p className="font-medium text-ink">
@@ -197,17 +213,27 @@ export default async function TodayPage() {
         {!session && sessionsList}
 
         {session && (
-          <Link href={`/session/${session.id}`} className="block rounded-2xl border border-line bg-white p-4 active:bg-paper">
+          <Link
+            href={`/session/${session.id}`}
+            className={`block rounded-2xl border p-4 ${
+              sessionDone(sessionProgress(session)) ? "border-done/40 bg-done-tint" : setsLogged ? "border-amber/60 bg-white" : "border-line bg-white active:bg-paper"
+            }`}
+          >
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Training</p>
             <div className="mt-1 flex items-center justify-between gap-3">
               <div>
                 <p className="text-lg font-bold text-ink">{session.label}</p>
                 <p className="text-sm text-muted">
                   {session.exercise_prescriptions.length} exercises · {setsLogged ? `${setsLogged} of ${setsTotal} sets logged` : `${setsTotal} sets`}
+                  {setsLogged > 0 && setsLogged < setsTotal && <span className="block font-medium text-[#9A5419]">Partly logged</span>}
                 </p>
               </div>
-              <span className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white">
-                {setsLogged === 0 ? "Start" : setsLogged >= setsTotal ? "Review" : "Continue"}
+              <span
+                className={`rounded-xl px-4 py-2 text-sm font-medium ${
+                  setsLogged === 0 ? "bg-navy text-white" : setsLogged >= setsTotal ? "border border-done text-done" : "bg-amber text-white"
+                }`}
+              >
+                {setsLogged === 0 ? "Start" : setsLogged >= setsTotal ? "Completed ✓" : "Complete logging"}
               </span>
             </div>
           </Link>

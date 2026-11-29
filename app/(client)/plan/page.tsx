@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireClient } from "@/lib/auth";
-import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, todayIn } from "@/lib/program";
+import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import type { ReactNode } from "react";
 import { CardioItem, MobilityList, ProgressedLegend, SessionBlock } from "@/components/program-blocks";
@@ -103,17 +103,23 @@ export default async function PlanPage() {
         {week.sessions.map((s) => {
           const sp = progress.sessions[s.id];
           const done = sessionDone(sp);
+          const partial = sessionPartial(sp);
           return (
-            <Card key={s.id} className={done ? "border-navy/30" : ""}>
+            <Card key={s.id} className={done ? "border-done/40 bg-done-tint" : partial ? "border-amber/60" : ""}>
               <div className="mb-2 flex justify-end">
-                {done ? <Pill>Done ✓</Pill> : sp?.logged ? <Pill tone="amber">{sp.logged} of {sp.total} sets logged</Pill> : <Pill tone="muted">Not started</Pill>}
+                {done ? <Pill tone="done">Completed ✓</Pill> : partial ? <Pill tone="amber">Partly logged</Pill> : <Pill tone="muted">Not started</Pill>}
               </div>
-              <SessionBlock session={s} />
+              {partial && (
+                <p className="mb-3 rounded-xl bg-amber-tint px-3 py-2 text-sm text-ink">
+                  <span className="font-semibold">{sp.logged} of {sp.total} sets logged.</span> What you logged is saved. Log the rest to complete this session.
+                </p>
+              )}
+              <SessionBlock session={s} logged={done ? undefined : progress.exercises} />
               <Link
                 href={`/session/${s.id}`}
-                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-navy text-navy" : "bg-navy text-white"}`}
+                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-done text-done" : partial ? "bg-amber text-white" : "bg-navy text-white"}`}
               >
-                {done ? `Review ${s.label}` : sp?.logged ? `Continue ${s.label}` : `Log ${s.label}`}
+                {done ? `Review ${s.label}` : partial ? `Complete logging ${s.label}` : `Log ${s.label}`}
               </Link>
             </Card>
           );
@@ -162,7 +168,7 @@ export default async function PlanPage() {
 function Item({ done, note, children }: { done: boolean; note?: string; children: ReactNode }) {
   return (
     <span className={`block leading-snug ${done ? "text-muted" : "font-medium text-ink"}`}>
-      {done && <span className="mr-1 font-bold text-navy">✓</span>}
+      {done && <span className="mr-1 font-bold text-done">✓</span>}
       {children}
       {note && <span className="block text-[11px] font-normal text-[#9A5419]">{note}</span>}
     </span>

@@ -15,10 +15,14 @@ function Value({ label, value, progressed }: { label: string; value: string | nu
   );
 }
 
-export function ExerciseItem({ ex, index }: { ex: Exercise; index: number }) {
+export function ExerciseItem({ ex, index, logged }: { ex: Exercise; index: number; logged?: number }) {
   const p = new Set(ex.progressed_fields);
+  const sets = ex.prescribed_sets ?? 1;
   return (
-    <li className="border-t border-line pt-3 first:border-0 first:pt-0">
+    <li className={`border-t border-line pt-3 first:border-0 first:pt-0 ${logged ? "-mx-2 rounded-xl border-0 bg-progressed/60 px-2 pb-2" : ""}`}>
+      {logged ? (
+        <p className="mb-0.5 text-xs font-semibold text-done">{logged >= sets ? "✓ Logged" : `✓ ${logged} of ${sets} sets logged`}</p>
+      ) : null}
       <div className="flex items-start justify-between gap-2">
         <p className="font-semibold text-ink">
           <span className="mr-2 text-muted">{index + 1}</span>
@@ -45,14 +49,14 @@ export function ExerciseItem({ ex, index }: { ex: Exercise; index: number }) {
   );
 }
 
-export function SessionBlock({ session }: { session: Session }) {
+export function SessionBlock({ session, logged }: { session: Session; logged?: Record<string, number> }) {
   return (
     <div>
       <h3 className="text-lg font-bold text-ink">{session.label}</h3>
       {session.warmup && <p className="mt-1 text-sm text-muted">Warm up: {session.warmup}</p>}
       <ol className="mt-3 flex flex-col gap-3">
         {session.exercise_prescriptions.map((ex, i) => (
-          <ExerciseItem key={ex.id} ex={ex} index={i} />
+          <ExerciseItem key={ex.id} ex={ex} index={i} logged={logged?.[ex.id]} />
         ))}
       </ol>
       {session.cooldown && <Cooldown text={session.cooldown} className="mt-3 border-t border-line pt-3" />}
