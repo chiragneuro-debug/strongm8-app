@@ -194,6 +194,22 @@ export async function saveNotificationSettings(s: NotificationSettings) {
   if (error) throw new Error(error.message);
 }
 
+// Says what kind of key was pasted, without revealing it.
+function describeKey(k: string) {
+  k = k.trim();
+  if (k.startsWith("sb_publishable_")) return "it's the publishable key, which is the public one";
+  if (k.startsWith("sb_secret_")) return "it's a secret key, but Supabase refused it: check it was copied in full";
+  if (k.startsWith("eyJ")) {
+    try {
+      const role = JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString()).role;
+      return role === "service_role" ? "a legacy service_role key that Supabase refused" : `a legacy "${role}" key, not service_role`;
+    } catch {
+      return "it isn't a complete key";
+    }
+  }
+  return k ? "it doesn't look like a Supabase key" : "it's empty";
+}
+
 /** "Send a test": sends a push to the signed-in person and explains any failure in plain words. */
 export async function sendTestNotification(): Promise<{ ok: boolean; message: string }> {
   const viewer = await getViewer();
@@ -202,7 +218,7 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
   if (!admin) return { ok: false, message: "Server setup: SUPABASE_SERVICE_ROLE_KEY isn't set on Vercel (or the app wasn't redeployed after adding it)." };
   // A wrong key (e.g. the anon key pasted by mistake) can't see the coaches table.
   const { count, error } = await admin.from("coaches").select("id", { count: "exact", head: true });
-  if (error || !count) return { ok: false, message: "Server setup: SUPABASE_SERVICE_ROLE_KEY on Vercel looks wrong. It should be the service_role (secret) key, not the anon key." };
+  if (error || !count) return { ok: false, message: `Server setup: SUPABASE_SERVICE_ROLE_KEY on Vercel looks wrong (${describeKey(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")}${error ? `; ${error.message}` : ""}). Use the secret key: Supabase → Project Settings → API Keys → Secret keys. It starts with sb_secret_.` };
   const r = await sendPushDetailed(admin, viewer.userId, {
     title: "StrongM8",
     body: "Notifications are working.",
