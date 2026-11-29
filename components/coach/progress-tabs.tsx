@@ -1,0 +1,121 @@
+import { createClient } from "@/lib/supabase/server";
+import { loadProgress, retestDue } from "@/lib/progress-data";
+import { addDays, defaultReportWeek, outlierSets, toUnit, weekReport } from "@/lib/progress-calc";
+import { Card, SectionTitle } from "@/components/ui";
+import WeekReportView from "@/components/progress/week-report";
+import WeekPicker from "@/components/progress/week-picker";
+import ProfileView from "@/components/progress/profile";
+import BlockTargetsEditor from "@/components/coach/block-targets";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** What the client sees on Progress, for any week. */
+export async function CoachProgressTab({ clientId, week }: { clientId: string; week?: string }) {
+  const { data, client } = await loadProgress(clientId);
+  const chosen = data.weeks.find((w) => String(w.week_number) === week) ?? defaultReportWeek(data.weeks, today());
+  const report = chosen ? weekReport(data, chosen.id) : null;
+  if (!report) return <Card className="text-sm text-muted">No live weeks yet.</Card>;
+  return (
+    <div className="mx-auto max-w-xl">
+      <p className="mb-2 text-sm text-muted">This is exactly what {client.name.split(/\s+/)[0]} sees under Progress for this week.</p>
+      <WeekPicker weeks={data.weeks.map((w) => w.week_number)} selected={report.week.week_number} href={(n) => `/coach/clients/${clientId}?tab=progress&week=${n}`} />
+      <WeekReportView r={report} unit={data.unit} coach />
+    </div>
+  );
+}
+
+/** The client's profile, plus coach-only engagement and data checks. */
+export async function CoachProfileTab({ clientId }: { clientId: string }) {
+  const p = await loadProgress(clientId);
+  const sb = createClient();
+  const [{ data: lastMsg }, { data: bookings }] = await Promise.all([
+    sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
+  ]);
+  const { data, client, assessments } = p;
+  const weeks = [...data.weeks].sort((a, b) => a.week_number - b.week_number);
+  const lastLog = [...data.sets.map((s) => s.session_date), ...data.weights.map((w) => w.log_date), ...data.nutrition.map((n) => n.log_date)].sort().pop() ?? null;
+  const due = retestDue(assessments);
+
+  // Data checks
+  const flags: string[] = [];
+  const nums = weeks.map((w) => w.week_number);
+  const missing: number[] = [];
+  for (let n = nums[0]; n <= nums[nums.length - 1]; n++) if (!nums.includes(n)) missing.push(n);
+  if (missing.length) flags.push(`No live week for week number${missing.length > 1 ? "s" : ""} ${missing.join(", ")}.`);
+  const exWeek = new Map<string, number>();
+  for (const w of weeks) for (const s of w.sessions) for (const e of s.exercise_prescriptions) exWeek.set(e.id, w.week_number);
+  const logged = new Set(data.sets.map((s) => exWeek.get(s.exercise_prescription_id)));
+  const silent = weeks.filter((w) => w.start_date && addDays(w.start_date, 6) < today() && !logged.has(w.week_number)).map((w) => w.week_number);
+  if (silent.length) flags.push(`Past weeks with no sets logged: ${silent.slice(-8).join(", ")}${silent.length > 8 ? ` (+${silent.length - 8} earlier)` : ""}.`);
+  const ws = [...data.weights].sort((a, b) => (a.log_date < b.log_date ? -1 : 1));
+  const jumps = ws.filter((w, i) => i && Math.abs(toUnit(Number(w.weight), w.unit, "kg") - toUnit(Number(ws[i - 1].weight), ws[i - 1].unit, "kg")) > 3 && (Date.parse(w.log_date) - Date.parse(ws[i - 1].log_date)) / 86400000 <= 3);
+  if (jumps.length) flags.push(`Weigh-ins jumping more than 3 kg within 3 days: ${jumps.slice(-4).map((j) => j.log_date).join(", ")}. Possible typos or kg/lb mix-ups.`);
+  const exName = new Map<string, { name: string; week: number }>();
+  for (const w of weeks) for (const s of w.sessions) for (const e of s.exercise_prescriptions) exName.set(e.id, { name: e.exercise_name, week: w.week_number });
+  const odd = outlierSets(data, (id) => exName.get(id)?.name);
+  if (odd.length)
+    flags.push(
+      `Sets far heavier than usual for that exercise (left out of strength charts): ${odd
+        .slice(0, 4)
+        .map((s) => `${exName.get(s.exercise_prescription_id)?.name} ${s.weight_logged} ${s.weight_unit} × ${s.reps_logged ?? "?"} (W${exName.get(s.exercise_prescription_id)?.week})`)
+        .join("; ")}${odd.length > 4 ? ` and ${odd.length - 4} more` : ""}.`
+    );
+  const units = new Set(data.sets.filter((s) => s.weight_logged).map((s) => s.weight_unit));
+  if (units.size > 1) flags.push("Sets are logged in both kg and lb. Charts convert everything to " + data.unit + ".");
+  if (client.target_weight == null) flags.push("No target weight set, so the weight chart has no target line.");
+  if (!client.date_of_birth || !client.sex) flags.push("Date of birth or sex missing, so fitness tests can't be compared with norms.");
+
+  const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? d + "T12:00:00Z" : d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–");
+  const booked = (bookings ?? []).filter((b) => b.status !== "cancelled" && Date.parse(b.starts_at) < Date.now()).length;
+  const cancelled = (bookings ?? []).filter((b) => b.status === "cancelled").length;
+
+  const nextBlockStart = (client.current_week ?? weeks[weeks.length - 1]?.week_number ?? 1);
+  const latestBlock = p.blockTargets.length ? Math.max(...p.blockTargets.map((t) => t.from_week)) : null;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="min-w-0">
+        <ProfileView client={client} data={data} assessments={assessments} goals={p.goals} blockTargets={p.blockTargets} coach />
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
+        <BlockTargetsEditor
+          clientId={clientId}
+          defaultFromWeek={latestBlock ?? nextBlockStart}
+          blocks={Array.from(new Set(p.blockTargets.map((t) => t.from_week))).sort((a, b) => b - a).map((fw) => ({ fromWeek: fw, items: p.blockTargets.filter((t) => t.from_week === fw) }))}
+          suggestedNewBlock={latestBlock != null && nextBlockStart >= latestBlock + 4 ? nextBlockStart : null}
+        />
+        <Card>
+          <SectionTitle>Engagement</SectionTitle>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            {[
+              ["Program start", fmt(weeks[0]?.start_date ?? null)],
+              ["Weeks live", String(weeks.length)],
+              ["Paid till", fmt(client.paid_till)],
+              ["Last logged anything", fmt(lastLog)],
+              ["Last message from them", fmt(lastMsg?.created_at ?? null)],
+              ["Calls (last 8 weeks)", `${booked} held${cancelled ? `, ${cancelled} cancelled` : ""}`],
+              ["Next fitness retest", due ? fmt(due.due) : "No fitness tests yet"],
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt className="text-xs text-muted">{k}</dt>
+                <dd className="font-medium text-ink">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-2 text-xs text-muted">Health register and notes are under Notes &amp; details.</p>
+        </Card>
+        <Card>
+          <SectionTitle>Data checks</SectionTitle>
+          {flags.length ? (
+            <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-ink">
+              {flags.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">Nothing odd spotted.</p>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

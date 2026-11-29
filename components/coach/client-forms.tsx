@@ -56,6 +56,10 @@ export type ClientDetails = {
   currency: string;
   timezone: string;
   weight_unit: "kg" | "lb";
+  date_of_birth: string | null;
+  sex: string | null;
+  target_weight: number | null;
+  main_goal: string | null;
 };
 
 export function ClientDetailsForm({ client }: { client: ClientDetails }) {
@@ -113,6 +117,28 @@ export function ClientDetailsForm({ client }: { client: ClientDetails }) {
               {["Calorie Deficit", "Maintenance", "Calorie Surplus"].map((x) => <option key={x}>{x}</option>)}
             </select>
           </label>
+          <label className={label}>
+            Main goal (shown to the client)
+            <input className={input} value={v.main_goal ?? ""} onChange={set("main_goal")} placeholder="e.g. Lose 8 kg and keep it off" />
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            <label className={label}>
+              Target weight
+              <input className={input} inputMode="decimal" value={v.target_weight ?? ""} onChange={set("target_weight")} />
+            </label>
+            <label className={label}>
+              Date of birth
+              <input className={input} type="date" value={v.date_of_birth ?? ""} onChange={set("date_of_birth")} />
+            </label>
+            <label className={label}>
+              Sex
+              <select className={input} value={v.sex ?? ""} onChange={set("sex")}>
+                <option value="">–</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </label>
+          </div>
           <label className={label}>
             Paid till
             <input className={input} type="date" value={v.paid_till ?? ""} onChange={set("paid_till")} />

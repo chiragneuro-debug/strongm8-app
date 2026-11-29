@@ -20,6 +20,10 @@ export type CoachClient = {
   currency: string;
   auth_user_id: string | null;
   start_date: string | null;
+  date_of_birth: string | null;
+  sex: string | null;
+  target_weight: number | null;
+  main_goal: string | null;
 };
 
 export type WeekRow = {
@@ -53,7 +57,7 @@ export async function getCoachClient(id: string) {
   const supabase = createClient();
   const { data } = await supabase
     .from("clients")
-    .select("id, name, email, status, phase, training_status, nutrition_phase, current_week, paid_till, timezone, weight_unit, currency, auth_user_id, start_date")
+    .select("id, name, email, status, phase, training_status, nutrition_phase, current_week, paid_till, timezone, weight_unit, currency, auth_user_id, start_date, date_of_birth, sex, target_weight, main_goal")
     .eq("id", id)
     .maybeSingle();
   return data as CoachClient | null;

@@ -1,0 +1,367 @@
+// Weekly progress and profile numbers. Pure functions over plain data, so
+// they can be tested without a database. Same rules as the approved weekly
+// summary PDF:
+//   - volume load = reps × weight; bodyweight/band = reps; holds = seconds;
+//     compared as % change, same session vs same session
+//   - "last time" = the previous week that has logged data
+//   - estimated 1RM = Epley, from sets of 12 reps or fewer
+
+export type Unit = "kg" | "lb";
+export type PEx = { id: string; pattern: string | null; exercise_name: string; order_index: number; prescribed_weight?: string | null };
+export type PSession = { id: string; label: string; order_index: number; exercise_prescriptions: PEx[] };
+export type PCardio = { id: string; mode: string; duration: string | null; order_index: number };
+export type PWeek = {
+  id: string;
+  week_number: number;
+  phase_label: string | null;
+  start_date: string | null;
+  client_note: string | null;
+  sessions: PSession[];
+  cardio_prescriptions: PCardio[];
+  schedule_days: { day_number: number; mobility_set: string | null; session_id: string | null }[];
+};
+export type PSet = { exercise_prescription_id: string; reps_logged: number | null; weight_logged: number | null; weight_unit: Unit; duration_seconds: number | null; session_date: string };
+export type PWeight = { log_date: string; weight: number; unit: Unit };
+export type PNutrition = { log_date: string; calories: number | null; protein: number | null };
+export type PTarget = { effective_from: string; calories_min: number | null; calories_max: number | null; protein_g: number | null };
+export type PFeedback = { week_id: string; resistance_done: string | null; cardio_done: string | null; mobility_done: string | null; performance: number | null; sleep: number | null; energy: number | null };
+export type PCardioLog = { cardio_prescription_id: string | null; log_date: string; duration_minutes: number | null; distance_km: number | null };
+export type PMobilityLog = { week_id: string | null; log_date: string; completed: boolean };
+
+export type ProgressData = {
+  unit: Unit;
+  targetWeight: number | null;
+  weeks: PWeek[]; // live weeks only
+  sets: PSet[];
+  weights: PWeight[];
+  nutrition: PNutrition[];
+  targets: PTarget[];
+  feedback: PFeedback[];
+  cardioLogs: PCardioLog[];
+  mobilityLogs: PMobilityLog[];
+};
+
+export const addDays = (d: string, n: number) => {
+  const x = new Date(d + "T12:00:00Z");
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};
+const round1 = (n: number) => Math.round(n * 10) / 10;
+export const toUnit = (w: number, from: Unit, to: Unit) => (from === to ? w : from === "kg" ? w * 2.20462 : w / 2.20462);
+
+export function setVolume(s: PSet) {
+  const amount = s.duration_seconds ?? s.reps_logged ?? 0;
+  if (!s.weight_logged) return amount;
+  return amount * toUnit(s.weight_logged, s.weight_unit, "kg");
+}
+export function epley(weight: number, reps: number) {
+  return reps === 1 ? weight : weight * (1 + reps / 30);
+}
+
+function sorted(weeks: PWeek[]) {
+  return [...weeks].filter((w) => w.start_date).sort((a, b) => a.week_number - b.week_number);
+}
+
+/** Index: prescription id → { week, session, exercise } */
+function index(weeks: PWeek[]) {
+  const ex = new Map<string, { week: PWeek; session: PSession; ex: PEx }>();
+  for (const w of weeks) for (const s of w.sessions) for (const e of s.exercise_prescriptions) ex.set(e.id, { week: w, session: s, ex: e });
+  return ex;
+}
+
+/** The latest week that has finished (or the current one if none has). */
+export function defaultReportWeek(weeks: PWeek[], today: string) {
+  const ws = sorted(weeks);
+  const done = ws.filter((w) => addDays(w.start_date!, 6) < today);
+  return (done[done.length - 1] ?? ws[ws.length - 1]) || null;
+}
+
+function inWeek(date: string, w: PWeek) {
+  return w.start_date! <= date && date <= addDays(w.start_date!, 6);
+}
+
+export function weeklyWeights(d: ProgressData) {
+  return sorted(d.weeks)
+    .map((w) => {
+      const ws = d.weights.filter((x) => inWeek(x.log_date, w)).map((x) => toUnit(Number(x.weight), x.unit, d.unit));
+      return { week: w.week_number, avg: ws.length ? round1(ws.reduce((a, b) => a + b, 0) / ws.length) : null, n: ws.length };
+    })
+    .filter((x) => x.avg !== null) as { week: number; avg: number; n: number }[];
+}
+
+export function startWeight(d: ProgressData) {
+  const first = [...d.weights].sort((a, b) => (a.log_date < b.log_date ? -1 : 1))[0];
+  return first ? round1(toUnit(Number(first.weight), first.unit, d.unit)) : null;
+}
+
+function weekHasData(d: ProgressData, w: PWeek, ix: ReturnType<typeof index>) {
+  return d.sets.some((s) => ix.get(s.exercise_prescription_id)?.week.id === w.id) || d.feedback.some((f) => f.week_id === w.id);
+}
+
+const yesScore = (v: string | null) => (v === "yes" ? 1 : v === "partly" ? 0.5 : v === "no" ? 0 : null);
+
+export type ConsistencyRow = { label: string; done: number; of: number; text: string };
+export type WeekReport = {
+  week: PWeek;
+  prev: PWeek | null;
+  weight: { points: { week: number; avg: number }[]; start: number | null; target: number | null; change: number | null };
+  consistency: ConsistencyRow[];
+  felt: { label: string; now: number | null; before: number | null }[] | null;
+  volume: { session: string; pct: number; now: number; before: number }[];
+  cardio: { label: string; now: number | null; before: number | null; unit: "km" | "min" }[];
+  newThisWeek: string | null;
+};
+
+export function weekReport(d: ProgressData, weekId: string): WeekReport | null {
+  const ws = sorted(d.weeks);
+  const w = ws.find((x) => x.id === weekId);
+  if (!w) return null;
+  const ix = index(ws);
+  const earlier = ws.filter((x) => x.week_number < w.week_number);
+  const prev = [...earlier].reverse().find((x) => weekHasData(d, x, ix)) ?? null;
+
+  // 1. Weight, last 4 weeks up to this one
+  const weekly = weeklyWeights(d).filter((x) => x.week <= w.week_number).slice(-4);
+  const start = startWeight(d);
+  const last = weekly[weekly.length - 1];
+  const before = weekly[weekly.length - 2];
+  const weight = { points: weekly, start, target: d.targetWeight, change: last && before && last.week === w.week_number ? round1(last.avg - before.avg) : null };
+
+  // 2. Consistency
+  const setsThisWeek = d.sets.filter((s) => ix.get(s.exercise_prescription_id)?.week.id === w.id);
+  const sessionsDone = new Set(setsThisWeek.map((s) => ix.get(s.exercise_prescription_id)!.session.id)).size;
+  const fb = d.feedback.find((f) => f.week_id === w.id) ?? null;
+  const cardioIds = new Set(w.cardio_prescriptions.map((c) => c.id));
+  const cardioDone = new Set(d.cardioLogs.filter((c) => c.cardio_prescription_id && cardioIds.has(c.cardio_prescription_id)).map((c) => c.cardio_prescription_id)).size;
+  const mobilityDays = w.schedule_days.filter((s) => s.mobility_set).length;
+  const mobilityLogged = d.mobilityLogs.filter((m) => m.completed && (m.week_id === w.id || inWeek(m.log_date, w))).length;
+  const mobScore = yesScore(fb?.mobility_done ?? null);
+  const weighIns = new Set(d.weights.filter((x) => inWeek(x.log_date, w)).map((x) => x.log_date)).size;
+  const calDays = new Set(d.nutrition.filter((x) => x.calories != null && inWeek(x.log_date, w)).map((x) => x.log_date)).size;
+  const consistency: ConsistencyRow[] = [
+    { label: "Workouts", done: sessionsDone, of: w.sessions.length, text: `${sessionsDone} of ${w.sessions.length}` },
+    ...(w.cardio_prescriptions.length ? [{ label: "Cardio", done: cardioDone, of: w.cardio_prescriptions.length, text: `${cardioDone} of ${w.cardio_prescriptions.length}` }] : []),
+    ...(mobilityLogged > 0 && mobilityDays
+      ? [{ label: "Mobility", done: Math.min(mobilityLogged, mobilityDays), of: mobilityDays, text: `${Math.min(mobilityLogged, mobilityDays)} of ${mobilityDays} days` }]
+      : mobScore !== null
+        ? [{ label: "Mobility", done: mobScore, of: 1, text: fb!.mobility_done === "yes" ? "Done" : fb!.mobility_done === "partly" ? "Partly" : "Not done" }]
+        : []),
+    { label: "Weigh-ins", done: Math.min(weighIns, 3), of: 3, text: `${weighIns} (aim 3+)` },
+    { label: "Calories logged", done: calDays, of: 7, text: `${calDays} of 7 days` },
+  ];
+
+  // 3. How you felt
+  const pfb = prev ? d.feedback.find((f) => f.week_id === prev.id) ?? null : null;
+  const felt = fb
+    ? (["performance", "sleep", "energy"] as const).map((k) => ({
+        label: k === "performance" ? "Workouts" : k[0].toUpperCase() + k.slice(1),
+        now: fb[k] != null ? Number(fb[k]) : null,
+        before: pfb?.[k] != null ? Number(pfb[k]) : null,
+      }))
+    : null;
+
+  // 4. Volume, same session vs the previous week's session in the same position
+  const volOf = (week: PWeek) => {
+    const m = new Map<number, { label: string; v: number }>();
+    for (const s of d.sets) {
+      const meta = ix.get(s.exercise_prescription_id);
+      if (!meta || meta.week.id !== week.id) continue;
+      const cur = m.get(meta.session.order_index) ?? { label: meta.session.label, v: 0 };
+      cur.v += setVolume(s);
+      m.set(meta.session.order_index, cur);
+    }
+    return m;
+  };
+  const volume: WeekReport["volume"] = [];
+  if (prev) {
+    const now = volOf(w);
+    const then = volOf(prev);
+    for (const [k, v] of Array.from(now.entries()).sort((a, b) => a[0] - b[0])) {
+      const b = then.get(k);
+      if (b && b.v > 0) volume.push({ session: v.label, pct: Math.round(((v.v - b.v) / b.v) * 100), now: Math.round(v.v), before: Math.round(b.v) });
+    }
+  }
+
+  // 5. Cardio per session: distance if logged, else minutes
+  const cardioOf = (week: PWeek, c: PCardio) => d.cardioLogs.filter((l) => l.cardio_prescription_id === c.id);
+  const cardio: WeekReport["cardio"] = [...w.cardio_prescriptions]
+    .sort((a, b) => a.order_index - b.order_index)
+    .map((c) => {
+      const pc = prev ? [...prev.cardio_prescriptions].sort((a, b) => a.order_index - b.order_index).find((x) => x.order_index === c.order_index) ?? null : null;
+      const now = cardioOf(w, c);
+      const before = pc ? cardioOf(prev!, pc) : [];
+      const useKm = now.some((l) => l.distance_km) || before.some((l) => l.distance_km);
+      const sum = (ls: PCardioLog[]) => {
+        const vals = ls.map((l) => (useKm ? l.distance_km : l.duration_minutes)).filter((v) => v != null).map(Number);
+        return vals.length ? round1(vals.reduce((a, b) => a + b, 0)) : null;
+      };
+      return { label: c.mode, now: sum(now), before: sum(before), unit: useKm ? "km" : "min" };
+    });
+
+  const next = ws.find((x) => x.week_number === w.week_number + 1);
+  return { week: w, prev, weight, consistency, felt, volume, cardio, newThisWeek: next?.client_note ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Profile
+// ---------------------------------------------------------------------------
+export const PANELS = [
+  { pattern: "Squat", label: "Squat" },
+  { pattern: "Hinge", label: "Hinge" },
+  { pattern: "Push", label: "Push (chest press)" },
+  { pattern: "Vertical Pull", label: "Vertical pull" },
+  { pattern: "Horizontal Pull", label: "Horizontal pull" },
+] as const;
+
+export type StrengthPoint = { week: number; e1rm: number; exercise: string; best: string };
+export type Panel = { label: string; points: StrengthPoint[]; exercises: string[] };
+
+export const exerciseKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ").replace(/s$/, "");
+const ASSISTED = /assist|band/i;
+
+/** Sets whose weight is far above the usual weight for that exercise: likely typos. */
+export function outlierSets(d: ProgressData, exName: (id: string) => string | undefined) {
+  const byName = new Map<string, number[]>();
+  for (const s of d.sets) {
+    const n = exName(s.exercise_prescription_id);
+    if (!n || !s.weight_logged) continue;
+    byName.set(exerciseKey(n), [...(byName.get(exerciseKey(n)) ?? []), toUnit(Number(s.weight_logged), s.weight_unit, "kg")]);
+  }
+  const median = new Map<string, number>();
+  for (const [k, v] of Array.from(byName.entries())) {
+    const x = [...v].sort((a, b) => a - b);
+    median.set(k, x[Math.floor(x.length / 2)]);
+  }
+  return d.sets.filter((s) => {
+    const n = exName(s.exercise_prescription_id);
+    if (!n || !s.weight_logged) return false;
+    const m = median.get(exerciseKey(n));
+    return m != null && m > 0 && toUnit(Number(s.weight_logged), s.weight_unit, "kg") > m * 3;
+  });
+}
+
+/** One panel per pattern: each week's main lift for that pattern and its best estimated 1RM. */
+export function strengthPanels(d: ProgressData): Panel[] {
+  const ws = sorted(d.weeks);
+  const ix = index(ws);
+  const bad = new Set(outlierSets(d, (id) => ix.get(id)?.ex.exercise_name));
+  const byEx = new Map<string, PSet[]>();
+  for (const s of d.sets) if (!bad.has(s)) byEx.set(s.exercise_prescription_id, [...(byEx.get(s.exercise_prescription_id) ?? []), s]);
+  return PANELS.map((p) => {
+    const points: StrengthPoint[] = [];
+    const display = new Map<string, string>();
+    for (const w of ws) {
+      // Main lift = the first exercise of this pattern in the week (by session, then order) that has weighted sets
+      const candidates = [...w.sessions]
+        .sort((a, b) => a.order_index - b.order_index)
+        .flatMap((s) => [...s.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index))
+        .filter((e) => (e.pattern ?? "").toLowerCase() === p.pattern.toLowerCase() && !ASSISTED.test(e.exercise_name));
+      for (const e of candidates) {
+        const sets = (byEx.get(e.id) ?? []).filter((s) => s.weight_logged && s.reps_logged && s.reps_logged > 0 && s.reps_logged <= 12);
+        if (!sets.length) continue;
+        let best = 0;
+        let bestSet = "";
+        for (const s of sets) {
+          const wt = toUnit(Number(s.weight_logged), s.weight_unit, d.unit);
+          const v = epley(wt, s.reps_logged!);
+          if (v > best) {
+            best = v;
+            bestSet = `${round1(wt)} ${d.unit} × ${s.reps_logged}`;
+          }
+        }
+        const key = exerciseKey(e.exercise_name);
+        if (!display.has(key)) display.set(key, e.exercise_name.trim());
+        points.push({ week: w.week_number, e1rm: round1(best), exercise: display.get(key)!, best: bestSet });
+        break;
+      }
+    }
+    return { label: p.label, points, exercises: Array.from(new Set(points.map((x) => x.exercise))) };
+  });
+}
+
+export function phaseJourney(weeks: PWeek[]) {
+  const out: { phase: string; from: number; to: number }[] = [];
+  for (const w of sorted(weeks)) {
+    const ph = (w.phase_label ?? "").trim() || "—";
+    const last = out[out.length - 1];
+    if (last && last.phase.toLowerCase() === ph.toLowerCase()) last.to = w.week_number;
+    else out.push({ phase: ph, from: w.week_number, to: w.week_number });
+  }
+  return out;
+}
+
+export function adherence(d: ProgressData, lastNWeeks = 12) {
+  const ws = sorted(d.weeks);
+  const ix = index(ws);
+  const span = ws.slice(-lastNWeeks);
+  let prescribed = 0, done = 0, cardioP = 0, cardioD = 0, days = 0, calDays = 0, inRange = 0, rangeDays = 0;
+  for (const w of span) {
+    prescribed += w.sessions.length;
+    done += new Set(d.sets.filter((s) => ix.get(s.exercise_prescription_id)?.week.id === w.id).map((s) => ix.get(s.exercise_prescription_id)!.session.id)).size;
+    const ids = new Set(w.cardio_prescriptions.map((c) => c.id));
+    cardioP += ids.size;
+    cardioD += new Set(d.cardioLogs.filter((c) => c.cardio_prescription_id && ids.has(c.cardio_prescription_id)).map((c) => c.cardio_prescription_id)).size;
+    for (let i = 0; i < 7; i++) {
+      const day = addDays(w.start_date!, i);
+      days++;
+      const n = d.nutrition.find((x) => x.log_date === day && x.calories != null);
+      if (!n) continue;
+      calDays++;
+      const t = [...d.targets].filter((x) => x.effective_from <= day).sort((a, b) => (a.effective_from < b.effective_from ? 1 : -1))[0];
+      if (t && (t.calories_min || t.calories_max)) {
+        rangeDays++;
+        const lo = (t.calories_min ?? t.calories_max!) * 0.9;
+        const hi = (t.calories_max ?? t.calories_min!) * 1.1;
+        if (n.calories! >= lo && n.calories! <= hi) inRange++;
+      }
+    }
+  }
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
+  return {
+    weeks: span.length,
+    sessions: { done, of: prescribed, pct: pct(done, prescribed) },
+    cardio: { done: cardioD, of: cardioP, pct: pct(cardioD, cardioP) },
+    calories: { done: calDays, of: days, pct: pct(calDays, days) },
+    onTarget: { done: inRange, of: rangeDays, pct: pct(inRange, rangeDays) },
+  };
+}
+
+export function wellbeing(d: ProgressData) {
+  const ws = sorted(d.weeks);
+  return ws
+    .map((w) => {
+      const f = d.feedback.find((x) => x.week_id === w.id);
+      return f ? { week: w.week_number, performance: f.performance != null ? Number(f.performance) : null, sleep: f.sleep != null ? Number(f.sleep) : null, energy: f.energy != null ? Number(f.energy) : null } : null;
+    })
+    .filter(Boolean) as { week: number; performance: number | null; sleep: number | null; energy: number | null }[];
+}
+
+export function milestones(d: ProgressData, panels: Panel[]) {
+  const out: { title: string; detail: string }[] = [];
+  const weekly = weeklyWeights(d);
+  const start = startWeight(d);
+  if (weekly.length && start !== null) {
+    const low = weekly.reduce((a, b) => (b.avg < a.avg ? b : a));
+    const high = weekly.reduce((a, b) => (b.avg > a.avg ? b : a));
+    if (start - low.avg >= 1) out.push({ title: `Lowest weekly weight: ${low.avg} ${d.unit}`, detail: `Week ${low.week}, ${round1(start - low.avg)} ${d.unit} below where you started` });
+    else if (high.avg - start >= 1) out.push({ title: `Highest weekly weight: ${high.avg} ${d.unit}`, detail: `Week ${high.week}, ${round1(high.avg - start)} ${d.unit} above where you started` });
+    if (d.targetWeight != null) {
+      const hit = weekly.find((x) => (start > d.targetWeight! ? x.avg <= d.targetWeight! : x.avg >= d.targetWeight!));
+      if (hit) out.push({ title: "Goal weight reached", detail: `Week ${hit.week}: ${hit.avg} ${d.unit}` });
+    }
+  }
+  for (const p of panels) {
+    if (!p.points.length) continue;
+    const best = p.points.reduce((a, b) => (b.e1rm > a.e1rm ? b : a));
+    const first = p.points[0];
+    if (best.week !== first.week) out.push({ title: `${p.label}: best ${best.best}`, detail: `${best.exercise}, Week ${best.week}` });
+  }
+  const runs = d.cardioLogs.filter((c) => c.distance_km);
+  if (runs.length) {
+    const longest = runs.reduce((a, b) => (Number(b.distance_km) > Number(a.distance_km) ? b : a));
+    out.push({ title: `Longest cardio: ${round1(Number(longest.distance_km))} km`, detail: longest.log_date });
+  }
+  const totalSessions = new Set(d.sets.map((s) => `${s.session_date}`)).size;
+  if (totalSessions >= 10) out.push({ title: `${totalSessions} training days logged`, detail: `Across ${sorted(d.weeks).length} weeks` });
+  return out;
+}

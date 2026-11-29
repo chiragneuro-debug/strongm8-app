@@ -8,11 +8,14 @@ import Analysis from "@/components/coach/analysis";
 import ProgramActions from "@/components/coach/program-actions";
 import WeeksList from "@/components/coach/weeks-list";
 import MediaTab from "@/components/coach/media-tab";
+import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-tabs";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
 const TABS = [
   ["week", "This week"],
   ["program", "Program"],
+  ["progress", "Weekly progress"],
+  ["athlete", "Profile"],
   ["analysis", "Analysis"],
   ["media", "Videos & photos"],
   ["profile", "Notes & details"],
@@ -74,6 +77,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
       )}
       {tab === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
       {tab === "media" && <MediaTab clientId={client.id} />}
+      {tab === "progress" && <CoachProgressTab clientId={client.id} week={searchParams.week} />}
+      {tab === "athlete" && <CoachProfileTab clientId={client.id} />}
       {tab === "profile" && <ProfileTab client={client} />}
     </>
   );
@@ -159,6 +164,7 @@ async function ProfileTab({ client }: { client: NonNullable<Awaited<ReturnType<t
             id: client.id, name: client.name, email: client.email, status: client.status, phase: client.phase,
             training_status: client.training_status, nutrition_phase: client.nutrition_phase, paid_till: client.paid_till,
             currency: client.currency, timezone: client.timezone, weight_unit: client.weight_unit,
+            date_of_birth: client.date_of_birth, sex: client.sex, target_weight: client.target_weight, main_goal: client.main_goal,
           }}
         />
       </div>

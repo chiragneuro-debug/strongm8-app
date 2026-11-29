@@ -202,6 +202,29 @@ export async function GET(req: Request) {
     if (!(e instanceof NotConnected)) out.errors.push(`calls: ${(e as Error).message}`);
   }
 
+  // -------------------------------------------------------------------------
+  // 4. Fitness retest due (3 months after the last fitness tests): one push, in the morning
+  // -------------------------------------------------------------------------
+  try {
+    const { data: due } = await admin
+      .from("assessment_retest_due")
+      .select("client_id, retest_due_on, clients!inner ( status, timezone, auth_user_id )")
+      .lte("retest_due_on", new Date().toISOString().slice(0, 10));
+    for (const r of (due ?? []) as unknown as { client_id: string; retest_due_on: string; clients: { status: string; timezone: string; auth_user_id: string | null } }[]) {
+      if (!r.clients.auth_user_id || !["in_progress", "at_risk"].includes(r.clients.status)) continue;
+      if (localParts(r.clients.timezone || "Asia/Kolkata").hour !== 9) continue;
+      await notifyUser(
+        admin,
+        r.clients.auth_user_id,
+        "reminders",
+        { title: "Time to redo your fitness tests", body: "It's been 3 months. Repeat your tests and enter the results to see how far you've come.", url: "/progress/retest", tag: "retest" },
+        { once: `retest:${r.retest_due_on}` }
+      );
+    }
+  } catch (e) {
+    out.errors.push(`retest: ${(e as Error).message}`);
+  }
+
   // Keep the log small: 60 days is plenty to stop duplicates.
   await admin.from("notification_log").delete().lt("sent_at", new Date(Date.now() - 60 * 86400000).toISOString());
   return NextResponse.json(out);

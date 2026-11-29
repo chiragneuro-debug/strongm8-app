@@ -215,6 +215,33 @@ The rules (call lengths, gap around calls, how far ahead clients must book, chan
 
 ---
 
+## Phase 6: progress and profile (~15 min)
+
+### 1. Update the database (~1 min)
+In the Supabase **SQL Editor**, run `supabase/migrations/0007_progress.sql`.
+✅ "Success. No rows returned."
+
+### 2. Fill in the gaps for each pilot client (~2 min each)
+For Vishal, Chetan, Prajwal and Amar, open the client → **Notes & details → Client details** and add:
+- **Main goal**: one line, shown at the top of their profile
+- **Target weight**: draws the target line on their weight charts
+- **Date of birth** and **Sex**: needed to compare fitness tests with norms (push-ups, sit-and-reach, curl-ups, 12-minute run, body fat, waist-to-hip)
+
+Then open their **Profile** tab and, under **Next 4 weeks**, add the 2–3 targets you've decided for this block. Clients see exactly what you write there.
+
+### 3. Check it
+1. On each client page:
+   - **Weekly progress** shows what the client sees for any week.
+   - **Profile** shows their profile, plus **Engagement** and **Data checks** for you.
+2. As the test client, open **Progress**:
+   - **This week** has the five charts.
+   - **My profile** has tiles, phases, strength, consistency, feelings, milestones and tests.
+3. As the test client, go to **My profile → Enter retest results** (the banner shows within 2 weeks of the due date), enter one result and save. ✅ It shows as "→ new value" in the tests list, and you get a notification.
+
+Blood-test ratings (e.g. "Prediabetes range") show only on your side; clients see the values.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.

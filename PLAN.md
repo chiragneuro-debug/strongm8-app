@@ -134,7 +134,7 @@ Gaps to fix before building on it:
 - Booking creates the event with a Meet link, titled `Weekly Follow Up (Client Name)` as today. Clients can reschedule or cancel within your rules.
 - Your calendar is read only for free/busy. Nothing else on it is touched.
 
-### Phase 6 — Progress & profile (≈2 weeks)
+### Phase 6 — Progress & profile (≈2 weeks) — built 2026-11-29, awaiting your setup and phone test
 - **Weekly progress** replaces the summary PDF. It uses the same five charts as your approved format:
   - weight (start/target lines)
   - consistency

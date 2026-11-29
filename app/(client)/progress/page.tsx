@@ -1,13 +1,36 @@
-import { ComingSoon, PageHeader } from "@/components/ui";
+import { requireClient } from "@/lib/auth";
+import { loadProgress, retestDue } from "@/lib/progress-data";
+import { defaultReportWeek, weekReport } from "@/lib/progress-calc";
+import { todayIn } from "@/lib/program";
+import { Card, PageHeader } from "@/components/ui";
+import WeekReportView from "@/components/progress/week-report";
+import WeekPicker from "@/components/progress/week-picker";
+import ProgressTabs from "@/components/progress/progress-tabs";
+import RetestBanner from "@/components/progress/retest-banner";
 
-export default function ProgressPage() {
+export const dynamic = "force-dynamic";
+
+export default async function ProgressPage({ searchParams }: { searchParams: { week?: string } }) {
+  const { client } = await requireClient();
+  const { data, assessments } = await loadProgress(client.id);
+  const today = todayIn(client.timezone);
+  const chosen = data.weeks.find((w) => String(w.week_number) === searchParams.week) ?? defaultReportWeek(data.weeks, today);
+  const report = chosen ? weekReport(data, chosen.id) : null;
+
   return (
     <>
-      <PageHeader title="Progress" />
-      <ComingSoon title="Your week-to-week progress" phase="Phase 6">
-        Weight, consistency, how you felt, training volume and cardio, compared
-        with last week, plus your profile and test results.
-      </ComingSoon>
+      <PageHeader title="Progress" eyebrow={report ? `Week ${report.week.week_number} check-in` : undefined} />
+      <ProgressTabs active="week" />
+      <RetestBanner due={retestDue(assessments)} today={today} />
+      {report ? (
+        <>
+          <WeekPicker weeks={data.weeks.map((w) => w.week_number)} selected={report.week.week_number} href={(n) => `/progress?week=${n}`} />
+          <WeekReportView r={report} unit={data.unit} />
+          <p className="mt-4 text-center text-sm text-muted">Questions? Just message me. See you next week.</p>
+        </>
+      ) : (
+        <Card className="text-sm text-muted">Your first week&apos;s check-in shows here once it&apos;s under way.</Card>
+      )}
     </>
   );
 }
