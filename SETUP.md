@@ -131,7 +131,7 @@ Open **Vercel → strongm8-app → Settings → Environment Variables**. Add eac
 
 | Name | Where the value comes from |
 |---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` 🔒 | Supabase → **Project Settings → API Keys** → the `service_role` (secret) key. It lets the server look up who to notify. It's never sent to phones. |
+| `SUPABASE_SERVICE_ROLE_KEY` 🔒 | Supabase → **Project Settings → API Keys** → **Secret keys** → reveal and copy the `default` key (it starts with `sb_secret_`). It lets the server look up who to notify. It's never sent to phones. |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Copy from `.env.local` in this folder |
 | `VAPID_PRIVATE_KEY` 🔒 | Copy from `.env.local` |
 | `CRON_SECRET` 🔒 | Copy from `.env.local`. Vercel uses it to run the reminders every 15 minutes. |
