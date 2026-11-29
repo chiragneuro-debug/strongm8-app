@@ -14,6 +14,7 @@ export type Exercise = {
   record_video: boolean;
   progressed_fields: string[];
   order_index: number;
+  added_by_client?: boolean;
 };
 
 export type Session = {
@@ -96,7 +97,7 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
     supabase
       .from("sessions")
       .select(
-        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index )"
+        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client )"
       )
       .eq("week_id", week.id),
     supabase.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", week.id),
@@ -111,7 +112,8 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
   ]);
 
   const sessionRows = ((sessions.data ?? []) as unknown as Session[])
-    .map((s) => ({ ...s, exercise_prescriptions: [...s.exercise_prescriptions].sort(byOrder) }))
+    // The plan is the coach's: exercises a client added while logging only show on the session screen
+    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).sort(byOrder) }))
     .sort(byOrder);
 
   return {

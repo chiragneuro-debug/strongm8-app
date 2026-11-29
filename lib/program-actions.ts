@@ -25,13 +25,13 @@ function must<T>(res: { data: T; error: { message: string } | null }): T {
 }
 
 const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client";
 
 type Ex = {
   id: string; session_id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null;
   prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; video_link: string | null;
   instructions: string | null; coach_suggestion: string | null; record_video: boolean; progressed_fields: string[];
-  order_index: number; template_slot: string | null; exercise_library_id: string | null;
+  order_index: number; template_slot: string | null; exercise_library_id: string | null; added_by_client?: boolean;
 };
 type Sess = { id: string; label: string; order_index: number; warmup: string | null; cooldown: string | null; exercise_prescriptions: Ex[] };
 
@@ -41,7 +41,8 @@ async function loadWeek(sb: SB, weekId: string) {
   };
   const sessions = (must(await sb.from("sessions").select(`id, label, order_index, warmup, cooldown, exercise_prescriptions ( ${EX_COLS} )`).eq("week_id", weekId)) as unknown as Sess[])
     .sort((a, b) => a.order_index - b.order_index)
-    .map((s) => ({ ...s, exercise_prescriptions: [...s.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index) }));
+    // Exercises a client added while logging aren't part of the plan: never copied forward
+    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).sort((a, b) => a.order_index - b.order_index) }));
   const schedule = must(await sb.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", weekId)) as { day_number: number; mobility_set: string | null; session_id: string | null }[];
   const cardio = must(await sb.from("cardio_prescriptions").select("*").eq("week_id", weekId)) as Record<string, unknown>[];
   const mobility = must(await sb.from("mobility_prescriptions").select("*").eq("week_id", weekId)) as Record<string, unknown>[];

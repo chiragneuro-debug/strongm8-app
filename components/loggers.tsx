@@ -144,6 +144,118 @@ export function CardioLogger({
   );
 }
 
+// Cardio that isn't today's planned session: another session from this
+// week's plan done on a different day, or something not in the plan at all.
+export type ExtraCardioLog = CardioLog & { cardio_prescription_id: string | null; mode: string | null };
+type ExtraDraft = { id: string; pid: string; mode: string; duration: string; distance: string; hr: string; notes: string };
+const OTHER = "other";
+
+export function ExtraCardio({
+  clientId,
+  timezone,
+  options,
+  existing,
+  primary,
+}: {
+  clientId: string;
+  timezone: string;
+  /** this week's planned cardio, to pick from */
+  options: { id: string; label: string }[];
+  existing: ExtraCardioLog[];
+  /** no cardio planned today: show as the main button */
+  primary: boolean;
+}) {
+  const toDraft = (l: ExtraCardioLog): ExtraDraft => ({
+    id: l.id, pid: l.cardio_prescription_id ?? OTHER, mode: l.mode ?? "",
+    duration: l.duration_minutes?.toString() ?? "", distance: l.distance_km?.toString() ?? "", hr: l.avg_heart_rate?.toString() ?? "", notes: l.notes ?? "",
+  });
+  const [logs, setLogs] = useState<ExtraDraft[]>(existing.map(toDraft));
+  const [edit, setEdit] = useState<ExtraDraft | null>(null);
+  const blank = (): ExtraDraft => ({ id: crypto.randomUUID(), pid: options[0]?.id ?? OTHER, mode: "", duration: "", distance: "", hr: "", notes: "" });
+  const modeOf = (d: ExtraDraft) => (d.pid === OTHER ? d.mode.trim() : options.find((o) => o.id === d.pid)?.label.replace(/^Day \d+ · /, "") ?? "");
+
+  function save(d: ExtraDraft) {
+    saveRow(
+      "cardio_logs",
+      {
+        id: d.id,
+        client_id: clientId,
+        cardio_prescription_id: d.pid === OTHER ? null : d.pid,
+        log_date: localDate(timezone),
+        mode: modeOf(d) || null,
+        duration_minutes: num(d.duration),
+        distance_km: num(d.distance),
+        avg_heart_rate: num(d.hr) != null ? Math.round(num(d.hr)!) : null,
+        notes: d.notes.trim() || null,
+      },
+      "id",
+      `cardio:log:${d.id}`
+    );
+    setLogs((ls) => (ls.some((l) => l.id === d.id) ? ls.map((l) => (l.id === d.id ? d : l)) : [...ls, d]));
+    setEdit(null);
+  }
+  function remove(d: ExtraDraft) {
+    deleteRow("cardio_logs", { id: d.id }, `cardio:log:${d.id}`);
+    setLogs((ls) => ls.filter((l) => l.id !== d.id));
+    setEdit(null);
+  }
+
+  const valid = edit && (num(edit.duration) != null || num(edit.distance) != null) && (edit.pid !== OTHER || edit.mode.trim());
+  return (
+    <div className="flex flex-col gap-2">
+      {logs.map((l) =>
+        edit?.id === l.id ? null : (
+          <div key={l.id} className="flex items-center justify-between gap-3 text-sm">
+            <p className="text-ink">
+              <span className="font-semibold text-navy">✓ {modeOf(l) || "Cardio"}</span>
+              {l.pid === OTHER && <span className="text-muted"> (not in plan)</span>}{" "}
+              {[l.duration && `${l.duration} min`, l.distance && `${l.distance} km`, l.hr && `${l.hr} bpm`].filter(Boolean).join(" · ")}
+            </p>
+            <button onClick={() => setEdit(l)} className="text-sm font-medium text-navy">Edit</button>
+          </div>
+        )
+      )}
+      {edit ? (
+        <div className="flex flex-col gap-3 border-t border-line pt-3 first:border-0 first:pt-0">
+          <Field label="What did you do?">
+            <select className={inputCls} value={edit.pid} onChange={(e) => setEdit({ ...edit, pid: e.target.value })}>
+              {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              <option value={OTHER}>Something not in my plan</option>
+            </select>
+          </Field>
+          {edit.pid === OTHER && (
+            <Field label="Type of cardio">
+              <input className={inputCls} placeholder="e.g. Football, swimming, hike" value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })} />
+            </Field>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Minutes"><input inputMode="decimal" className={inputCls} value={edit.duration} onChange={(e) => setEdit({ ...edit, duration: e.target.value })} /></Field>
+            <Field label="Km"><input inputMode="decimal" className={inputCls} value={edit.distance} onChange={(e) => setEdit({ ...edit, distance: e.target.value })} /></Field>
+            <Field label="Avg HR"><input inputMode="numeric" className={inputCls} value={edit.hr} onChange={(e) => setEdit({ ...edit, hr: e.target.value })} /></Field>
+          </div>
+          <Field label="Notes">
+            <input className={inputCls} placeholder="Speed, intensity, how it felt" value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
+          </Field>
+          <div className="flex items-center justify-between gap-3">
+            {logs.some((l) => l.id === edit.id) ? <button onClick={() => remove(edit)} className="text-sm text-[#9A5419]">Delete</button> : <span />}
+            <div className="flex gap-3">
+              <button onClick={() => setEdit(null)} className="text-sm text-muted">Cancel</button>
+              <button onClick={() => save(edit)} disabled={!valid} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setEdit(blank())}
+          className={primary && logs.length === 0 ? "rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white" : "self-start text-sm font-medium text-navy"}
+        >
+          {logs.length ? "+ Log more cardio" : primary ? "Log cardio" : "+ Log other cardio"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Mobility
 // ---------------------------------------------------------------------------

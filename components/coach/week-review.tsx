@@ -20,8 +20,9 @@ export default function WeekReview({
 }) {
   const setsFor = (exId: string) => logs.sets.filter((s) => s.exercise_prescription_id === exId).sort((a, b) => a.set_number - b.set_number);
   const sessionDone = (s: FullWeek["sessions"][number]) => {
-    const total = s.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
-    const logged = s.exercise_prescriptions.reduce((n, e) => n + setsFor(e.id).length, 0);
+    const planned = s.exercise_prescriptions.filter((e) => !e.added_by_client);
+    const total = planned.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
+    const logged = planned.reduce((n, e) => n + setsFor(e.id).length, 0);
     return { logged, total };
   };
   const fb = logs.feedback;
@@ -45,6 +46,7 @@ export default function WeekReview({
           <p className="text-xs text-muted">Cardio</p>
           <p className="text-lg font-bold text-ink">
             {new Set(logs.cardio.map((c) => c.cardio_prescription_id)).size}/{week.cardio.length} done
+            {logs.unplannedCardio.length > 0 && <span className="block text-xs font-normal text-muted">+{logs.unplannedCardio.length} not in plan</span>}
           </p>
         </Card>
         <Card className="p-3">
@@ -83,6 +85,7 @@ export default function WeekReview({
                     <tr key={e.id} className="align-top">
                       <td className="px-4 py-2.5">
                         <p className="font-medium text-ink">{e.exercise_name || <span className="text-muted">(no exercise)</span>}</p>
+                        {e.added_by_client && <p className="text-xs font-semibold text-[#9A5419]">Added by client</p>}
                         <p className="text-xs text-muted">{e.pattern}</p>
                       </td>
                       <td className="px-4 py-2.5 text-ink/80">{prescriptionLine(e)}</td>
@@ -111,7 +114,7 @@ export default function WeekReview({
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <SectionTitle>Cardio</SectionTitle>
-          {week.cardio.length === 0 && <p className="text-sm text-muted">None prescribed.</p>}
+          {week.cardio.length === 0 && logs.unplannedCardio.length === 0 && <p className="text-sm text-muted">None prescribed.</p>}
           <ul className="flex flex-col gap-2 text-sm">
             {week.cardio.map((c) => {
               const log = logs.cardio.find((l) => l.cardio_prescription_id === c.id);
@@ -131,6 +134,19 @@ export default function WeekReview({
               );
             })}
           </ul>
+          {logs.unplannedCardio.length > 0 && (
+            <>
+              <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wider text-[#9A5419]">Not in the plan</p>
+              <ul className="flex flex-col gap-1 text-sm">
+                {logs.unplannedCardio.map((l, i) => (
+                  <li key={i} className="text-ink/80">
+                    <span className="font-medium text-ink">{l.mode ?? "Cardio"}</span> · {day(l.log_date)} ·{" "}
+                    {[l.duration_minutes && `${l.duration_minutes} min`, l.distance_km && `${l.distance_km} km`, l.avg_heart_rate && `${l.avg_heart_rate} bpm`, l.notes].filter(Boolean).join(" · ")}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Card>
 
         <Card>

@@ -56,7 +56,7 @@ export const loadProgress = cache(async (clientId: string) => {
     sb
       .from("weeks")
       .select(
-        "id, week_number, phase_label, start_date, client_note, status, programs!inner ( client_id, is_active ), sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, order_index, prescribed_weight ) ), cardio_prescriptions ( id, mode, duration, order_index ), schedule_days ( day_number, mobility_set, session_id )"
+        "id, week_number, phase_label, start_date, client_note, status, programs!inner ( client_id, is_active ), sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, order_index, prescribed_weight, added_by_client ) ), cardio_prescriptions ( id, mode, duration, order_index ), schedule_days ( day_number, mobility_set, session_id )"
       )
       .eq("programs.client_id", clientId)
       .eq("programs.is_active", true)

@@ -49,7 +49,7 @@ export type FullWeek = WeekRow & { sessions: FullSession[]; schedule: ScheduleDa
 const WEEK_COLS =
   "id, program_id, week_number, phase_label, status, start_date, concerns, warmup_notes, important_instructions, client_note, published_at, template_id, template_week";
 const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client";
 
 const byOrder = (a: { order_index: number }, b: { order_index: number }) => a.order_index - b.order_index;
 
@@ -106,6 +106,8 @@ export type WeekLogs = {
   nutrition: { log_date: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null }[];
   feedback: Record<string, unknown> | null;
   dates: string[];
+  /** cardio logged during the week's dates that wasn't in the plan */
+  unplannedCardio: WeekLogs["cardio"];
 };
 
 function addDays(date: string, n: number) {
@@ -118,7 +120,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
   const supabase = createClient();
   const exIds = week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
   const dates = week.start_date ? Array.from({ length: 7 }, (_, i) => addDays(week.start_date!, i)) : [];
-  const [sets, cardio, mobility, weights, nutrition, feedback] = await Promise.all([
+  const [sets, cardio, mobility, weights, nutrition, feedback, unplanned] = await Promise.all([
     exIds.length
       ? supabase
           .from("logged_sets")
@@ -144,6 +146,16 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
           .lte("log_date", dates[6])
       : Promise.resolve({ data: [] }),
     supabase.from("weekly_feedback").select("*").eq("client_id", clientId).eq("week_id", week.id).maybeSingle(),
+    dates.length
+      ? supabase
+          .from("cardio_logs")
+          .select("cardio_prescription_id, log_date, mode, duration_minutes, distance_km, avg_heart_rate, notes")
+          .eq("client_id", clientId)
+          .is("cardio_prescription_id", null)
+          .gte("log_date", dates[0])
+          .lte("log_date", dates[6])
+          .order("log_date")
+      : Promise.resolve({ data: [] }),
   ]);
   return {
     sets: (sets.data ?? []) as LoggedSet[],
@@ -153,6 +165,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     nutrition: (nutrition.data ?? []) as WeekLogs["nutrition"],
     feedback: (feedback.data as Record<string, unknown>) ?? null,
     dates,
+    unplannedCardio: (unplanned.data ?? []) as WeekLogs["cardio"],
   };
 }
 

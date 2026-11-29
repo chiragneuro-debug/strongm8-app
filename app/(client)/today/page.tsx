@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dayOfWeek, getCurrentWeek, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { CardioItem, MobilityList } from "@/components/program-blocks";
-import { CardioLogger, DailyCheckIn, MobilityDone, type CardioLog, type Targets } from "@/components/loggers";
+import { CardioLogger, DailyCheckIn, ExtraCardio, MobilityDone, type CardioLog, type ExtraCardioLog, type Targets } from "@/components/loggers";
 import WarmCache from "@/components/warm-cache";
 import PushSetup from "@/components/push-setup";
 import NextCall from "@/components/next-call";
@@ -81,7 +81,7 @@ export default async function TodayPage() {
   const cardio = inWeek ? week.cardio.filter((c) => c.day_number === day) : [];
   const restDay = scheduled && !session && cardio.length === 0;
 
-  const [mobilityRes, cardioRes, feedbackRes, setsRes] = await Promise.all([
+  const [mobilityRes, cardioRes, feedbackRes, setsRes, extraRes] = await Promise.all([
     supabase.from("mobility_logs").select("set_label").eq("client_id", client.id).eq("log_date", today),
     cardio.length
       ? supabase
@@ -95,7 +95,19 @@ export default async function TodayPage() {
       .from("logged_sets")
       .select("exercise_prescription_id")
       .in("exercise_prescription_id", week.sessions.flatMap((x) => x.exercise_prescriptions.map((e) => e.id))),
+    supabase
+      .from("cardio_logs")
+      .select("id, cardio_prescription_id, mode, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
+      .eq("client_id", client.id)
+      .eq("log_date", today)
+      .order("created_at"),
   ]);
+  // Cardio logged today that isn't today's planned cardio
+  const todayCardioIds = new Set(cardio.map((c) => c.id));
+  const extraLogs = ((extraRes.data ?? []) as ExtraCardioLog[]).filter((l) => !l.cardio_prescription_id || !todayCardioIds.has(l.cardio_prescription_id));
+  const cardioOptions = week.cardio
+    .filter((c) => !todayCardioIds.has(c.id))
+    .map((c) => ({ id: c.id, label: `${c.day_number ? `Day ${c.day_number} · ` : ""}${c.mode}${c.duration ? ` (${c.duration})` : ""}` }));
 
   const mobilityDone = new Set((mobilityRes.data ?? []).map((m) => m.set_label));
   const cardioLog = (id: string) =>
@@ -138,6 +150,10 @@ export default async function TodayPage() {
               })}
             </ul>
           </Card>
+  );
+
+  const extraCardio = (
+    <ExtraCardio clientId={client.id} timezone={client.timezone} options={cardioOptions} existing={extraLogs} primary={cardio.length === 0} />
   );
 
   const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: client.timezone }).format(new Date());
@@ -197,13 +213,27 @@ export default async function TodayPage() {
           </Link>
         )}
 
-        {cardio.map((c) => (
+        {cardio.map((c, i) => (
           <Card key={c.id}>
             <SectionTitle>Cardio</SectionTitle>
             <CardioItem c={c} />
             <CardioLogger clientId={client.id} timezone={client.timezone} prescriptionId={c.id} mode={c.mode} existing={cardioLog(c.id)} />
+            {i === cardio.length - 1 && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="mb-2 text-xs text-muted">Did a different session, or something extra?</p>
+                {extraCardio}
+              </div>
+            )}
           </Card>
         ))}
+
+        {cardio.length === 0 && (
+          <Card>
+            <SectionTitle>Cardio</SectionTitle>
+            {extraLogs.length === 0 && <p className="mb-3 text-sm text-muted">No cardio planned today. Did some anyway? Log it here.</p>}
+            {extraCardio}
+          </Card>
+        )}
 
         {mobility.length > 0 && scheduled?.mobility_set && (
           <Card>

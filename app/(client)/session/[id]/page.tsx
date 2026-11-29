@@ -14,7 +14,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const { data } = await supabase
     .from("sessions")
     .select(
-      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index )"
+      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client )"
     )
     .eq("id", params.id)
     .maybeSingle();
@@ -26,7 +26,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const names = Array.from(new Set(exercises.map((e) => e.exercise_name)));
 
   const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
-  const [{ data: logged }, { data: history }] = await Promise.all([
+  const [{ data: logged }, { data: history }, { data: library }] = await Promise.all([
     supabase.from("logged_sets").select(cols).in("exercise_prescription_id", ids),
     supabase
       .from("logged_sets")
@@ -35,6 +35,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
       .not("exercise_prescription_id", "in", `(${ids.join(",")})`)
       .order("session_date", { ascending: false })
       .limit(400),
+    supabase.from("exercise_library").select("id, name, pattern, video_url").order("name"),
   ]);
 
   // Most recent previous session's sets, per exercise name
@@ -58,6 +59,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
         defaultUnit={client.weight_unit}
         session={{ id: session.id, label: session.label, warmup: session.warmup, cooldown: session.cooldown }}
         exercises={exercises}
+        library={(library ?? []) as { id: string; name: string; pattern: string | null; video_url: string | null }[]}
         logged={(logged ?? []) as LoggedSet[]}
         lastTime={lastTime}
         lastDate={lastDate}

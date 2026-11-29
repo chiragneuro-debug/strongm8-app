@@ -7,7 +7,7 @@
 //   - estimated 1RM = Epley, from sets of 12 reps or fewer
 
 export type Unit = "kg" | "lb";
-export type PEx = { id: string; pattern: string | null; exercise_name: string; order_index: number; prescribed_weight?: string | null };
+export type PEx = { id: string; pattern: string | null; exercise_name: string; order_index: number; prescribed_weight?: string | null; added_by_client?: boolean };
 export type PSession = { id: string; label: string; order_index: number; exercise_prescriptions: PEx[] };
 export type PCardio = { id: string; mode: string; duration: string | null; order_index: number };
 export type PWeek = {
@@ -165,7 +165,8 @@ export function weekReport(d: ProgressData, weekId: string): WeekReport | null {
     const m = new Map<number, { label: string; v: number }>();
     for (const s of d.sets) {
       const meta = ix.get(s.exercise_prescription_id);
-      if (!meta || meta.week.id !== week.id) continue;
+      // client-added exercises would make sessions incomparable week to week
+      if (!meta || meta.week.id !== week.id || meta.ex.added_by_client) continue;
       const cur = m.get(meta.session.order_index) ?? { label: meta.session.label, v: 0 };
       cur.v += setVolume(s);
       m.set(meta.session.order_index, cur);
@@ -326,14 +327,22 @@ export function adherence(d: ProgressData, lastNWeeks = 12) {
   };
 }
 
-export function wellbeing(d: ProgressData) {
+export type Wellbeing = {
+  week: number;
+  performance: number | null; sleep: number | null; energy: number | null;
+  resistance: string | null; cardio: string | null; mobility: string | null;
+};
+export function wellbeing(d: ProgressData): Wellbeing[] {
   const ws = sorted(d.weeks);
+  const n = (v: unknown) => (v != null ? Number(v) : null);
   return ws
     .map((w) => {
       const f = d.feedback.find((x) => x.week_id === w.id);
-      return f ? { week: w.week_number, performance: f.performance != null ? Number(f.performance) : null, sleep: f.sleep != null ? Number(f.sleep) : null, energy: f.energy != null ? Number(f.energy) : null } : null;
+      return f
+        ? { week: w.week_number, performance: n(f.performance), sleep: n(f.sleep), energy: n(f.energy), resistance: f.resistance_done ?? null, cardio: f.cardio_done ?? null, mobility: f.mobility_done ?? null }
+        : null;
     })
-    .filter(Boolean) as { week: number; performance: number | null; sleep: number | null; energy: number | null }[];
+    .filter(Boolean) as Wellbeing[];
 }
 
 export function milestones(d: ProgressData, panels: Panel[]) {

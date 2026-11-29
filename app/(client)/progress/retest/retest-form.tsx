@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { submitRetest } from "@/app/actions/progress";
 import { Card, SectionTitle } from "@/components/ui";
 
-type Test = { section: string; test_name: string; unit: string | null; last: string | null };
+type Test = { section: string; test_name: string; unit: string | null; last: string | null; lastDate: string | null };
 
 export default function RetestForm({ tests, today }: { tests: Test[]; today: string }) {
   const router = useRouter();
@@ -32,7 +32,7 @@ export default function RetestForm({ tests, today }: { tests: Test[]; today: str
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <p className="text-sm text-ink">Fill in the tests you redid. Leave the rest blank. Your last result is shown in grey.</p>
+        <p className="text-sm text-ink">Fill in the tests you redid. Leave the rest blank. Your last result and its test date are shown under each test.</p>
         <label className="mt-3 flex items-center justify-between gap-3 text-sm">
           <span className="font-medium text-ink">Date of testing</span>
           <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="rounded-lg border border-line px-2 py-1.5" />
@@ -51,6 +51,12 @@ export default function RetestForm({ tests, today }: { tests: Test[]; today: str
                     <label htmlFor={k} className="min-w-0 text-sm text-ink">
                       {t.test_name}
                       {t.unit ? <span className="text-muted"> ({t.unit})</span> : null}
+                      {t.last && (
+                        <span className="block text-xs text-muted">
+                          Last: <span className="font-medium text-ink/80">{t.last}</span>
+                          {t.lastDate ? ` · ${fmtDate(t.lastDate)}` : ""}
+                        </span>
+                      )}
                     </label>
                     <input
                       id={k}
@@ -71,4 +77,8 @@ export default function RetestForm({ tests, today }: { tests: Test[]; today: str
       </button>
     </div>
   );
+}
+
+function fmtDate(d: string) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(d + "T12:00:00Z"));
 }

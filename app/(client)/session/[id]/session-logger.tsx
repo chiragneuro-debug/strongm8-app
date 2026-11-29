@@ -18,6 +18,7 @@ export default function SessionLogger({
   defaultUnit,
   session,
   exercises,
+  library,
   logged,
   lastTime,
   lastDate,
@@ -27,6 +28,7 @@ export default function SessionLogger({
   defaultUnit: Unit;
   session: { id: string; label: string; warmup: string | null; cooldown: string | null };
   exercises: Exercise[];
+  library: LibraryItem[];
   logged: LoggedSet[];
   lastTime: Record<string, LoggedSet[]>;
   lastDate: Record<string, string>;
@@ -37,11 +39,36 @@ export default function SessionLogger({
   const doneCount = useRef<Record<string, number>>({});
   const [progress, setProgress] = useState({ done: 0, total: 0 });
 
-  const totalSets = exercises.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
+  const planned = exercises.filter((e) => !e.added_by_client);
+  const [added, setAdded] = useState<Exercise[]>(() => exercises.filter((e) => e.added_by_client));
+  // Progress counts the planned sets only
+  const totalSets = planned.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
+  const plannedIds = new Set(planned.map((e) => e.id));
   const report = (exId: string, done: number) => {
-    doneCount.current[exId] = done;
+    if (!plannedIds.has(exId)) return;
+    const ex = planned.find((e) => e.id === exId);
+    doneCount.current[exId] = Math.min(done, ex?.prescribed_sets ?? 1);
     setProgress({ done: Object.values(doneCount.current).reduce((a, b) => a + b, 0), total: totalSets });
   };
+  const logger = (ex: Exercise, i: number, onRemove?: () => void) => (
+    <ExerciseLogger
+      key={ex.id}
+      ex={ex}
+      clientId={clientId}
+      index={i}
+      unit={unit}
+      timezone={clientTimezone}
+      logged={logged.filter((l) => l.exercise_prescription_id === ex.id)}
+      lastTime={lastTime[ex.exercise_name] ?? []}
+      lastDate={lastDate[ex.exercise_name]}
+      onSaved={() => {
+        const s = restSeconds(ex.prescribed_rest);
+        if (s) setRest({ until: Date.now() + s * 1000, total: s });
+      }}
+      onProgress={(n) => report(ex.id, n)}
+      onRemove={onRemove}
+    />
+  );
 
   return (
     <div className="pb-16">
@@ -72,26 +99,28 @@ export default function SessionLogger({
         </p>
       )}
 
-      <ol className="flex flex-col gap-4">
-        {exercises.map((ex, i) => (
-          <ExerciseLogger
-            key={ex.id}
-            ex={ex}
-            clientId={clientId}
-            index={i}
-            unit={unit}
-            timezone={clientTimezone}
-            logged={logged.filter((l) => l.exercise_prescription_id === ex.id)}
-            lastTime={lastTime[ex.exercise_name] ?? []}
-            lastDate={lastDate[ex.exercise_name]}
-            onSaved={() => {
-              const s = restSeconds(ex.prescribed_rest);
-              if (s) setRest({ until: Date.now() + s * 1000, total: s });
-            }}
-            onProgress={(n) => report(ex.id, n)}
-          />
-        ))}
-      </ol>
+      <ol className="flex flex-col gap-4">{planned.map((ex, i) => logger(ex, i))}</ol>
+
+      {added.length > 0 && (
+        <>
+          <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wider text-[#9A5419]">Added by you (not in Chirag&apos;s plan)</p>
+          <ol className="flex flex-col gap-4">
+            {added.map((ex, i) =>
+              logger(ex, planned.length + i, () => {
+                deleteRow("exercise_prescriptions", { id: ex.id }, `ex:${ex.id}`);
+                setAdded((a) => a.filter((x) => x.id !== ex.id));
+              })
+            )}
+          </ol>
+        </>
+      )}
+
+      <AddExercise
+        sessionId={session.id}
+        library={library}
+        count={added.length}
+        onAdd={(ex) => setAdded((a) => [...a, ex])}
+      />
 
       {session.cooldown && <Cooldown text={session.cooldown} className="mt-4 rounded-xl bg-white px-4 py-3" />}
 
@@ -111,6 +140,7 @@ function ExerciseLogger({
   lastDate,
   onSaved,
   onProgress,
+  onRemove,
 }: {
   ex: Exercise;
   clientId: string;
@@ -122,6 +152,7 @@ function ExerciseLogger({
   lastDate?: string;
   onSaved: () => void;
   onProgress: (done: number) => void;
+  onRemove?: () => void;
 }) {
   const timed = isTimed(ex.prescribed_reps);
   const prescribed = ex.prescribed_sets ?? 1;
@@ -234,6 +265,21 @@ function ExerciseLogger({
         {ex.pattern && <span className="shrink-0 text-xs text-muted">{ex.pattern}</span>}
       </div>
 
+      {ex.added_by_client ? (
+        <p className="mt-1 text-xs text-[#9A5419]">
+          Not in your plan.{" "}
+          {onRemove && (
+            <button
+              onClick={() => {
+                if (!rows.some((r) => r.saved) || confirm(`Remove ${ex.exercise_name} and the sets you logged for it?`)) onRemove();
+              }}
+              className="font-medium underline underline-offset-2"
+            >
+              Remove
+            </button>
+          )}
+        </p>
+      ) : (
       <p className="mt-1 text-sm text-ink/80">
         <span className={p.has("sets") ? "rounded bg-progressed px-1" : ""}>{prescribed} sets</span>
         {" · "}
@@ -246,6 +292,7 @@ function ExerciseLogger({
         )}
         {ex.prescribed_rest && ` · ${ex.prescribed_rest} rest`}
       </p>
+      )}
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
@@ -358,6 +405,96 @@ function ExerciseLogger({
         </button>
       </div>
     </li>
+  );
+}
+
+type LibraryItem = { id: string; name: string; pattern: string | null; video_url: string | null };
+
+// Add an exercise that isn't in the plan, with a clear warning first.
+function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; library: LibraryItem[]; count: number; onAdd: (ex: Exercise) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [sets, setSets] = useState("3");
+  const match = library.find((l) => l.name.trim().toLowerCase() === name.trim().toLowerCase());
+
+  function add() {
+    const n = Math.max(1, Math.min(10, parseInt(sets, 10) || 1));
+    const ex: Exercise = {
+      id: crypto.randomUUID(),
+      pattern: match?.pattern ?? null,
+      exercise_name: match?.name ?? name.trim(),
+      prescribed_sets: n,
+      prescribed_reps: null,
+      prescribed_weight: null,
+      prescribed_rest: null,
+      video_link: match?.video_url ?? null,
+      instructions: null,
+      coach_suggestion: null,
+      record_video: false,
+      progressed_fields: [],
+      order_index: 1000 + count,
+      added_by_client: true,
+    };
+    saveRow(
+      "exercise_prescriptions",
+      {
+        id: ex.id, session_id: sessionId, exercise_name: ex.exercise_name, pattern: ex.pattern, video_link: ex.video_link,
+        exercise_library_id: match?.id ?? null, prescribed_sets: n, order_index: ex.order_index, added_by_client: true,
+      },
+      "id",
+      `ex:${ex.id}`
+    );
+    onAdd(ex);
+    setName("");
+    setSets("3");
+    setOpen(false);
+  }
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="mt-4 w-full rounded-xl border border-dashed border-muted/50 py-3 text-sm font-medium text-muted">
+        + Add an exercise
+      </button>
+    );
+  }
+  return (
+    <div className="mt-4 rounded-2xl border border-amber bg-amber-tint p-4">
+      <p className="text-sm font-semibold text-ink">This exercise isn&apos;t in Chirag&apos;s plan</p>
+      <p className="mt-1 text-sm text-ink/80">
+        Chirag didn&apos;t recommend it for this session. Only add it if you actually did it. Extra exercises can make your weekly volume harder to
+        compare, so they&apos;re left out of that comparison.
+      </p>
+      <div className="mt-3 grid grid-cols-[1fr_4.5rem] gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-muted">Exercise</span>
+          <input
+            list="exercise-library"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Start typing…"
+            className="w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy"
+          />
+          <datalist id="exercise-library">
+            {library.map((l) => <option key={l.id} value={l.name} />)}
+          </datalist>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs font-semibold text-muted">Sets</span>
+          <input
+            inputMode="numeric"
+            value={sets}
+            onChange={(e) => setSets(e.target.value)}
+            className="w-full rounded-lg border border-line bg-white px-3 py-2 text-center text-base outline-none focus:border-navy"
+          />
+        </label>
+      </div>
+      <div className="mt-3 flex justify-end gap-3">
+        <button onClick={() => setOpen(false)} className="text-sm text-muted">Cancel</button>
+        <button onClick={add} disabled={!name.trim()} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+          Add anyway
+        </button>
+      </div>
+    </div>
   );
 }
 

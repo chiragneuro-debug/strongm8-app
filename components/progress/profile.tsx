@@ -1,5 +1,5 @@
 import { Card, Pill, SectionTitle } from "@/components/ui";
-import { LineChart, COLORS } from "@/components/charts";
+import { LineChart, ScoreStrips, COLORS } from "@/components/charts";
 import { adherence, milestones, phaseJourney, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
 import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
@@ -216,25 +216,27 @@ export default function ProfileView({
         </dl>
       </Card>
 
-      {wb.length > 1 && (
-        <Card>
-          <SectionTitle>How you&apos;ve been feeling</SectionTitle>
-          <LineChart
-            height={150}
-            series={[
-              { name: "Workouts", color: COLORS.NAVY, points: wb.map((w) => ({ x: w.week, y: w.performance })) },
-              { name: "Sleep", color: COLORS.LIGHT, points: wb.map((w) => ({ x: w.week, y: w.sleep })) },
-              { name: "Energy", color: COLORS.AMBER, points: wb.map((w) => ({ x: w.week, y: w.energy })) },
-            ]}
-          />
-          <div className="mt-1 flex gap-4 text-xs text-muted">
-            <span style={{ color: COLORS.NAVY }}>● Workouts</span>
-            <span style={{ color: COLORS.LIGHT }}>● Sleep</span>
-            <span style={{ color: COLORS.AMBER }}>● Energy</span>
-            <span>out of 5</span>
-          </div>
-        </Card>
-      )}
+      {wb.length > 1 && (() => {
+        const last = wb.slice(-12);
+        return (
+          <Card>
+            <SectionTitle aside={<span className="text-xs text-muted">last {last.length} check-ins, out of 5</span>}>How you&apos;ve been feeling</SectionTitle>
+            <ScoreStrips
+              weeks={last.map((w) => w.week)}
+              scores={[
+                { label: "Workouts", values: last.map((w) => w.performance) },
+                { label: "Sleep", values: last.map((w) => w.sleep) },
+                { label: "Energy", values: last.map((w) => w.energy) },
+              ]}
+              done={[
+                { label: "Resistance", values: last.map((w) => w.resistance) },
+                { label: "Cardio", values: last.map((w) => w.cardio) },
+                { label: "Mobility", values: last.map((w) => w.mobility) },
+              ].filter((r) => r.values.some(Boolean))}
+            />
+          </Card>
+        );
+      })()}
 
       {ms.length > 0 && (
         <Card>

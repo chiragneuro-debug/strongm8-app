@@ -22,8 +22,9 @@ export default async function RetestPage() {
       return true;
     })
     .map((r) => {
-      const last = [...assessments].reverse().flatMap((a) => a.assessment_results).find((x) => x.test_name === r.test_name && (x.value ?? "").trim());
-      return { section: r.section, test_name: r.test_name, unit: r.unit, last: last?.value ?? null };
+      const lastA = [...assessments].reverse().find((a) => a.assessment_results.some((x) => x.test_name === r.test_name && (x.value ?? "").trim()));
+      const last = lastA?.assessment_results.find((x) => x.test_name === r.test_name && (x.value ?? "").trim());
+      return { section: r.section, test_name: r.test_name, unit: r.unit, last: last?.value ?? null, lastDate: last?.tested_on ?? lastA?.data_entry_date ?? null };
     });
 
   return (

@@ -184,3 +184,86 @@ export function ChangeBars({ rows }: { rows: { label: string; pct: number }[] })
 }
 
 export const COLORS = { NAVY, LIGHT, AMBER, INK, MUTED };
+
+/** One row per question, one square per weekly check-in (most recent on the
+ * right). Scores 1–5 are shaded light → dark navy, 2 or below in amber; done
+ * answers show as filled (yes), half (partly) or empty (no) squares. */
+export function ScoreStrips({
+  weeks,
+  scores,
+  done,
+}: {
+  weeks: number[];
+  scores: { label: string; values: (number | null)[] }[];
+  done: { label: string; values: (string | null)[] }[];
+}) {
+  const shade = (v: number) => (v <= 2 ? AMBER : v < 3 ? "#C9D6E6" : v < 4 ? LIGHT : v < 4.5 ? "#5677A6" : NAVY);
+  const avg = (xs: (number | null)[]) => {
+    const n = xs.filter((x): x is number => x != null);
+    return n.length ? Math.round((n.reduce((a, b) => a + b, 0) / n.length) * 10) / 10 : null;
+  };
+  const cols = `5.5rem repeat(${weeks.length}, minmax(0, 1fr)) 3rem`;
+  return (
+    <div className="text-xs">
+      <div className="grid items-end gap-1 pb-1 text-[10px] text-muted" style={{ gridTemplateColumns: cols }}>
+        <span>Week</span>
+        {weeks.map((w) => <span key={w} className="text-center">{w}</span>)}
+        <span className="text-right">Latest</span>
+      </div>
+      {scores.map((r) => {
+        const last = [...r.values].reverse().find((v) => v != null) ?? null;
+        const recent = avg(r.values.slice(-4)), before = avg(r.values.slice(0, -4));
+        return (
+          <div key={r.label} className="grid items-center gap-1 py-1" style={{ gridTemplateColumns: cols }}>
+            <span className="font-medium text-ink">
+              {r.label}
+              {recent != null && before != null && Math.abs(recent - before) >= 0.3 && (
+                <span className="block text-[10px] font-normal" style={{ color: recent > before ? NAVY : AMBER }}>
+                  {recent > before ? "▲ up" : "▼ down"} lately
+                </span>
+              )}
+            </span>
+            {r.values.map((v, i) => (
+              <span
+                key={i}
+                title={v != null ? `Week ${weeks[i]}: ${v}/5` : `Week ${weeks[i]}: not answered`}
+                className="flex aspect-square items-center justify-center rounded text-[10px] font-semibold"
+                style={v != null ? { background: shade(v), color: v >= 4 ? "#fff" : INK } : { border: `1px dashed ${LINE}` }}
+              >
+                {v != null && weeks.length <= 8 ? f1(v) : ""}
+              </span>
+            ))}
+            <span className="text-right text-sm font-bold text-ink">{last != null ? `${f1(last)}/5` : "–"}</span>
+          </div>
+        );
+      })}
+      {done.length > 0 && <p className="mb-0.5 mt-2 text-[10px] font-semibold uppercase tracking-wider text-muted">Did the plan</p>}
+      {done.map((r) => (
+        <div key={r.label} className="grid items-center gap-1 py-1" style={{ gridTemplateColumns: cols }}>
+          <span className="font-medium text-ink">{r.label}</span>
+          {r.values.map((v, i) => (
+            <span
+              key={i}
+              title={`Week ${weeks[i]}: ${v ?? "not answered"}`}
+              className="aspect-square rounded"
+              style={
+                v === "yes" ? { background: NAVY }
+                : v === "partly" ? { background: `linear-gradient(135deg, ${NAVY} 50%, #fff 50%)`, border: `1px solid ${NAVY}` }
+                : v === "no" ? { border: `1.5px solid ${AMBER}` }
+                : { border: `1px dashed ${LINE}` }
+              }
+            />
+          ))}
+          <span className="text-right text-muted">{r.values.filter((v) => v === "yes").length}/{r.values.filter(Boolean).length}</span>
+        </div>
+      ))}
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: NAVY }} />5 or yes</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: LIGHT }} />3–4</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: AMBER }} />2 or less</span>
+        {done.length > 0 && <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: `linear-gradient(135deg, ${NAVY} 50%, #fff 50%)`, border: `1px solid ${NAVY}` }} />partly</span>}
+        {done.length > 0 && <span className="flex items-center gap-1"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ border: `1.5px solid ${AMBER}` }} />no</span>}
+      </div>
+    </div>
+  );
+}
