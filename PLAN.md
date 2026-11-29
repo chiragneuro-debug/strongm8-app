@@ -134,7 +134,7 @@ Gaps to fix before building on it:
 - Booking creates the event with a Meet link, titled `Weekly Follow Up (Client Name)` as today. Clients can reschedule or cancel within your rules.
 - Your calendar is read only for free/busy. Nothing else on it is touched.
 
-### Phase 6 — Progress & profile (≈2 weeks) — built 2026-11-29, awaiting your setup and phone test
+### Phase 6 — Progress & profile (≈2 weeks) — ✅ done 2026-11-29, tested on phone
 - **Weekly progress** replaces the summary PDF. It uses the same five charts as your approved format:
   - weight (start/target lines)
   - consistency
@@ -154,6 +154,7 @@ Gaps to fix before building on it:
   - next 4 weeks (your approved targets only)
 - **Assessments:** clients enter retest results; the app reminds them when the 3-month retest is due; baseline vs latest shown against age/sex norms in plain words.
 - The coach version of the profile (health register, engagement, data-quality flags) lives in the console.
+- Added during testing: Plan schedule in Resistance / Cardio / Mobility columns with done ticks; completed sessions greyed out; partly logged sessions flagged with "Complete logging"; clients can mark a session complete with sets skipped; unplanned cardio; client-added exercises (flagged, kept out of the editor and volume); in-app stretching guide with your photos; pull to refresh and automatic update to new releases.
 
 **→ Pilot starts here (end of Phase 6, ≈ 12–14 weeks in).** Vishal, Chetan, Prajwal and Amar use the app while their Sheets keep running. Their histories are imported first in Phase 3. Every week, we check for anything that's worse than Sheets.
 
