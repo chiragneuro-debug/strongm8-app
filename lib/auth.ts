@@ -21,25 +21,23 @@ export type Viewer =
 // Who is signed in, and as what. Cached per request.
 export const getViewer = cache(async (): Promise<Viewer | null> => {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  // Verified locally against the project's signing keys (see middleware.ts)
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
 
-  const base = { userId: user.id, email: user.email };
+  const base = { userId: claims.sub, email: (claims.email as string | undefined) ?? undefined };
 
-  const { data: coach } = await supabase
-    .from("coaches")
-    .select("id, name")
-    .eq("auth_user_id", user.id)
-    .maybeSingle();
+  // Coach or client: ask both at once
+  const [{ data: coach }, { data: client }] = await Promise.all([
+    supabase.from("coaches").select("id, name").eq("auth_user_id", claims.sub).maybeSingle(),
+    supabase
+      .from("clients")
+      .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit")
+      .eq("auth_user_id", claims.sub)
+      .maybeSingle(),
+  ]);
   if (coach) return { role: "coach", ...base, coach };
-
-  const { data: client } = await supabase
-    .from("clients")
-    .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit")
-    .eq("auth_user_id", user.id)
-    .maybeSingle();
   if (client) return { role: "client", ...base, client: client as ClientRecord };
 
   return { role: "none", ...base };

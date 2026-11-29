@@ -28,9 +28,11 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verifies the sign-in token locally (the project signs tokens with ES256
+  // keys), refreshing it when it has expired. No round trip to the auth server
+  // on every page, unlike getUser().
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   const path = request.nextUrl.pathname;
   // /api/cron checks its own secret (lib/notify.ts runs there).
