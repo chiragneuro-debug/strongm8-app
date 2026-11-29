@@ -198,7 +198,7 @@ export async function saveNotificationSettings(s: NotificationSettings) {
 function describeKey(k: string) {
   k = k.trim();
   if (k.startsWith("sb_publishable_")) return "it's the publishable key, which is the public one";
-  if (k.startsWith("sb_secret_")) return "it's a secret key, but Supabase refused it: check it was copied in full";
+  if (k.startsWith("sb_secret_")) return `a secret key, ${k.length} characters`;
   if (k.startsWith("eyJ")) {
     try {
       const role = JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString()).role;
@@ -217,8 +217,13 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
   const admin = createAdminClient();
   if (!admin) return { ok: false, message: "Server setup: SUPABASE_SERVICE_ROLE_KEY isn't set on Vercel (or the app wasn't redeployed after adding it)." };
   // A wrong key (e.g. the anon key pasted by mistake) can't see the coaches table.
-  const { count, error } = await admin.from("coaches").select("id", { count: "exact", head: true });
-  if (error || !count) return { ok: false, message: `Server setup: SUPABASE_SERVICE_ROLE_KEY on Vercel looks wrong (${describeKey(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")}${error ? `; ${error.message}` : ""}). Use the secret key: Supabase → Project Settings → API Keys → Secret keys. It starts with sb_secret_.` };
+  const res = await admin.from("coaches").select("id").limit(1);
+  if (res.error || !res.data?.length) {
+    const why = res.error
+      ? `Supabase said ${res.status}: ${[res.error.code, res.error.message, res.error.hint].filter(Boolean).join(" · ") || "no details"}`
+      : `the key works but sees no coach rows (status ${res.status})`;
+    return { ok: false, message: `Server setup: SUPABASE_SERVICE_ROLE_KEY on Vercel looks wrong (${describeKey(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")}). ${why}.` };
+  }
   const r = await sendPushDetailed(admin, viewer.userId, {
     title: "StrongM8",
     body: "Notifications are working.",
