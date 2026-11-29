@@ -35,8 +35,8 @@ export async function middleware(request: NextRequest) {
   const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   const path = request.nextUrl.pathname;
-  // /api/cron checks its own secret (lib/notify.ts runs there).
-  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron");
+  // /api/cron and the Razorpay webhook check their own secrets.
+  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook");
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();

@@ -1,0 +1,187 @@
+import Link from "next/link";
+import { requireCoach } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { razorpayConfigured } from "@/lib/razorpay";
+import { billingState, isOverdue, mainSubscription, SUB_COLS, type BillingState, type SubRow } from "@/lib/billing";
+import type { Admin } from "@/lib/supabase/admin";
+import { fmtDay, fmtMoney, METHOD } from "@/lib/money";
+import { todayIn } from "@/lib/program";
+import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
+import { PriceForm, SyncPanel } from "@/components/coach/payments-forms";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+type ClientRow = { id: string; name: string; status: string; currency: string; paid_till: string | null };
+
+export default async function PaymentsPage() {
+  await requireCoach();
+  const sb = createClient();
+  const today = todayIn("Asia/Kolkata");
+  const [{ data: clients }, { data: subs }, { data: payments }, { data: prices }] = await Promise.all([
+    sb.from("clients").select("id, name, status, currency, paid_till").in("status", ["to_do", "in_progress", "on_hold", "at_risk"]).order("name"),
+    sb.from("subscriptions").select(SUB_COLS),
+    sb.from("payments").select("id, client_id, amount_minor, currency, status, method, paid_at, covers_from, covers_to").order("paid_at", { ascending: false }).limit(25),
+    sb.from("price_book").select("currency, amount_minor, effective_from").order("effective_from"),
+  ]);
+  const cs = (clients ?? []) as ClientRow[];
+  const rows = (subs ?? []) as SubRow[];
+  const name = new Map(cs.map((c) => [c.id, c.name]));
+
+  // Same rules the client sees (the coach can read everything these read)
+  const states = new Map<string, BillingState>();
+  for (const c of cs) {
+    if (rows.some((s) => s.client_id === c.id)) states.set(c.id, await billingState(sb as unknown as Admin, c.id, c.currency, today));
+  }
+  const active = cs.filter((c) => c.status === "in_progress" || c.status === "at_risk");
+  const overdue = active.filter((c) => states.get(c.id)?.overdue || (!!c.paid_till && c.paid_till < today && !states.get(c.id)?.main));
+  const approvals = cs.filter((c) => states.get(c.id)?.approval);
+  const scheduled = cs.filter((c) => states.get(c.id)?.scheduled);
+  const unlinked = active.filter((c) => !rows.some((s) => s.client_id === c.id));
+
+  const dates = Array.from(new Set((prices ?? []).map((p) => p.effective_from))).sort();
+  const currencies = ["INR", "CAD", "USD", "GBP", "EUR", "HKD"];
+
+  return (
+    <>
+      <PageHeader title="Payments" />
+      <div className="flex flex-col gap-4">
+        {!razorpayConfigured() && (
+          <Card className="border-amber/60 bg-amber-tint text-sm text-ink">
+            Razorpay isn&apos;t connected yet: add RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in Vercel (see SETUP.md, Phase 7).
+          </Card>
+        )}
+
+        <SyncPanel clients={cs.map((c) => ({ id: c.id, name: c.name }))} />
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <Card>
+            <SectionTitle aside={<span className="text-xs text-muted">{overdue.length}</span>}>Overdue</SectionTitle>
+            {overdue.length === 0 ? (
+              <p className="text-sm text-muted">Everyone is paid up.</p>
+            ) : (
+              <ul className="flex flex-col gap-2 text-sm">
+                {overdue.map((c) => {
+                  const m = states.get(c.id)?.main;
+                  return (
+                    <li key={c.id} className="flex items-center justify-between gap-2">
+                      <Link href={`/coach/clients/${c.id}`} className="font-medium text-ink underline decoration-line underline-offset-2">{c.name}</Link>
+                      <span className="text-right text-xs text-[#9A5419]">
+                        {m ? (m.status === "halted" ? "Razorpay stopped retrying" : "Renewal failed, retrying") : "No subscription linked"} · paid till {fmtDay(c.paid_till)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+
+          <Card>
+            <SectionTitle>New price</SectionTitle>
+            {approvals.length === 0 && scheduled.length === 0 ? (
+              <p className="text-sm text-muted">No price change in the next 3 weeks.</p>
+            ) : (
+              <ul className="flex flex-col gap-2 text-sm">
+                {approvals.map((c) => {
+                  const a = states.get(c.id)!.approval!;
+                  return (
+                    <li key={c.id} className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-ink">{c.name}</span>
+                      {a.done ? <Pill tone="done">UPI approved ✓</Pill> : <Pill tone="amber">UPI: waiting for approval · {fmtDay(a.startDate)}</Pill>}
+                    </li>
+                  );
+                })}
+                {scheduled.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink">{c.name}</span>
+                    <Pill>Card: changes {fmtDay(states.get(c.id)!.scheduled!.on)}</Pill>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <Card className="overflow-hidden p-0">
+          <div className="px-4 pt-4">
+            <SectionTitle aside={unlinked.length ? <span className="text-xs text-[#9A5419]">{unlinked.length} not linked</span> : undefined}>Clients</SectionTitle>
+          </div>
+          <ul className="divide-y divide-line">
+            {cs.map((c) => {
+              const m = mainSubscription(rows.filter((s) => s.client_id === c.id));
+              return (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
+                  <Link href={`/coach/clients/${c.id}`} className="min-w-[8rem] font-medium text-ink">{c.name}</Link>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+                    {m ? (
+                      <>
+                        <span>{m.amount_minor != null ? fmtMoney(m.amount_minor, m.currency) : "–"}/wk</span>
+                        <span>{m.payment_method ? METHOD[m.payment_method] ?? m.payment_method : "–"}</span>
+                      </>
+                    ) : (
+                      <span className="text-[#9A5419]">Not linked</span>
+                    )}
+                    <span>Paid till <b className="text-ink">{fmtDay(c.paid_till)}</b></span>
+                    {m && <StatusPill s={m} />}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+
+        <Card>
+          <SectionTitle>Weekly prices</SectionTitle>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="pb-1 text-left font-semibold">From</th>
+                  {currencies.map((c) => <th key={c} className="pb-1 text-right font-semibold">{c}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {dates.map((d) => (
+                  <tr key={d}>
+                    <td className="py-1.5 text-ink">{fmtDay(d)} {d.slice(0, 4)}</td>
+                    {currencies.map((cur) => {
+                      const p = (prices ?? []).find((x) => x.effective_from === d && x.currency === cur);
+                      return <td key={cur} className="py-1.5 text-right text-ink">{p ? fmtMoney(p.amount_minor, cur) : "–"}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-muted">Each client moves to a new price at their first renewal on or after its date.</p>
+          <PriceForm currencies={currencies} />
+        </Card>
+
+        <Card>
+          <SectionTitle>Recent payments</SectionTitle>
+          {(payments ?? []).length === 0 ? (
+            <p className="text-sm text-muted">Payments appear here as Razorpay reports them.</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {(payments ?? []).map((p) => (
+                <li key={p.id} className="flex justify-between gap-3">
+                  <span className="text-ink">{name.get(p.client_id) ?? "Client"}</span>
+                  <span className="text-muted">
+                    {fmtMoney(p.amount_minor, p.currency)} · {p.method ? METHOD[p.method] ?? p.method : ""} · {p.paid_at ? fmtDay(p.paid_at.slice(0, 10)) : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function StatusPill({ s }: { s: SubRow }) {
+  if (isOverdue(s)) return <Pill tone="amber">{s.status === "halted" ? "Halted" : "Retrying"}</Pill>;
+  if (s.status === "active") return <Pill tone="done">Active</Pill>;
+  if (s.status === "authenticated") return <Pill>Starts {s.start_at ? fmtDay(s.start_at.slice(0, 10)) : "soon"}</Pill>;
+  return <Pill tone="muted">{s.status[0].toUpperCase() + s.status.slice(1)}</Pill>;
+}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getEvent, listEvents, NotConnected } from "@/lib/google";
+import { razorpayConfigured } from "@/lib/razorpay";
+import { billingState, tidyClient } from "@/lib/billing";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -32,7 +34,7 @@ export async function GET(req: Request) {
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY missing" }, { status: 500 });
 
-  const out = { emails: 0, reminders: 0, errors: [] as string[] };
+  const out = { emails: 0, reminders: 0, billing: [] as string[], errors: [] as string[] };
 
   // -------------------------------------------------------------------------
   // 1. Email fallback for unread messages
@@ -223,6 +225,53 @@ export async function GET(req: Request) {
     }
   } catch (e) {
     out.errors.push(`retest: ${(e as Error).message}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Payments: book card price changes, retire old UPI subscriptions once the
+  //    approved new one takes over, and remind clients who need to act.
+  // -------------------------------------------------------------------------
+  if (razorpayConfigured()) {
+    try {
+      const { data: subs } = await admin
+        .from("subscriptions")
+        .select("client_id, clients!inner ( currency, timezone, auth_user_id, status )")
+        .in("status", ["authenticated", "active", "pending", "halted"]);
+      const seen = new Set<string>();
+      for (const r of (subs ?? []) as unknown as { client_id: string; clients: { currency: string; timezone: string; auth_user_id: string | null; status: string } }[]) {
+        if (seen.has(r.client_id)) continue;
+        seen.add(r.client_id);
+        const c = r.clients;
+        try {
+          const did = await tidyClient(admin, r.client_id, c.currency);
+          out.billing.push(...did.map((d) => `${r.client_id}: ${d}`));
+          if (!c.auth_user_id) continue;
+          const local = localParts(c.timezone || "Asia/Kolkata");
+          if (local.hour !== 10) continue; // reminders at 10 am their time
+          const st = await billingState(admin, r.client_id, c.currency, local.date);
+          if (st.overdue && st.main) {
+            await notifyUser(admin, c.auth_user_id, "reminders",
+              { title: "Your weekly payment didn't go through", body: "Tap to pay now. It takes a minute.", url: "/today", tag: "payment" },
+              { once: `overdue:${st.main.id}:${local.date}` });
+          } else if (st.approval && !st.approval.done) {
+            const days = Math.round((Date.parse(st.approval.startDate) - Date.parse(local.date)) / 86400000);
+            if ([21, 14, 7, 3, 1].includes(days)) {
+              await notifyUser(admin, c.auth_user_id, "reminders",
+                { title: "Please approve your new weekly amount", body: `From ${st.approval.startDate}, UPI Autopay needs your OK for the new price. Tap to approve.`, url: "/today", tag: "price" },
+                { once: `approve:${st.approval.price.id}:${days}` });
+            }
+          } else if (st.scheduled) {
+            await notifyUser(admin, c.auth_user_id, "reminders",
+              { title: "Your weekly price is changing", body: `From your renewal on ${st.scheduled.on}, coaching is the new weekly price. Your card is updated automatically.`, url: "/me", tag: "price" },
+              { once: `scheduled:${st.scheduled.price.id}` });
+          }
+        } catch (e) {
+          out.errors.push(`billing ${r.client_id}: ${(e as Error).message}`);
+        }
+      }
+    } catch (e) {
+      out.errors.push(`billing: ${(e as Error).message}`);
+    }
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

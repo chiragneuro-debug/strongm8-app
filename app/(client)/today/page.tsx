@@ -9,6 +9,7 @@ import { CardioLogger, DailyCheckIn, ExtraCardio, MobilityDone, type CardioLog, 
 import WarmCache from "@/components/warm-cache";
 import PushSetup from "@/components/push-setup";
 import NextCall from "@/components/next-call";
+import { BillingBanner } from "@/components/billing/client-billing";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
@@ -64,6 +65,7 @@ export default async function TodayPage() {
         <PageHeader eyebrow={greeting} title="Today" />
         <PushSetup compact />
         <div className="flex flex-col gap-4">
+          <BillingBanner clientId={client.id} today={today} />
           {checkIn}
           <Card className="text-center">
             <p className="font-medium text-ink">Your plan isn&apos;t live yet</p>
@@ -165,6 +167,8 @@ export default async function TodayPage() {
 
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
+
+        <BillingBanner clientId={client.id} today={today} />
 
         <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
 

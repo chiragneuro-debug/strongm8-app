@@ -37,3 +37,6 @@ export const InboxIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M4 13l2.5-8h11L20 13v6H4z" /><path d="M4 13h4.5l1 2h5l1-2H20" /></svg>
 );
 export const CalendarIcon = PlanIcon;
+export const PaymentsIcon = ({ className }: P) => (
+  <svg {...base} className={className}><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>
+);

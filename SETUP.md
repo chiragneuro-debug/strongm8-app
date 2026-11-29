@@ -242,6 +242,53 @@ Blood-test ratings (e.g. "Prediabetes range") show only on your side; clients se
 
 ---
 
+## Phase 7: payments (~20 min)
+
+The app links to the Razorpay subscriptions your clients already pay through. Paid Till then updates by itself after every payment. On 1 January it moves everyone to the new price at their first renewal on or after that date.
+
+### 1. Update the database (~1 min)
+In the Supabase **SQL Editor**, run `supabase/migrations/0010_payments.sql`.
+✅ "Success. No rows returned."
+
+### 2. API keys (Razorpay, ~3 min)
+1. Razorpay Dashboard → **Account & Settings → API Keys**. Make sure the toggle at the top says **Live mode**.
+2. If you already have a live key you use elsewhere (e.g. the website's WooCommerce plugin), **don't regenerate it**: that would break the website. Instead create a new key if Razorpay offers it, or use the existing Key ID and Secret if you have them saved.
+3. Copy the **Key ID** (starts `rzp_live_`) and the **Key Secret**.
+
+### 3. Webhook (Razorpay, ~3 min)
+1. Razorpay Dashboard → **Account & Settings → Webhooks → Add New Webhook**.
+2. **Webhook URL**: `https://app.strongm8.com/api/razorpay/webhook`
+3. **Secret**: make up a long random password (e.g. from a password manager) and keep it for the next step.
+4. **Active events**: tick every **subscription** event: `subscription.authenticated`, `activated`, `charged`, `pending`, `halted`, `cancelled`, `completed`, `updated`, `paused`, `resumed`.
+5. **Create Webhook**.
+
+### 4. Keys on Vercel (~3 min)
+Vercel → strongm8-app → **Settings → Environment Variables**, add (Production):
+- `RAZORPAY_KEY_ID` = the Key ID
+- `RAZORPAY_KEY_SECRET` = the Key Secret
+- `RAZORPAY_WEBHOOK_SECRET` = the webhook secret you made up
+
+Then tell me, and I'll push a commit so they take effect.
+
+### 5. Link existing subscriptions (~2 min)
+1. Coach console → **Payments → Sync with Razorpay**.
+   ✅ "Linked N subscriptions to M clients". It matches by the email on the Razorpay customer.
+2. Anyone whose Razorpay email differs from their app email shows underneath: pick the client and tap **Link**.
+3. Check the **Clients** list: each active client shows their weekly amount, UPI Autopay or Card, and Paid Till.
+
+### 6. Check it
+- After the next renewal, the payment appears under **Recent payments** and that client's **Paid Till** moves on a week, with no sync needed.
+- As the test client, **Me → Membership** shows the details once the test client has a subscription. (It has none, so for now it says the details will show once they're linked.)
+
+### What happens on 1 January 2027
+- **Card clients:** in the week before their first renewal on or after 1 Jan, the app moves their Razorpay subscription to the new plan. They get a heads-up notification, and nothing is needed from them.
+- **UPI Autopay clients:** Razorpay can't change a UPI amount. From 3 weeks before, they see **"Your weekly price is changing"** on Today with **Approve new amount**. That sets up a new UPI Autopay starting at that renewal, and the app stops the old one so they're never charged twice. They get reminders 21, 14, 7, 3 and 1 days before. **Payments → New price** shows who has approved.
+  - Worth doing once in December: approve it yourself with one UPI client you can talk to, and check in Razorpay that the new subscription starts on the right date and the old one is set to end.
+- **Overdue:** if a renewal fails, the client sees **"Your weekly payment didn't go through"** with **Pay now** on Today, and you get a notification. They keep full access. Paying starts a fresh subscription at the current price and cancels the failed one.
+- **Future price changes:** **Payments → Weekly prices → Add a price change** works the same way.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.

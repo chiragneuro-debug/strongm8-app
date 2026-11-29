@@ -158,10 +158,11 @@ Gaps to fix before building on it:
 
 **→ Pilot starts here (end of Phase 6, ≈ 12–14 weeks in).** Vishal, Chetan, Prajwal and Amar use the app while their Sheets keep running. Their histories are imported first in Phase 3. Every week, we check for anything that's worse than Sheets.
 
-### Phase 7 — Payments (≈1–2 weeks)
+### Phase 7 — Payments (≈1–2 weeks) — built 2026-11-29, awaiting your Razorpay setup
 - One weekly Razorpay plan per currency: INR 1500 · CAD 24 · USD 18 · GBP 14 · EUR 15 · HKD 135. International payments are already enabled. Each client's currency is set on their record.
 - Price changes are dated, so 1 Jan 2027 is the first one on record. Everyone moves to the new rate at their first renewal on or after that date, and future price changes work the same way.
 - Webhooks update Paid Till automatically. A renewal reminder goes out a few days before. Overdue clients show in your console.
+- As built: links to the Razorpay subscriptions clients already have (synced by email). Card subscriptions move to a new price automatically at the first renewal on or after its date. UPI Autopay can't be changed by Razorpay, so UPI clients approve a new amount in the app (banner from 3 weeks before; the old autopay is stopped automatically). Overdue clients get a Pay now banner and keep access. Reminders go out only when a client has to act; no routine weekly reminders, since UPI and cards already send their own pre-debit notices.
 
 ### Phase 8 — AI assistant coach, coach side only (≈2–3 weeks)
 - Your existing rules become server-side logic using the Claude API. They're the ones in the assistant-coach plugin:

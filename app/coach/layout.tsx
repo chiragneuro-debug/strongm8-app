@@ -9,6 +9,7 @@ const TABS: Tab[] = [
   { href: "/coach/programs", label: "Programs", icon: "programs" },
   { href: "/coach/inbox", label: "Inbox", icon: "inbox" },
   { href: "/coach/calendar", label: "Calendar", icon: "calendar" },
+  { href: "/coach/payments", label: "Payments", icon: "payments" },
 ];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {

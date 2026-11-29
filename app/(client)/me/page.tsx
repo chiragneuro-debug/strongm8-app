@@ -1,6 +1,8 @@
 import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { Card, ComingSoon, PageHeader, SectionTitle } from "@/components/ui";
+import { Card, PageHeader, SectionTitle } from "@/components/ui";
+import { MembershipCard } from "@/components/billing/client-billing";
+import { todayIn } from "@/lib/program";
 import Link from "next/link";
 import SignOutButton from "@/components/sign-out-button";
 import PushSetup from "@/components/push-setup";
@@ -12,9 +14,10 @@ export default async function MePage() {
   const viewer = await requireClient();
   const { client } = viewer;
   const supabase = createClient();
-  const [{ data: restrictions }, { data: ns }] = await Promise.all([
+  const [{ data: restrictions }, { data: ns }, { data: billing }] = await Promise.all([
     supabase.from("my_restrictions").select("id, client_label, client_explanation"),
     supabase.from("notification_settings").select("messages, new_week, reminders, email, reminder_hour").eq("user_id", viewer.userId).maybeSingle(),
+    supabase.from("clients").select("currency, paid_till").eq("id", client.id).single(),
   ]);
   const settings: NotificationSettings = ns ?? { messages: true, new_week: true, reminders: true, email: true, reminder_hour: 19 };
 
@@ -73,9 +76,7 @@ export default async function MePage() {
 
         <NextCall clientId={client.id} timeZone={client.timezone} />
 
-        <ComingSoon title="Payments and your profile" phase="Phases 6–7">
-          See your subscription and renewal date, and your full profile.
-        </ComingSoon>
+        <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} />
 
         <div className="pt-2 text-center">
           <SignOutButton />
