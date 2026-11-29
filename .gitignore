@@ -8,3 +8,6 @@ next-env.d.ts
 
 dev.log
 *.tsbuildinfo
+
+# Client history import output (personal data, never commit)
+import-output/

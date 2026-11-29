@@ -95,6 +95,24 @@ In the Supabase **SQL Editor**, run these two files in order, each in a new quer
 
 ---
 
+## Phase 3: import the pilot clients' history (~10 min)
+
+The import files are in the `import-output` folder of this project. They stay on your Mac and never go to GitHub.
+
+1. Read `import-output/data-quality-report.md` first. It lists everything that couldn't be read cleanly. Nothing was guessed: those values are kept as notes.
+2. In the Supabase **SQL Editor**, run these files one at a time, each in a new query: open the file, select all, copy and paste.
+   1. `import_vishal.sql`, then `import_vishal_assessments.sql`
+   2. `import_chetan.sql`, then `import_chetan_assessments.sql`
+   3. `import_prajwal.sql`, then `import_prajwal_assessments.sql`
+   4. `import_amar.sql`, then `import_amar_assessments.sql`
+
+   ✅ Each one says "Success. No rows returned."
+3. In the app, open **Clients**. ✅ Vishal, Chetan, Prajwal and Amar are there, each with their weeks under **Program** and their numbers under **Analysis**.
+
+If you spot something wrong, tell me. The files are safe to run again after a fix: each replaces that client's previous import.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.

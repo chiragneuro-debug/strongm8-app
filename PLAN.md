@@ -116,7 +116,7 @@ Gaps to fix before building on it:
 - **Working-sets-per-week view:** coach only, using your fractional ratios. Replaces the hidden Sheets tab.
 - Volume-load vs last week per exercise, computed from logged sets only.
 
-### Phase 3 — Import history (≈1–2 weeks, pilot clients first)
+### Phase 3 — Import history (≈1–2 weeks, pilot clients first) — built 2026-11-29 for the 4 pilot clients, awaiting your check
 - A script reads each client's Program sheet tab by tab, plus Weight tracking, Goals and the Assessments sheet, and the intake sheet.
 - It handles the known sheet quirks: kg → lb switches, missing or repeated week labels, shifted columns, swapped reps/weight. Every one of them goes on a **data-quality report** for you to check. Nothing is silently guessed.
 - Coaching Notes docs are imported into `coach_notes`.

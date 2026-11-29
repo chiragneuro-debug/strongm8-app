@@ -5,9 +5,16 @@ import { Card, PageHeader, Pill } from "@/components/ui";
 // Drafts waiting for approval, and in-progress clients whose next week isn't built yet.
 export default async function ProgramsPage() {
   const supabase = createClient();
+  // Only drafts and recent live weeks matter here. Fetching every week of every
+  // client would pass Supabase's 1,000-row limit once histories are imported.
+  const recent = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
   const [{ data: clients }, { data: weeks }] = await Promise.all([
     supabase.from("clients").select("id, name, status, current_week").in("status", ["in_progress", "at_risk"]).order("name"),
-    supabase.from("weeks").select("id, week_number, status, start_date, programs!inner ( client_id, is_active )").eq("programs.is_active", true),
+    supabase
+      .from("weeks")
+      .select("id, week_number, status, start_date, programs!inner ( client_id, is_active )")
+      .eq("programs.is_active", true)
+      .or(`status.neq.live,start_date.gte.${recent},start_date.is.null`),
   ]);
   type W = { id: string; week_number: number; status: string; start_date: string | null; programs: { client_id: string } };
   const byClient = new Map<string, W[]>();
