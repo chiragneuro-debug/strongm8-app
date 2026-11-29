@@ -1,12 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { flush, subscribe } from "@/lib/outbox";
 
 // Small banner showing whether logged data has reached the server yet.
 export default function SyncStatus() {
-  const [s, setS] = useState({ pending: 0, syncing: false, lastError: null as string | null });
+  const [s, setS] = useState({ pending: 0, syncing: false, lastError: null as string | null, synced: 0 });
   const [online, setOnline] = useState(true);
+  const router = useRouter();
+  const pathname = usePathname();
+  const lastSynced = useRef(0);
+
+  // Once a change reaches the server, reload the screen's data so Plan and
+  // Today show it straight away. Not on the logging screen itself: it already
+  // shows what was entered, and reloading after every set is wasted work.
+  useEffect(() => {
+    if (s.synced === lastSynced.current) return;
+    lastSynced.current = s.synced;
+    if (!pathname.startsWith("/session/")) router.refresh();
+  }, [s.synced, pathname, router]);
 
   useEffect(() => {
     setOnline(navigator.onLine);

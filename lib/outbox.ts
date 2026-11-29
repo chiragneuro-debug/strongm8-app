@@ -20,8 +20,9 @@ type Delete = {
 export type Op = (Upsert | Delete) & { key: string; queuedAt: number };
 
 const STORAGE_KEY = "sm8-outbox-v1";
-type Status = { pending: number; syncing: boolean; lastError: string | null };
-let status: Status = { pending: 0, syncing: false, lastError: null };
+type Status = { pending: number; syncing: boolean; lastError: string | null; synced: number };
+// synced counts finished sync runs that sent something, so screens can reload
+let status: Status = { pending: 0, syncing: false, lastError: null, synced: 0 };
 const listeners = new Set<(s: Status) => void>();
 
 function read(): Op[] {
@@ -80,6 +81,7 @@ export function flush(): Promise<void> {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     const supabase = createClient();
     setStatus({ syncing: true });
+    let sent = 0;
     try {
       for (;;) {
         const ops = read();
@@ -101,6 +103,7 @@ export function flush(): Promise<void> {
           console.error("StrongM8: dropped a write that the server rejected", op, res.error);
           setStatus({ lastError: "One change couldn't be saved. Please re-enter it." });
         } else {
+          sent++;
           setStatus({ lastError: null });
         }
         // Remove exactly this op (a newer one with the same key may have arrived meanwhile)
@@ -109,7 +112,7 @@ export function flush(): Promise<void> {
     } catch {
       setStatus({ lastError: "Offline — saved on your phone" });
     } finally {
-      setStatus({ syncing: false });
+      setStatus({ syncing: false, ...(sent ? { synced: status.synced + 1 } : {}) });
     }
   })().finally(() => {
     flushing = null;
