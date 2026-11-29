@@ -18,7 +18,10 @@ export default function SyncStatus() {
   useEffect(() => {
     if (s.synced === lastSynced.current) return;
     lastSynced.current = s.synced;
-    if (!pathname.startsWith("/session/")) router.refresh();
+    if (!pathname.startsWith("/session/")) {
+      // this screen now includes the change: FreshData needn't reload for it
+      router.refresh();
+    }
   }, [s.synced, pathname, router]);
 
   useEffect(() => {

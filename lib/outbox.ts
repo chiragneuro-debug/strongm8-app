@@ -58,6 +58,19 @@ export function subscribe(listener: (s: Status) => void) {
 // Queue a write. A newer write with the same key replaces an older unsent one
 // (e.g. editing the same set twice offline sends only the final values).
 const LAST_WRITE = "sm8-last-write";
+const LAST_SYNC = "sm8-last-sync";
+/** When a change from this phone last reached the server (ms), or 0. */
+export function lastSyncedAt() {
+  try {
+    return Number(localStorage.getItem(LAST_SYNC) ?? 0);
+  } catch {
+    return 0;
+  }
+}
+/** Changes saved on the phone but not yet sent. */
+export function pendingCount() {
+  return read().length;
+}
 /** When this phone last logged or changed something (ms), or 0. */
 export function lastWriteAt() {
   try {
@@ -119,6 +132,11 @@ export function flush(): Promise<void> {
           setStatus({ lastError: "One change couldn't be saved. Please re-enter it." });
         } else {
           sent++;
+          try {
+            localStorage.setItem(LAST_SYNC, String(Date.now()));
+          } catch {
+            /* ignore */
+          }
           setStatus({ lastError: null });
         }
         // Remove exactly this op (a newer one with the same key may have arrived meanwhile)
