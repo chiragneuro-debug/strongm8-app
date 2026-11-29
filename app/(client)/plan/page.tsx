@@ -105,19 +105,20 @@ export default async function PlanPage() {
           const done = sessionDone(sp);
           const partial = sessionPartial(sp);
           return (
-            <Card key={s.id} className={done ? "border-done/40 bg-done-tint" : partial ? "border-amber/60" : ""}>
-              <div className="mb-2 flex justify-end">
+            <Card key={s.id} className={done ? "bg-paper opacity-60" : partial ? "border-amber/60" : ""}>
+              <div className="mb-2 flex items-center justify-end gap-2">
+                {done && sp.logged < sp.total && <span className="text-xs text-muted">{sp.logged} of {sp.total} sets logged</span>}
                 {done ? <Pill tone="done">Completed ✓</Pill> : partial ? <Pill tone="amber">Partly logged</Pill> : <Pill tone="muted">Not started</Pill>}
               </div>
               {partial && (
                 <p className="mb-3 rounded-xl bg-amber-tint px-3 py-2 text-sm text-ink">
-                  <span className="font-semibold">{sp.logged} of {sp.total} sets logged.</span> What you logged is saved. Log the rest to complete this session.
+                  <span className="font-semibold">{sp.logged} of {sp.total} sets logged.</span> What you logged is saved. Log the rest, or mark the session complete if you skipped some on purpose.
                 </p>
               )}
               <SessionBlock session={s} logged={done ? undefined : progress.exercises} />
               <Link
                 href={`/session/${s.id}`}
-                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-done text-done" : partial ? "bg-amber text-white" : "bg-navy text-white"}`}
+                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-muted/50 text-muted" : partial ? "bg-amber text-white" : "bg-navy text-white"}`}
               >
                 {done ? `Review ${s.label}` : partial ? `Complete logging ${s.label}` : `Log ${s.label}`}
               </Link>

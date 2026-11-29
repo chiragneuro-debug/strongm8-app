@@ -26,7 +26,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const names = Array.from(new Set(exercises.map((e) => e.exercise_name)));
 
   const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
-  const [{ data: logged }, { data: history }, { data: library }] = await Promise.all([
+  const [{ data: logged }, { data: history }, { data: library }, { data: completion }] = await Promise.all([
     supabase.from("logged_sets").select(cols).in("exercise_prescription_id", ids),
     supabase
       .from("logged_sets")
@@ -36,6 +36,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
       .order("session_date", { ascending: false })
       .limit(400),
     supabase.from("exercise_library").select("id, name, pattern, video_url").order("name"),
+    supabase.from("session_completions").select("session_id").eq("client_id", client.id).eq("session_id", session.id).maybeSingle(),
   ]);
 
   // Most recent previous session's sets, per exercise name
@@ -63,6 +64,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
         logged={(logged ?? []) as LoggedSet[]}
         lastTime={lastTime}
         lastDate={lastDate}
+        markedComplete={!!completion}
       />
     </>
   );

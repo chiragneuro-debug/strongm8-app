@@ -22,6 +22,7 @@ export default function SessionLogger({
   logged,
   lastTime,
   lastDate,
+  markedComplete,
 }: {
   clientId: string;
   clientTimezone: string;
@@ -32,7 +33,9 @@ export default function SessionLogger({
   logged: LoggedSet[];
   lastTime: Record<string, LoggedSet[]>;
   lastDate: Record<string, string>;
+  markedComplete: boolean;
 }) {
+  const [marked, setMarked] = useState(markedComplete);
   const [unit, setUnit] = useState<Unit>(defaultUnit);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
 
@@ -120,6 +123,18 @@ export default function SessionLogger({
         library={library}
         count={added.length}
         onAdd={(ex) => setAdded((a) => [...a, ex])}
+      />
+
+      <CompleteSession
+        done={progress.done}
+        total={progress.total || totalSets}
+        marked={marked}
+        onMark={(on) => {
+          const key = `done:${session.id}`;
+          if (on) saveRow("session_completions", { client_id: clientId, session_id: session.id, completed_at: new Date().toISOString() }, "client_id,session_id", key);
+          else deleteRow("session_completions", { client_id: clientId, session_id: session.id }, key);
+          setMarked(on);
+        }}
       />
 
       {session.cooldown && <Cooldown text={session.cooldown} className="mt-4 rounded-xl bg-white px-4 py-3" />}
@@ -405,6 +420,39 @@ function ExerciseLogger({
         </button>
       </div>
     </li>
+  );
+}
+
+// Completion: automatic once every planned set is logged; otherwise the
+// client can mark it complete with sets skipped (and undo that).
+function CompleteSession({ done, total, marked, onMark }: { done: number; total: number; marked: boolean; onMark: (on: boolean) => void }) {
+  const all = total > 0 && done >= total;
+  if (all) {
+    return <p className="mt-4 rounded-xl bg-done px-4 py-3 text-center text-sm font-semibold text-white">Session complete ✓ All sets logged.</p>;
+  }
+  if (marked) {
+    return (
+      <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-done px-4 py-3 text-sm text-white">
+        <span>
+          <span className="font-semibold">Marked complete ✓</span>
+          <span className="block text-white/80">{done} of {total} sets logged</span>
+        </span>
+        <button onClick={() => onMark(false)} className="rounded-lg bg-white/15 px-3 py-1.5 font-medium">
+          Undo
+        </button>
+      </div>
+    );
+  }
+  return (
+    <button
+      onClick={() => {
+        const skipped = total - done;
+        if (confirm(`You've logged ${done} of ${total} sets. Mark this session complete with ${skipped} set${skipped === 1 ? "" : "s"} skipped? Chirag will see which sets weren't logged.`)) onMark(true);
+      }}
+      className="mt-4 w-full rounded-xl border-2 border-done py-3 text-sm font-semibold text-done"
+    >
+      {done === 0 ? "Mark session complete (skipped)" : "Mark session complete"}
+    </button>
   );
 }
 

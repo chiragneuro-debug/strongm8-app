@@ -108,6 +108,8 @@ export type WeekLogs = {
   dates: string[];
   /** cardio logged during the week's dates that wasn't in the plan */
   unplannedCardio: WeekLogs["cardio"];
+  /** sessions the client marked complete (possibly with sets skipped) */
+  markedComplete: string[];
 };
 
 function addDays(date: string, n: number) {
@@ -120,7 +122,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
   const supabase = createClient();
   const exIds = week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
   const dates = week.start_date ? Array.from({ length: 7 }, (_, i) => addDays(week.start_date!, i)) : [];
-  const [sets, cardio, mobility, weights, nutrition, feedback, unplanned] = await Promise.all([
+  const [sets, cardio, mobility, weights, nutrition, feedback, unplanned, marked] = await Promise.all([
     exIds.length
       ? supabase
           .from("logged_sets")
@@ -156,6 +158,9 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
           .lte("log_date", dates[6])
           .order("log_date")
       : Promise.resolve({ data: [] }),
+    week.sessions.length
+      ? supabase.from("session_completions").select("session_id").eq("client_id", clientId).in("session_id", week.sessions.map((s) => s.id))
+      : Promise.resolve({ data: [] }),
   ]);
   return {
     sets: (sets.data ?? []) as LoggedSet[],
@@ -166,6 +171,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     feedback: (feedback.data as Record<string, unknown>) ?? null,
     dates,
     unplannedCardio: (unplanned.data ?? []) as WeekLogs["cardio"],
+    markedComplete: ((marked.data ?? []) as { session_id: string }[]).map((r) => r.session_id),
   };
 }
 

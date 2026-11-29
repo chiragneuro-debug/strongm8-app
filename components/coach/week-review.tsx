@@ -36,9 +36,12 @@ export default function WeekReview({
           return (
             <Card key={s.id} className="p-3">
               <p className="text-xs text-muted">{s.label}</p>
-              <p className={`text-lg font-bold ${d.logged === 0 ? "text-[#9A5419]" : "text-ink"}`}>
+              <p className={`text-lg font-bold ${d.logged === 0 && !logs.markedComplete.includes(s.id) ? "text-[#9A5419]" : "text-ink"}`}>
                 {d.logged}/{d.total} sets
               </p>
+              {logs.markedComplete.includes(s.id) && d.logged < d.total && (
+                <p className="text-xs font-medium text-[#9A5419]">Marked complete, {d.total - d.logged} skipped</p>
+              )}
             </Card>
           );
         })}
@@ -66,7 +69,10 @@ export default function WeekReview({
       {week.sessions.map((s) => (
         <Card key={s.id} className="overflow-hidden p-0">
           <div className="border-b border-line px-4 py-3">
-            <p className="font-bold text-ink">{s.label}</p>
+            <p className="font-bold text-ink">
+              {s.label}
+              {logs.markedComplete.includes(s.id) && <span className="ml-2 text-xs font-medium text-[#9A5419]">Marked complete by client</span>}
+            </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[620px] text-left text-sm">

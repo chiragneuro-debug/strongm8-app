@@ -113,6 +113,7 @@ export default async function TodayPage() {
   const sessionProgress = (x: (typeof week.sessions)[number]) => progress.sessions[x.id] ?? { logged: 0, total: 0 };
 
   const { logged: setsLogged, total: setsTotal } = session ? sessionProgress(session) : { logged: 0, total: 0 };
+  const todayDone = session ? sessionDone(sessionProgress(session)) : false;
   const otherSessions = week.sessions.filter((x) => x.id !== session?.id);
   // Partly logged sessions (today's own session shows its state on its card)
   const partialSessions = otherSessions.filter((x) => sessionPartial(sessionProgress(x)));
@@ -127,7 +128,7 @@ export default async function TodayPage() {
                 const done = sessionDone(p);
                 return (
                   <li key={x.id}>
-                    <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 py-2.5">
+                    <Link href={`/session/${x.id}`} className={`flex items-center justify-between gap-3 py-2.5 ${done ? "opacity-60" : ""}`}>
                       <span>
                         <span className="font-semibold text-ink">{x.label}</span>
                         <span className="block text-xs text-muted">
@@ -175,7 +176,7 @@ export default async function TodayPage() {
         {partialSessions.length > 0 && (
           <div className="rounded-2xl border border-amber/60 bg-amber-tint p-4">
             <p className="font-semibold text-ink">{partialSessions.length === 1 ? "A session is only partly logged" : `${partialSessions.length} sessions are only partly logged`}</p>
-            <p className="mt-0.5 text-sm text-ink/80">What you logged is saved. Log the remaining sets to complete {partialSessions.length === 1 ? "it" : "them"}.</p>
+            <p className="mt-0.5 text-sm text-ink/80">What you logged is saved. Log the remaining sets, or mark {partialSessions.length === 1 ? "it" : "them"} complete if you skipped some on purpose.</p>
             <ul className="mt-3 flex flex-col gap-2">
               {partialSessions.map((x) => {
                 const p = sessionProgress(x);
@@ -216,7 +217,7 @@ export default async function TodayPage() {
           <Link
             href={`/session/${session.id}`}
             className={`block rounded-2xl border p-4 ${
-              sessionDone(sessionProgress(session)) ? "border-done/40 bg-done-tint" : setsLogged ? "border-amber/60 bg-white" : "border-line bg-white active:bg-paper"
+              todayDone ? "border-line bg-paper opacity-60" : setsLogged ? "border-amber/60 bg-white" : "border-line bg-white active:bg-paper"
             }`}
           >
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Training</p>
@@ -225,15 +226,15 @@ export default async function TodayPage() {
                 <p className="text-lg font-bold text-ink">{session.label}</p>
                 <p className="text-sm text-muted">
                   {session.exercise_prescriptions.length} exercises · {setsLogged ? `${setsLogged} of ${setsTotal} sets logged` : `${setsTotal} sets`}
-                  {setsLogged > 0 && setsLogged < setsTotal && <span className="block font-medium text-[#9A5419]">Partly logged</span>}
+                  {!todayDone && setsLogged > 0 && <span className="block font-medium text-[#9A5419]">Partly logged</span>}
                 </p>
               </div>
               <span
                 className={`rounded-xl px-4 py-2 text-sm font-medium ${
-                  setsLogged === 0 ? "bg-navy text-white" : setsLogged >= setsTotal ? "border border-done text-done" : "bg-amber text-white"
+                  todayDone ? "bg-done text-white" : setsLogged === 0 ? "bg-navy text-white" : "bg-amber text-white"
                 }`}
               >
-                {setsLogged === 0 ? "Start" : setsLogged >= setsTotal ? "Completed ✓" : "Complete logging"}
+                {todayDone ? "Completed ✓" : setsLogged === 0 ? "Start" : "Complete logging"}
               </span>
             </div>
           </Link>

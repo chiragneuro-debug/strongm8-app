@@ -151,7 +151,7 @@ export function prescriptionLine(ex: Exercise) {
 
 export type WeekProgress = {
   /** sets logged / prescribed, by session id */
-  sessions: Record<string, { logged: number; total: number }>;
+  sessions: Record<string, { logged: number; total: number; marked?: boolean }>;
   /** sets logged (capped at the prescribed number), by exercise id */
   exercises: Record<string, number>;
   /** cardio prescription ids with a log */
@@ -161,15 +161,17 @@ export type WeekProgress = {
 };
 
 // A session counts as completed once every prescribed set of every planned
-// exercise is logged (extra sets on one exercise don't make up for another).
-export const sessionDone = (p?: { logged: number; total: number }) => !!p && p.total > 0 && p.logged >= p.total;
-export const sessionPartial = (p?: { logged: number; total: number }) => !!p && p.logged > 0 && p.logged < p.total;
+// exercise is logged (extra sets on one exercise don't make up for another),
+// or when the client marks it complete with sets skipped.
+type SP = { logged: number; total: number; marked?: boolean };
+export const sessionDone = (p?: SP) => !!p && (!!p.marked || (p.total > 0 && p.logged >= p.total));
+export const sessionPartial = (p?: SP) => !!p && !sessionDone(p) && p.logged > 0;
 
 // What the client has already completed this week, for the plan and schedule.
 export async function getWeekProgress(clientId: string, week: LiveWeek): Promise<WeekProgress> {
   const supabase = createClient();
   const exIds = week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
-  const [sets, cardio, mobility] = await Promise.all([
+  const [sets, cardio, mobility, marked] = await Promise.all([
     exIds.length
       ? supabase.from("logged_sets").select("exercise_prescription_id").in("exercise_prescription_id", exIds)
       : Promise.resolve({ data: [] as { exercise_prescription_id: string }[] }),
@@ -177,7 +179,11 @@ export async function getWeekProgress(clientId: string, week: LiveWeek): Promise
       ? supabase.from("cardio_logs").select("cardio_prescription_id").in("cardio_prescription_id", week.cardio.map((c) => c.id))
       : Promise.resolve({ data: [] as { cardio_prescription_id: string }[] }),
     supabase.from("mobility_logs").select("log_date, set_label").eq("client_id", clientId).eq("week_id", week.id),
+    week.sessions.length
+      ? supabase.from("session_completions").select("session_id").eq("client_id", clientId).in("session_id", week.sessions.map((s) => s.id))
+      : Promise.resolve({ data: [] as { session_id: string }[] }),
   ]);
+  const markedIds = new Set((marked.data ?? []).map((r) => r.session_id));
 
   const counts = new Map<string, number>();
   for (const r of sets.data ?? []) counts.set(r.exercise_prescription_id, (counts.get(r.exercise_prescription_id) ?? 0) + 1);
@@ -189,6 +195,7 @@ export async function getWeekProgress(clientId: string, week: LiveWeek): Promise
       // count each exercise up to its prescribed sets, so extra sets don't hide a skipped exercise
       logged: s.exercise_prescriptions.reduce((n, e) => n + Math.min(counts.get(e.id) ?? 0, e.prescribed_sets ?? 1), 0),
       total: s.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0),
+      marked: markedIds.has(s.id),
     };
   }
 
