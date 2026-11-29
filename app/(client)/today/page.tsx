@@ -1,4 +1,5 @@
 import Link from "next/link";
+import FreshData from "@/components/fresh-data";
 import { firstName, requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
@@ -159,6 +160,7 @@ export default async function TodayPage() {
         title={inWeek ? `Day ${day} of Week ${week.week_number}` : `Week ${week.week_number}`}
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
+      <FreshData renderedAt={Date.now()} />
       <PushSetup compact />
 
       <div className="flex flex-col gap-4">

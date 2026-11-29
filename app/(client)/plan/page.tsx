@@ -1,4 +1,5 @@
 import Link from "next/link";
+import FreshData from "@/components/fresh-data";
 import { requireClient } from "@/lib/auth";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
@@ -36,6 +37,7 @@ export default async function PlanPage() {
 
   return (
     <>
+      <FreshData renderedAt={Date.now()} />
       <PageHeader eyebrow={week.phase_label ?? undefined} title={`Week ${week.week_number}`} />
 
       <div className="flex flex-col gap-4">

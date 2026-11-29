@@ -57,8 +57,23 @@ export function subscribe(listener: (s: Status) => void) {
 
 // Queue a write. A newer write with the same key replaces an older unsent one
 // (e.g. editing the same set twice offline sends only the final values).
+const LAST_WRITE = "sm8-last-write";
+/** When this phone last logged or changed something (ms), or 0. */
+export function lastWriteAt() {
+  try {
+    return Number(localStorage.getItem(LAST_WRITE) ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 function enqueue(op: Upsert | Delete, key: string) {
   const full = { ...op, key, queuedAt: Date.now() } as Op;
+  try {
+    localStorage.setItem(LAST_WRITE, String(full.queuedAt));
+  } catch {
+    /* ignore */
+  }
   const ops = read().filter((o) => o.key !== key);
   ops.push(full);
   write(ops);
