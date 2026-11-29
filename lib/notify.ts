@@ -1,5 +1,5 @@
 import "server-only";
-import webpush from "web-push";
+import * as webpush from "web-push";
 import type { Admin } from "@/lib/supabase/admin";
 
 // Push notifications (Web Push) with an email fallback (Resend).
