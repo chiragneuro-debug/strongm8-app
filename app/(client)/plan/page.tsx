@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireClient } from "@/lib/auth";
-import { getCurrentWeek } from "@/lib/program";
-import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
+import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, todayIn } from "@/lib/program";
+import { Callout, Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
+import type { ReactNode } from "react";
 import { CardioItem, MobilityList, ProgressedLegend, SessionBlock } from "@/components/program-blocks";
 
 export default async function PlanPage() {
@@ -20,7 +21,14 @@ export default async function PlanPage() {
     );
   }
 
+  const progress = await getWeekProgress(client.id, week);
+  const today = dayOfWeek(week.start_date, todayIn(client.timezone));
   const sessionLabel = (id: string | null) => week.sessions.find((s) => s.id === id)?.label;
+  // Mobility done on that day (or, if the week has no start date, done at all this week)
+  const mobilityDoneOn = (day: number, set: string) =>
+    progress.mobilityDone.has(`${day}:${set}`) || (!week.start_date && progress.mobilityDone.has(`any:${set}`));
+  const mobilityDays = (set: string) =>
+    week.schedule.filter((d) => d.mobility_set === set && mobilityDoneOn(d.day_number, set)).map((d) => d.day_number);
   const hasProgressions =
     week.sessions.some((s) => s.exercise_prescriptions.some((e) => e.progressed_fields.length)) ||
     week.cardio.some((c) => c.progressed_fields.length) ||
@@ -35,26 +43,47 @@ export default async function PlanPage() {
 
         {week.schedule.length > 0 && (
           <Card>
-            <SectionTitle>Schedule</SectionTitle>
-            <ul className="divide-y divide-line">
+            <SectionTitle aside={<span className="text-xs text-muted">✓ done</span>}>Schedule</SectionTitle>
+            <div className="-mx-1 text-sm">
+              <div className="grid grid-cols-[2.6rem_1fr_1fr_4.2rem] gap-x-2 px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <span>Day</span>
+                <span>Resistance</span>
+                <span>Cardio</span>
+                <span>Mobility</span>
+              </div>
               {week.schedule.map((d) => {
                 const cardio = week.cardio.filter((c) => c.day_number === d.day_number);
                 const label = sessionLabel(d.session_id);
+                const sp = d.session_id ? progress.sessions[d.session_id] : undefined;
+                const isToday = today === d.day_number;
                 return (
-                  <li key={d.day_number} className="flex items-baseline gap-3 py-2 text-sm">
-                    <span className="w-12 shrink-0 font-semibold text-ink">Day {d.day_number}</span>
-                    <span className="flex flex-1 flex-wrap gap-x-3 gap-y-1">
-                      {label && <span className="font-medium text-navy">{label}</span>}
-                      {cardio.map((c) => (
-                        <span key={c.id} className="text-[#9A5419]">{c.mode}</span>
-                      ))}
-                      {d.mobility_set && <span className="text-muted">Mobility {d.mobility_set}</span>}
-                      {!label && cardio.length === 0 && !d.mobility_set && <span className="text-muted">Rest</span>}
+                  <div
+                    key={d.day_number}
+                    className={`grid grid-cols-[2.6rem_1fr_1fr_4.2rem] items-start gap-x-2 rounded-lg border-t border-line px-1 py-2 first-of-type:border-0 ${isToday ? "bg-navy-tint" : ""}`}
+                  >
+                    <span className="font-semibold text-ink">
+                      D{d.day_number}
+                      {isToday && <span className="block text-[10px] font-medium uppercase text-navy">Today</span>}
                     </span>
-                  </li>
+                    <span>
+                      {label ? (
+                        <Item done={sessionDone(sp)} note={sp && sp.logged > 0 && !sessionDone(sp) ? `${sp.logged}/${sp.total} sets` : undefined}>
+                          {label}
+                        </Item>
+                      ) : (
+                        <Dash />
+                      )}
+                    </span>
+                    <span className="flex flex-col gap-0.5">
+                      {cardio.length ? cardio.map((c) => <Item key={c.id} done={progress.cardioDone.has(c.id)}>{c.mode}</Item>) : <Dash />}
+                    </span>
+                    <span>
+                      {d.mobility_set ? <Item done={mobilityDoneOn(d.day_number, d.mobility_set)}>Set {d.mobility_set}</Item> : <Dash />}
+                    </span>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           </Card>
         )}
 
@@ -71,17 +100,24 @@ export default async function PlanPage() {
 
         {hasProgressions && <ProgressedLegend />}
 
-        {week.sessions.map((s) => (
-          <Card key={s.id}>
-            <SessionBlock session={s} />
-            <Link
-              href={`/session/${s.id}`}
-              className="mt-4 block rounded-xl bg-navy py-2.5 text-center text-sm font-medium text-white"
-            >
-              Log {s.label}
-            </Link>
-          </Card>
-        ))}
+        {week.sessions.map((s) => {
+          const sp = progress.sessions[s.id];
+          const done = sessionDone(sp);
+          return (
+            <Card key={s.id} className={done ? "border-navy/30" : ""}>
+              <div className="mb-2 flex justify-end">
+                {done ? <Pill>Done ✓</Pill> : sp?.logged ? <Pill tone="amber">{sp.logged} of {sp.total} sets logged</Pill> : <Pill tone="muted">Not started</Pill>}
+              </div>
+              <SessionBlock session={s} />
+              <Link
+                href={`/session/${s.id}`}
+                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-navy text-navy" : "bg-navy text-white"}`}
+              >
+                {done ? `Review ${s.label}` : sp?.logged ? `Continue ${s.label}` : `Log ${s.label}`}
+              </Link>
+            </Card>
+          );
+        })}
 
         {week.cardio.length > 0 && (
           <Card>
@@ -89,7 +125,10 @@ export default async function PlanPage() {
             <div className="flex flex-col gap-3 divide-y divide-line">
               {week.cardio.map((c) => (
                 <div key={c.id} className="pt-3 first:pt-0">
-                  {c.day_number && <p className="text-xs font-semibold text-muted">Day {c.day_number}</p>}
+                  <div className="flex items-center justify-between">
+                    {c.day_number ? <p className="text-xs font-semibold text-muted">Day {c.day_number}</p> : <span />}
+                    {progress.cardioDone.has(c.id) ? <Pill>Done ✓</Pill> : <Pill tone="muted">Not done</Pill>}
+                  </div>
                   <CardioItem c={c} />
                 </div>
               ))}
@@ -102,7 +141,15 @@ export default async function PlanPage() {
           if (!items.length) return null;
           return (
             <Card key={set}>
-              <SectionTitle>Mobility · Set {set}</SectionTitle>
+              <SectionTitle
+                aside={
+                  mobilityDays(set).length ? (
+                    <Pill>Done Day {mobilityDays(set).join(", ")} ✓</Pill>
+                  ) : week.start_date ? undefined : progress.mobilityDone.has(`any:${set}`) ? <Pill>Done ✓</Pill> : undefined
+                }
+              >
+                Mobility · Set {set}
+              </SectionTitle>
               <MobilityList items={items} />
             </Card>
           );
@@ -110,4 +157,18 @@ export default async function PlanPage() {
       </div>
     </>
   );
+}
+
+function Item({ done, note, children }: { done: boolean; note?: string; children: ReactNode }) {
+  return (
+    <span className={`block leading-snug ${done ? "text-muted" : "font-medium text-ink"}`}>
+      {done && <span className="mr-1 font-bold text-navy">✓</span>}
+      {children}
+      {note && <span className="block text-[11px] font-normal text-[#9A5419]">{note}</span>}
+    </span>
+  );
+}
+
+function Dash() {
+  return <span className="text-line">–</span>;
 }

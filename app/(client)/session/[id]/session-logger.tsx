@@ -5,6 +5,7 @@ import type { Exercise } from "@/lib/program";
 import { fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import FormVideoButton from "@/components/form-video-button";
+import { Cooldown } from "@/components/program-blocks";
 
 type Unit = "kg" | "lb";
 type Draft = { amount: string; weight: string; rir: string; notes: string; saved: boolean; showNotes: boolean };
@@ -92,7 +93,7 @@ export default function SessionLogger({
         ))}
       </ol>
 
-      {session.cooldown && <p className="mt-4 rounded-xl bg-white px-4 py-3 text-sm text-muted">{session.cooldown}</p>}
+      {session.cooldown && <Cooldown text={session.cooldown} className="mt-4 rounded-xl bg-white px-4 py-3" />}
 
       {rest && <RestTimer until={rest.until} total={rest.total} onDone={() => setRest(null)} />}
     </div>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Cardio, Exercise, Mobility, Session } from "@/lib/program";
 
 // A prescription value; light green when it was progressed this week,
@@ -54,7 +55,7 @@ export function SessionBlock({ session }: { session: Session }) {
           <ExerciseItem key={ex.id} ex={ex} index={i} />
         ))}
       </ol>
-      {session.cooldown && <p className="mt-3 border-t border-line pt-3 text-sm text-muted">{session.cooldown}</p>}
+      {session.cooldown && <Cooldown text={session.cooldown} className="mt-3 border-t border-line pt-3" />}
     </div>
   );
 }
@@ -108,6 +109,26 @@ export function ProgressedLegend() {
   return (
     <p className="flex items-center gap-2 text-xs text-muted">
       <span className="inline-block h-3 w-3 rounded-sm bg-progressed" /> Progressed this week
+    </p>
+  );
+}
+
+// Cool-down line. The sheets said "Click here for guidance", which pointed at
+// the sheet's stretching tab: here it links to the in-app stretching guide.
+export function Cooldown({ text, className = "" }: { text: string; className?: string }) {
+  const clean = text.replace(/\s*click here for guidance\.?/i, "").trim();
+  const stretching = /stretch/i.test(text);
+  return (
+    <p className={`text-sm text-muted ${className}`}>
+      {clean}
+      {stretching && (
+        <>
+          {" "}
+          <Link href="/stretching" className="font-medium text-navy underline underline-offset-2">
+            Stretching guide
+          </Link>
+        </>
+      )}
     </p>
   );
 }

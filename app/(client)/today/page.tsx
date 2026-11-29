@@ -237,7 +237,7 @@ export default async function TodayPage() {
         )}
       </div>
 
-      <WarmCache urls={["/plan", "/feedback", ...week.sessions.map((x) => `/session/${x.id}`)]} />
+      <WarmCache urls={["/plan", "/feedback", "/stretching", ...week.sessions.map((x) => `/session/${x.id}`)]} />
     </>
   );
 }

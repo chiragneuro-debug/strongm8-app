@@ -146,3 +146,53 @@ export function prescriptionLine(ex: Exercise) {
     .filter(Boolean)
     .join(" · ");
 }
+
+export type WeekProgress = {
+  /** sets logged / prescribed, by session id */
+  sessions: Record<string, { logged: number; total: number }>;
+  /** cardio prescription ids with a log */
+  cardioDone: Set<string>;
+  /** "day:set" keys for mobility marked done (day 0 = date unknown) */
+  mobilityDone: Set<string>;
+};
+
+export const sessionDone = (p?: { logged: number; total: number }) => !!p && p.total > 0 && p.logged >= p.total;
+
+// What the client has already completed this week, for the plan and schedule.
+export async function getWeekProgress(clientId: string, week: LiveWeek): Promise<WeekProgress> {
+  const supabase = createClient();
+  const exIds = week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
+  const [sets, cardio, mobility] = await Promise.all([
+    exIds.length
+      ? supabase.from("logged_sets").select("exercise_prescription_id").in("exercise_prescription_id", exIds)
+      : Promise.resolve({ data: [] as { exercise_prescription_id: string }[] }),
+    week.cardio.length
+      ? supabase.from("cardio_logs").select("cardio_prescription_id").in("cardio_prescription_id", week.cardio.map((c) => c.id))
+      : Promise.resolve({ data: [] as { cardio_prescription_id: string }[] }),
+    supabase.from("mobility_logs").select("log_date, set_label").eq("client_id", clientId).eq("week_id", week.id),
+  ]);
+
+  const counts = new Map<string, number>();
+  for (const r of sets.data ?? []) counts.set(r.exercise_prescription_id, (counts.get(r.exercise_prescription_id) ?? 0) + 1);
+  const sessions: WeekProgress["sessions"] = {};
+  for (const s of week.sessions) {
+    sessions[s.id] = {
+      // count each exercise up to its prescribed sets, so extra sets don't hide a skipped exercise
+      logged: s.exercise_prescriptions.reduce((n, e) => n + Math.min(counts.get(e.id) ?? 0, e.prescribed_sets ?? 1), 0),
+      total: s.exercise_prescriptions.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0),
+    };
+  }
+
+  const mobilityDone = new Set<string>();
+  for (const m of mobility.data ?? []) {
+    const day = dayOfWeek(week.start_date, m.log_date);
+    mobilityDone.add(`${day ?? 0}:${m.set_label}`);
+    mobilityDone.add(`any:${m.set_label}`);
+  }
+
+  return {
+    sessions,
+    cardioDone: new Set((cardio.data ?? []).map((r) => r.cardio_prescription_id)),
+    mobilityDone,
+  };
+}
