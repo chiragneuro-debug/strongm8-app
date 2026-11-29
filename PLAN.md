@@ -105,7 +105,7 @@ Gaps to fix before building on it:
 - **Weight & nutrition:** a daily quick-log of weight, calories, protein, carbs, fat and fiber against your goal box targets.
 - **Weekly feedback:** your 9 questions, end of the week, one tap per answer + comments.
 
-### Phase 2 — Coach console (≈3 weeks) — built 2026-11-29, awaiting your test
+### Phase 2 — Coach console (≈3 weeks) — ✅ done 2026-11-29, tested on phone
 - **Client list:** status, week, phase, nutrition phase, paid till, last logged, open flags.
 - **Client page:** logs vs prescription for the week, feedback, weight/nutrition, videos, notes, restrictions always visible.
 - **Program builder:**
