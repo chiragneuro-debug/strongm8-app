@@ -1,5 +1,6 @@
 import TabBar, { type Tab } from "@/components/tab-bar";
 import SyncStatus from "@/components/sync-status";
+import AppRefresh from "@/components/app-refresh";
 import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -26,6 +27,7 @@ export default async function ClientLayout({ children }: { children: React.React
         {children}
       </main>
       <SyncStatus />
+      <AppRefresh />
       <TabBar tabs={tabs} />
     </>
   );
