@@ -49,11 +49,11 @@ export function ComingSoon({ title, phase, children }: { title: string; phase: s
 export function PageHeader({ eyebrow, title, aside }: { eyebrow?: string; title: string; aside?: ReactNode }) {
   return (
     <header className="mb-5 flex items-start justify-between gap-3">
-      <div>
-        {eyebrow && <p className="text-sm text-muted">{eyebrow}</p>}
+      <div className="min-w-0">
+        {eyebrow && <p className="break-words text-sm text-muted">{eyebrow}</p>}
         <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>
       </div>
-      {aside}
+      {aside && <div className="shrink-0">{aside}</div>}
     </header>
   );
 }

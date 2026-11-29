@@ -50,7 +50,7 @@ export default function ProgramActions({
       <div className="flex flex-col gap-3">
         {latestWeek && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-paper p-3">
-            <div className="text-sm">
+            <div className="min-w-0 flex-1 basis-60 text-sm">
               <p className="font-semibold text-ink">Duplicate Week {latestWeek.week_number} as Week {latestWeek.week_number + 1}</p>
               <p className="text-muted">
                 {latestWeek.template_week && latestWeek.template_week < 4
@@ -78,9 +78,9 @@ export default function ProgramActions({
           <div className="flex flex-col gap-3 rounded-xl bg-paper p-3">
             <p className="text-sm font-semibold text-ink">New 4-week block from a template</p>
             <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-1 flex-col gap-1 text-xs font-semibold text-muted">
+              <label className="flex min-w-0 basis-full flex-col gap-1 text-xs font-semibold text-muted sm:flex-1 sm:basis-auto">
                 Template
-                <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink">
+                <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className="w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-base text-ink sm:text-sm">
                   {sorted.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
@@ -88,7 +88,7 @@ export default function ProgramActions({
               </label>
               <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                 Week starts {latestWeek && "(blank = a week after the last one)"}
-                <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink" />
+                <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="rounded-lg border border-line bg-white px-3 py-2 text-base text-ink sm:text-sm" />
               </label>
               <button
                 onClick={() => go("block", () => createBlockFromTemplate(clientId, templateId, start || null))}

@@ -6,6 +6,7 @@ import { Card, PageHeader, Pill } from "@/components/ui";
 import WeekReview from "@/components/coach/week-review";
 import Analysis from "@/components/coach/analysis";
 import ProgramActions from "@/components/coach/program-actions";
+import WeeksList from "@/components/coach/weeks-list";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
 const TABS = [
@@ -17,11 +18,6 @@ const TABS = [
 
 const STATUS: Record<string, string> = {
   in_progress: "In progress", at_risk: "At risk", on_hold: "On hold", to_do: "To do", waitlist: "Waitlist", completed: "Completed",
-};
-const WEEK_STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = {
-  live: { label: "Live", tone: "navy" },
-  draft: { label: "Draft", tone: "amber" },
-  pending_approval: { label: "Awaiting approval", tone: "amber" },
 };
 
 export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string } }) {
@@ -124,46 +120,7 @@ async function ProgramTab({
         templates={templates ?? []}
         suggestedLevel={level?.toLowerCase() ?? null}
       />
-      <Card className="overflow-hidden p-0">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-paper text-xs uppercase tracking-wider text-muted">
-            <tr>
-              <th className="px-4 py-2 font-semibold">Week</th>
-              <th className="px-4 py-2 font-semibold">Phase</th>
-              <th className="px-4 py-2 font-semibold">Block week</th>
-              <th className="px-4 py-2 font-semibold">Starts</th>
-              <th className="px-4 py-2 font-semibold">Status</th>
-              <th className="px-4 py-2" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {[...weeks].reverse().map((w) => {
-              const s = WEEK_STATUS[w.status] ?? WEEK_STATUS.draft;
-              return (
-                <tr key={w.id}>
-                  <td className="px-4 py-2.5 font-semibold text-ink">Week {w.week_number}</td>
-                  <td className="px-4 py-2.5 text-ink">{w.phase_label ?? "–"}</td>
-                  <td className="px-4 py-2.5 text-muted">{w.template_week ? `${w.template_week} of 4` : "–"}</td>
-                  <td className="px-4 py-2.5 text-muted">{w.start_date ?? "–"}</td>
-                  <td className="px-4 py-2.5"><Pill tone={s.tone}>{s.label}</Pill></td>
-                  <td className="px-4 py-2.5 text-right">
-                    <Link href={`/coach/clients/${clientId}/weeks/${w.id}`} className="font-medium text-navy">
-                      {w.status === "live" ? "View / edit" : "Edit & approve"}
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-            {weeks.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-4 text-muted">
-                  {program ? "No weeks yet." : "No program yet."} Start a block from a template above.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </Card>
+      <WeeksList clientId={clientId} weeks={weeks} hasProgram={!!program} />
     </div>
   );
 }

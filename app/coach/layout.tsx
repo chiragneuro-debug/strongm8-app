@@ -24,7 +24,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
           <SignOutButton />
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:pb-10">
+      <main className="mx-auto w-full min-w-0 max-w-5xl px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))] md:px-8 md:pb-10">
         {children}
       </main>
       <div className="md:hidden">
