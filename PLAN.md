@@ -122,7 +122,7 @@ Gaps to fix before building on it:
 - Coaching Notes docs are imported into `coach_notes`.
 - Exercise Library sheet → `exercise_library`. Your three template .xlsx files → `templates`.
 
-### Phase 4 — Chat, videos, notifications (≈2 weeks) — built 2026-11-29, awaiting your setup and phone test
+### Phase 4 — Chat, videos, notifications (≈2 weeks) — ✅ done 2026-11-29, tested on phone
 - 1:1 chat with you (Supabase Realtime): text, photos, voice notes later.
 - **Form videos:** record or pick on the phone, upload with a progress bar (resumable), attached to the exact set. You reply with a comment on the video, which shows in chat.
 - Physique photos with your "Guide to physique pictures" built in.
