@@ -160,7 +160,7 @@ export default async function PlanPage() {
                 <div key={c.id} className="pt-3 first:pt-0">
                   <div className="flex items-center justify-between">
                     {c.day_number ? <p className="text-xs font-semibold text-muted">Day {c.day_number}</p> : <span />}
-                    {progress.cardioDone.has(c.id) ? <Pill>Done ✓</Pill> : <Pill tone="muted">Not done</Pill>}
+                    {progress.cardioDone.has(c.id) ? <Pill tone="done">Done ✓</Pill> : <Pill tone="muted">Not done</Pill>}
                   </div>
                   <CardioItem c={c} />
                 </div>
@@ -177,8 +177,8 @@ export default async function PlanPage() {
               <SectionTitle
                 aside={
                   mobilityDays(set).length ? (
-                    <Pill>Done Day {mobilityDays(set).join(", ")} ✓</Pill>
-                  ) : week.start_date ? undefined : progress.mobilityDone.has(`any:${set}`) ? <Pill>Done ✓</Pill> : undefined
+                    <Pill tone="done">Done Day {mobilityDays(set).join(", ")} ✓</Pill>
+                  ) : week.start_date ? undefined : progress.mobilityDone.has(`any:${set}`) ? <Pill tone="done">Done ✓</Pill> : undefined
                 }
               >
                 Mobility · Set {set}

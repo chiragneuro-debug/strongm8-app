@@ -255,8 +255,6 @@ export default async function TodayPage() {
           </Card>
         )}
 
-        {!session && sessionsList}
-
         {(feedbackDue || partialSessions.length > 0) && (
           <Card>
             <SectionTitle>To do</SectionTitle>
@@ -291,6 +289,8 @@ export default async function TodayPage() {
         )}
 
         <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
+
+        {!session && sessionsList}
 
         {checkIn}
 
