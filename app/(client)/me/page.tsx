@@ -58,11 +58,10 @@ export default async function MePage() {
           </Card>
         )}
 
-        <Card>
-          <SectionTitle>Notifications</SectionTitle>
-          <PushSetup />
-          <NotificationSettingsForm initial={settings} />
-        </Card>
+
+        <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} status={client.status} />
+
+        <NextCall clientId={client.id} timeZone={client.timezone} />
 
         <Link href="/photos" className="block">
           <Card className="flex items-center justify-between">
@@ -74,9 +73,18 @@ export default async function MePage() {
           </Card>
         </Link>
 
-        <NextCall clientId={client.id} timeZone={client.timezone} />
 
-        <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} status={client.status} />
+
+        <details className="group rounded-2xl border border-line bg-white p-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted">
+            Notifications
+            <span className="text-base normal-case transition group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-3">
+            <PushSetup />
+            <NotificationSettingsForm initial={settings} />
+          </div>
+        </details>
 
         <div className="pt-2 text-center">
           <SignOutButton />

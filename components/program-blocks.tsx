@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { fmtReps } from "@/lib/logging";
 import type { Cardio, Exercise, Mobility, Session } from "@/lib/program";
 
 // A prescription value; light green when it was progressed this week,
@@ -32,7 +33,7 @@ export function ExerciseItem({ ex, index, logged }: { ex: Exercise; index: numbe
       </div>
       <div className="-mx-1.5 mt-1 flex flex-wrap items-center gap-x-1 gap-y-1">
         <Value label="Sets" value={ex.prescribed_sets ? `${ex.prescribed_sets} sets` : null} progressed={p.has("sets")} />
-        <Value label="Reps" value={ex.prescribed_reps ? `${ex.prescribed_reps} reps` : null} progressed={p.has("reps")} />
+        <Value label="Reps" value={ex.prescribed_reps ? fmtReps(ex.prescribed_reps) : null} progressed={p.has("reps")} />
         <Value label="Weight" value={ex.prescribed_weight} progressed={p.has("weight")} />
         <Value label="Rest" value={ex.prescribed_rest ? `${ex.prescribed_rest} rest` : null} progressed={p.has("rest")} />
       </div>
@@ -49,10 +50,10 @@ export function ExerciseItem({ ex, index, logged }: { ex: Exercise; index: numbe
   );
 }
 
-export function SessionBlock({ session, logged }: { session: Session; logged?: Record<string, number> }) {
+export function SessionBlock({ session, logged, hideTitle = false }: { session: Session; logged?: Record<string, number>; hideTitle?: boolean }) {
   return (
     <div>
-      <h3 className="text-lg font-bold text-ink">{session.label}</h3>
+      {!hideTitle && <h3 className="text-lg font-bold text-ink">{session.label}</h3>}
       {session.warmup && <p className="mt-1 text-sm text-muted">Warm up: {session.warmup}</p>}
       <ol className="mt-3 flex flex-col gap-3">
         {session.exercise_prescriptions.map((ex, i) => (

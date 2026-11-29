@@ -81,14 +81,19 @@ export default function FeedbackForm({
   clientId,
   weekId,
   initial,
+  suggested,
 }: {
   clientId: string;
   weekId: string;
   initial: FeedbackValues | null;
+  suggested: Partial<FeedbackValues>;
 }) {
   const router = useRouter();
   const key = `feedback:${weekId}`;
-  const [v, setV] = useState<FeedbackValues>({ ...EMPTY, ...(initial ?? {}) });
+  // A first check-in starts with questions 1–3 filled in from the logs
+  const prefill = initial ? {} : Object.fromEntries(Object.entries(suggested).filter(([, x]) => x != null));
+  const [v, setV] = useState<FeedbackValues>({ ...EMPTY, ...prefill, ...(initial ?? {}) });
+  const prefilled = new Set(Object.keys(prefill));
   const [openComments, setOpenComments] = useState<Set<string>>(
     () => new Set(QUESTIONS.filter((q) => initial?.[q.comment]).map((q) => q.comment as string))
   );
@@ -139,6 +144,9 @@ export default function FeedbackForm({
               {q.text}
             </p>
 
+            {q.kind === "tri" && prefilled.has(q.field as string) && v[q.field] === prefill[q.field as string] && (
+              <p className="mt-1 text-xs text-muted">Filled in from what you logged. Change it if that&apos;s not right.</p>
+            )}
             {q.kind === "tri" && (
               <Choice
                 options={[
@@ -162,25 +170,25 @@ export default function FeedbackForm({
             )}
             {q.kind === "rating" && (
               <div className="mt-2">
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={1}
-                    max={5}
-                    step={0.5}
-                    value={v[q.field] ?? 3}
-                    onChange={(e) => set(q.field, Number(e.target.value))}
-                    // A tap on the default position (3) still counts as an answer
-                    onClick={(e) => set(q.field, Number(e.currentTarget.value))}
-                    aria-label={q.text}
-                    className={`flex-1 accent-navy ${v[q.field] == null ? "opacity-40" : ""}`}
-                  />
-                  <span className="w-12 text-right text-lg font-bold tabular-nums text-ink">
-                    {v[q.field] ?? "–"}
-                    <span className="text-xs font-normal text-muted">/5</span>
-                  </span>
+                <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label={q.text}>
+                  {[1, 2, 3, 4, 5].map((n) => {
+                    const cur = v[q.field] as number | null;
+                    const on = cur != null && Math.round(cur) === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => set(q.field, n as never)}
+                        className={`rounded-xl border py-2.5 text-base font-semibold ${on ? "border-navy bg-navy text-white" : "border-line bg-white text-ink"}`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="mt-0.5 flex justify-between pr-14 text-[11px] text-muted">
+                <div className="mt-1 flex justify-between text-[11px] text-muted">
                   <span>Poor</span>
                   <span>Great</span>
                 </div>

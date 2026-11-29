@@ -31,6 +31,7 @@ export default function WeekReportView({ r, unit, coach = false }: { r: WeekRepo
               ...(weight.target != null ? [{ y: weight.target, label: `Target ${weight.target}`, color: COLORS.NAVY }] : []),
             ]}
             showValues
+            fitRefLines={false}
           />
         ) : (
           <p className="text-sm text-muted">No weigh-ins logged yet.</p>

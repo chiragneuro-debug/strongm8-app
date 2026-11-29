@@ -53,7 +53,7 @@ export default function ChatThread({
 
   // Signed links for any media we don't have a link for yet
   useEffect(() => {
-    const missing = Object.values(media).filter((m) => !urls[m.storage_path]).map((m) => m.storage_path);
+    const missing = Object.values(media).filter((m) => !(m.storage_path in urls)).map((m) => m.storage_path);
     if (missing.length) signedUrls(missing).then((u) => setUrls((prev) => ({ ...prev, ...u })));
   }, [media, urls]);
 
@@ -330,6 +330,12 @@ export default function ChatThread({
 
 export function MediaView({ m, url, className = "" }: { m: MediaRow; url?: string; className?: string }) {
   const video = (m.mime_type ?? "").startsWith("video/") || m.kind === "form_video";
+  if (url === "")
+    return (
+      <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 px-4 text-center text-xs ${className}`}>
+        {video ? "Video" : "Photo"} not available. It may not have finished uploading.
+      </div>
+    );
   if (!url) return <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 text-xs ${className}`}>Loading…</div>;
   if (video)
     return (

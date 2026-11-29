@@ -24,6 +24,11 @@ export default async function PlanPage() {
 
   const progress = await getWeekProgress(client.id, week);
   const today = dayOfWeek(week.start_date, todayIn(client.timezone));
+  // Columns only for what this week has
+  const hasCardio = week.cardio.some((c) => c.day_number);
+  const hasMobility = week.schedule.some((d) => d.mobility_set);
+  const cols = hasCardio && hasMobility ? "grid-cols-[2.6rem_1fr_1fr_4.2rem]" : hasCardio || hasMobility ? "grid-cols-[2.6rem_1fr_1fr]" : "grid-cols-[2.6rem_1fr]";
+  const todaysSession = week.schedule.find((d) => d.day_number === today)?.session_id ?? null;
   const sessionLabel = (id: string | null) => week.sessions.find((s) => s.id === id)?.label;
   // Mobility done on that day (or, if the week has no start date, done at all this week)
   const mobilityDoneOn = (day: number, set: string) =>
@@ -47,11 +52,11 @@ export default async function PlanPage() {
           <Card>
             <SectionTitle aside={<span className="text-xs text-muted">✓ done</span>}>Schedule</SectionTitle>
             <div className="-mx-1 text-sm">
-              <div className="grid grid-cols-[2.6rem_1fr_1fr_4.2rem] gap-x-2 px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <div className={`grid ${cols} gap-x-2 px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted`}>
                 <span>Day</span>
                 <span>Resistance</span>
-                <span>Cardio</span>
-                <span>Mobility</span>
+                {hasCardio && <span>Cardio</span>}
+                {hasMobility && <span>Mobility</span>}
               </div>
               {week.schedule.map((d) => {
                 const cardio = week.cardio.filter((c) => c.day_number === d.day_number);
@@ -61,7 +66,7 @@ export default async function PlanPage() {
                 return (
                   <div
                     key={d.day_number}
-                    className={`grid grid-cols-[2.6rem_1fr_1fr_4.2rem] items-start gap-x-2 rounded-lg border-t border-line px-1 py-2 first-of-type:border-0 ${isToday ? "bg-navy-tint" : ""}`}
+                    className={`grid ${cols} items-start gap-x-2 rounded-lg border-t border-line px-1 py-2 first-of-type:border-0 ${isToday ? "bg-navy-tint" : ""}`}
                   >
                     <span className="font-semibold text-ink">
                       D{d.day_number}
@@ -76,12 +81,16 @@ export default async function PlanPage() {
                         <Dash />
                       )}
                     </span>
-                    <span className="flex flex-col gap-0.5">
-                      {cardio.length ? cardio.map((c) => <Item key={c.id} done={progress.cardioDone.has(c.id)}>{c.mode}</Item>) : <Dash />}
-                    </span>
-                    <span>
-                      {d.mobility_set ? <Item done={mobilityDoneOn(d.day_number, d.mobility_set)}>Set {d.mobility_set}</Item> : <Dash />}
-                    </span>
+                    {hasCardio && (
+                      <span className="flex flex-col gap-0.5">
+                        {cardio.length ? cardio.map((c) => <Item key={c.id} done={progress.cardioDone.has(c.id)}>{c.mode}</Item>) : <Dash />}
+                      </span>
+                    )}
+                    {hasMobility && (
+                      <span>
+                        {d.mobility_set ? <Item done={mobilityDoneOn(d.day_number, d.mobility_set)}>Set {d.mobility_set}</Item> : <Dash />}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -108,19 +117,34 @@ export default async function PlanPage() {
           const partial = sessionPartial(sp);
           return (
             <Card key={s.id} className={done ? "bg-paper opacity-60" : partial ? "border-amber/60" : ""}>
-              <div className="mb-2 flex items-center justify-end gap-2">
-                {done && sp.logged < sp.total && <span className="text-xs text-muted">{sp.logged} of {sp.total} sets logged</span>}
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-lg font-bold text-ink">{s.label}</h3>
+                  <p className="text-sm text-muted">
+                    {s.exercise_prescriptions.length} exercises · {sp.total} sets{sp.logged > 0 && !done ? ` · ${sp.logged} logged` : ""}
+                    {done && sp.logged < sp.total ? ` · ${sp.logged} logged` : ""}
+                  </p>
+                </div>
                 {done ? <Pill tone="done">Completed ✓</Pill> : partial ? <Pill tone="amber">Partly logged</Pill> : <Pill tone="muted">Not started</Pill>}
               </div>
               {partial && (
-                <p className="mb-3 rounded-xl bg-amber-tint px-3 py-2 text-sm text-ink">
-                  <span className="font-semibold">{sp.logged} of {sp.total} sets logged.</span> What you logged is saved. Log the rest, or mark the session complete if you skipped some on purpose.
+                <p className="mt-3 rounded-xl bg-amber-tint px-3 py-2 text-sm text-ink">
+                  What you logged is saved. Log the rest, or mark the session complete if you skipped some on purpose.
                 </p>
               )}
-              <SessionBlock session={s} logged={done ? undefined : progress.exercises} />
+              <details className="group mt-2" open={!done && !partial && s.id === todaysSession}>
+                <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-sm font-medium text-navy">
+                  <span className="group-open:hidden">Show exercises</span>
+                  <span className="hidden group-open:inline">Hide exercises</span>
+                  <span className="transition group-open:rotate-90">›</span>
+                </summary>
+                <div className="mt-2">
+                  <SessionBlock session={s} logged={done ? undefined : progress.exercises} hideTitle />
+                </div>
+              </details>
               <Link
                 href={`/session/${s.id}`}
-                className={`mt-4 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-muted/50 text-muted" : partial ? "bg-amber text-white" : "bg-navy text-white"}`}
+                className={`mt-3 block rounded-xl py-2.5 text-center text-sm font-medium ${done ? "border border-muted/50 text-muted" : partial ? "bg-amber text-white" : "bg-navy text-white"}`}
               >
                 {done ? `Review ${s.label}` : partial ? `Complete logging ${s.label}` : `Log ${s.label}`}
               </Link>

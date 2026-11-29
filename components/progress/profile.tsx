@@ -5,7 +5,7 @@ import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
 
-type Goal = { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null };
+type Goal = { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null; order_index?: number };
 type Target = { id: string; from_week: number; description: string; status: string };
 
 const toneClass: Record<Rating["tone"], string> = { good: "bg-navy-tint text-navy", ok: "bg-paper text-ink", low: "bg-amber-tint text-[#9A5419]" };
@@ -121,25 +121,40 @@ export default function ProfileView({
         </Card>
       )}
 
-      {goals.length > 0 && (
-        <Card>
-          <SectionTitle>Goals</SectionTitle>
-          <ul className="flex flex-col gap-2.5 text-sm">
-            {goals.map((g) => (
-              <li key={g.id}>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-ink">
-                    {g.description}
-                    {g.target_value ? <span className="text-muted"> · {g.target_value}</span> : null}
-                  </span>
-                  <Pill tone={g.status === "Met" ? "navy" : g.status === "Partial" || g.status === "In progress" ? "amber" : "muted"}>{g.status}</Pill>
-                </div>
-                {g.evidence && !g.evidence.startsWith("Imported") && <p className="text-xs text-muted">{g.evidence}</p>}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      {goals.length > 0 && (() => {
+        // Open goals first, newest first; the rest folded away
+        const open = goals.filter((g) => g.status !== "Met" && g.status !== "Dropped").sort((x, y) => (y.order_index ?? 0) - (x.order_index ?? 0));
+        const rest = [...goals.filter((g) => !open.includes(g))].sort((x, y) => (y.order_index ?? 0) - (x.order_index ?? 0));
+        const first = open.slice(0, 4);
+        const more = [...open.slice(4), ...rest];
+        const item = (g: Goal) => (
+          <li key={g.id}>
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-ink">
+                {g.description}
+                {g.target_value ? <span className="text-muted"> · {g.target_value}</span> : null}
+              </span>
+              <Pill tone={g.status === "Met" ? "done" : g.status === "Partial" || g.status === "In progress" ? "amber" : "muted"}>{g.status}</Pill>
+            </div>
+            {g.evidence && !g.evidence.startsWith("Imported") && <p className="text-xs text-muted">{g.evidence}</p>}
+          </li>
+        );
+        return (
+          <Card>
+            <SectionTitle>Goals</SectionTitle>
+            <ul className="flex flex-col gap-2.5 text-sm">{(first.length ? first : more.slice(0, 4)).map(item)}</ul>
+            {more.length > (first.length ? 0 : 4) && (
+              <details className="group mt-2">
+                <summary className="cursor-pointer list-none text-sm font-medium text-navy">
+                  <span className="group-open:hidden">Show {more.length - (first.length ? 0 : 4)} more goal{more.length - (first.length ? 0 : 4) === 1 ? "" : "s"}</span>
+                  <span className="hidden group-open:inline">Show fewer</span>
+                </summary>
+                <ul className="mt-2.5 flex flex-col gap-2.5 text-sm">{(first.length ? more : more.slice(4)).map(item)}</ul>
+              </details>
+            )}
+          </Card>
+        );
+      })()}
 
       {phases.length > 0 && (
         <Card>
@@ -278,7 +293,12 @@ export default function ProfileView({
                           {r.test_name}
                           <span className="block text-xs text-muted">
                             {r.value}
-                            {l ? ` → ${l.r.value}` : ""}
+                            {l ? (
+                              <>
+                                {" → "}
+                                <span className={changeClass(r.test_name, r.value, l.r.value)}>{l.r.value}</span>
+                              </>
+                            ) : null}
                             {coach && shown ? ` · ${shown.source}` : ""}
                           </span>
                         </span>
@@ -299,4 +319,20 @@ export default function ProfileView({
       {coachExtras}
     </div>
   );
+}
+
+// Green when a retest moved the right way, amber when the wrong way; plain when
+// "better" depends on the person (e.g. weight) or the value isn't a number.
+const HIGHER_BETTER = /push|curl|pull|jump|reach|lean|bone|vo2|balke|plank|12.?minute|cooper|bench press|squat|chin/i;
+const LOWER_BETTER = /body fat|visceral|waist|resting heart/i;
+function changeClass(test: string, before: string | null, after: string | null) {
+  const n = (v: string | null) => {
+    const m = (v ?? "").replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+    return m ? Number(m[0]) : null;
+  };
+  const a = n(before), b = n(after);
+  if (a === null || b === null || a === b) return "";
+  const dir = LOWER_BETTER.test(test) ? -1 : HIGHER_BETTER.test(test) ? 1 : 0;
+  if (!dir) return "font-medium text-ink";
+  return (b - a) * dir > 0 ? "font-semibold text-done" : "font-semibold text-[#9A5419]";
 }

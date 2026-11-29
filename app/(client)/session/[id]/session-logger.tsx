@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
-import { fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
+import { fmtReps, fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import FormVideoButton from "@/components/form-video-button";
 import { Cooldown } from "@/components/program-blocks";
 
 type Unit = "kg" | "lb";
-type Draft = { amount: string; weight: string; rir: string; notes: string; saved: boolean; showNotes: boolean };
+type Draft = { amount: string; weight: string; rir: string; notes: string; saved: boolean };
 
 const setKey = (exId: string, n: number) => `set:${exId}:${n}`;
 
@@ -36,11 +36,10 @@ export default function SessionLogger({
   markedComplete: boolean;
 }) {
   const [marked, setMarked] = useState(markedComplete);
-  const [unit, setUnit] = useState<Unit>(defaultUnit);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
 
   const doneCount = useRef<Record<string, number>>({});
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [progress, setProgress] = useState({ done: 0, total: 0, exercisesDone: 0 });
 
   const planned = exercises.filter((e) => !e.added_by_client);
   const [added, setAdded] = useState<Exercise[]>(() => exercises.filter((e) => e.added_by_client));
@@ -51,7 +50,11 @@ export default function SessionLogger({
     if (!plannedIds.has(exId)) return;
     const ex = planned.find((e) => e.id === exId);
     doneCount.current[exId] = Math.min(done, ex?.prescribed_sets ?? 1);
-    setProgress({ done: Object.values(doneCount.current).reduce((a, b) => a + b, 0), total: totalSets });
+    setProgress({
+      done: Object.values(doneCount.current).reduce((a, b) => a + b, 0),
+      total: totalSets,
+      exercisesDone: planned.filter((e) => (doneCount.current[e.id] ?? 0) >= (e.prescribed_sets ?? 1)).length,
+    });
   };
   const logger = (ex: Exercise, i: number, onRemove?: () => void) => (
     <ExerciseLogger
@@ -59,7 +62,7 @@ export default function SessionLogger({
       ex={ex}
       clientId={clientId}
       index={i}
-      unit={unit}
+      defaultUnit={defaultUnit}
       timezone={clientTimezone}
       logged={logged.filter((l) => l.exercise_prescription_id === ex.id)}
       lastTime={lastTime[ex.exercise_name] ?? []}
@@ -75,24 +78,13 @@ export default function SessionLogger({
 
   return (
     <div className="pb-16">
-      <header className="mb-4 mt-2 flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">{session.label}</h1>
-          <p className="mt-0.5 text-sm text-muted">
-            {progress.done} of {progress.total || totalSets} sets logged
-          </p>
-        </div>
-        <div className="flex rounded-lg border border-line bg-white p-0.5 text-sm" role="group" aria-label="Weight unit">
-          {(["kg", "lb"] as const).map((u) => (
-            <button
-              key={u}
-              onClick={() => setUnit(u)}
-              aria-pressed={unit === u}
-              className={`rounded-md px-3 py-1 font-medium ${unit === u ? "bg-navy text-white" : "text-muted"}`}
-            >
-              {u}
-            </button>
-          ))}
+      <header className="sticky top-0 z-10 -mx-4 mb-4 border-b border-line bg-paper/95 px-4 pb-3 pt-2 backdrop-blur">
+        <h1 className="text-2xl font-bold tracking-tight text-ink">{session.label}</h1>
+        <p className="mt-0.5 text-sm text-muted">
+          {Math.min(progress.exercisesDone + 1, planned.length)} of {planned.length} exercises · {progress.done} of {progress.total || totalSets} sets
+        </p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full rounded-full bg-done transition-[width]" style={{ width: `${((progress.done / (progress.total || totalSets || 1)) * 100).toFixed(1)}%` }} />
         </div>
       </header>
 
@@ -148,7 +140,7 @@ function ExerciseLogger({
   ex,
   clientId,
   index,
-  unit,
+  defaultUnit,
   timezone,
   logged,
   lastTime,
@@ -160,7 +152,7 @@ function ExerciseLogger({
   ex: Exercise;
   clientId: string;
   index: number;
-  unit: Unit;
+  defaultUnit: Unit;
   timezone: string;
   logged: LoggedSet[];
   lastTime: LoggedSet[];
@@ -172,6 +164,9 @@ function ExerciseLogger({
   const timed = isTimed(ex.prescribed_reps);
   const prescribed = ex.prescribed_sets ?? 1;
   const p = new Set(ex.progressed_fields);
+  // Each exercise starts in the unit it was last logged in (or the plan's unit),
+  // so "50 lb" in the plan is never saved as 50 kg.
+  const [unit, setUnit] = useState<Unit>(() => startUnit(logged, lastTime, ex.prescribed_weight, defaultUnit));
 
   const initial = useMemo(() => {
     const maxLogged = logged.reduce((m, l) => Math.max(m, l.set_number), 0);
@@ -187,15 +182,28 @@ function ExerciseLogger({
               rir: l.rir_logged != null ? String(l.rir_logged) : "",
               notes: l.notes ?? "",
               saved: true,
-              showNotes: !!l.notes,
             }
-          : { amount: "", weight: "", rir: "", notes: "", saved: false, showNotes: false }
+          : { amount: "", weight: "", rir: "", notes: "", saved: false }
       );
     }
     return rows;
   }, [logged, prescribed, timed]);
 
   const [rows, setRows] = useState<Draft[]>(initial);
+  const savedCount = rows.filter((r) => r.saved).length;
+  const finished = savedCount >= prescribed;
+  // Finished exercises fold to one line; tap to open again
+  const [open, setOpen] = useState(!finished);
+  const wasFinished = useRef(finished);
+  useEffect(() => {
+    if (finished && !wasFinished.current) setOpen(false);
+    wasFinished.current = finished;
+  }, [finished]);
+
+  // One note per exercise (stored on the latest logged set, which Chirag sees)
+  const [note, setNote] = useState(() => initial.map((r) => r.notes.trim()).filter(Boolean).join(" · "));
+  const [noteOpen, setNoteOpen] = useState(!!note);
+  const [noteSaved, setNoteSaved] = useState(true);
 
   // Merge anything logged offline on this phone that hasn't synced yet.
   useEffect(() => {
@@ -205,6 +213,7 @@ function ExerciseLogger({
         if (pending === undefined) return r;
         if (pending === null) return { ...r, saved: false };
         const amt = timed ? pending.duration_seconds : pending.reps_logged;
+        if (pending.weight_unit === "kg" || pending.weight_unit === "lb") setUnit(pending.weight_unit);
         return {
           ...r,
           amount: amt != null ? String(amt) : "",
@@ -218,51 +227,81 @@ function ExerciseLogger({
   }, [ex.id, timed]);
 
   useEffect(() => {
-    onProgress(rows.filter((r) => r.saved).length);
+    onProgress(savedCount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  }, [savedCount]);
 
   // Editing a value un-ticks the set until it's saved again.
   const update = (i: number, patch: Partial<Draft>) =>
     setRows((rs) =>
       rs.map((r, j) => {
         if (j !== i) return r;
-        const edited = (["amount", "weight", "rir", "notes"] as const).some((k) => k in patch);
+        const edited = (["amount", "weight", "rir"] as const).some((k) => k in patch);
         return { ...r, ...patch, saved: patch.saved ?? (edited ? false : r.saved) };
       })
     );
 
+  // Last time's set in this unit (converted if it was logged in the other one)
+  const lastInUnit = (n: number) => {
+    const prev = lastTime.find((l) => l.set_number === n) ?? lastTime[lastTime.length - 1];
+    if (!prev) return null;
+    const w = prev.weight_logged == null ? null : prev.weight_unit === unit ? prev.weight_logged : convert(prev.weight_logged, prev.weight_unit, unit);
+    return { amount: (timed ? prev.duration_seconds : prev.reps_logged) ?? null, weight: w };
+  };
+
   // Suggested weight for a set: earlier set today, else same set last time.
   const suggestedWeight = (i: number) => {
     for (let j = i - 1; j >= 0; j--) if (rows[j].weight) return rows[j].weight;
-    const prev = lastTime.find((l) => l.set_number === i + 1) ?? lastTime[lastTime.length - 1];
-    return prev?.weight_logged != null ? String(prev.weight_logged) : "";
+    const w = lastInUnit(i + 1)?.weight;
+    return w != null ? String(w) : "";
   };
+
+  function rowFor(i: number, r: Draft, weight: string, notes: string | null) {
+    const amount = num(r.amount);
+    return {
+      exercise_prescription_id: ex.id,
+      set_number: i + 1,
+      reps_logged: timed ? null : amount != null ? Math.round(amount) : null,
+      duration_seconds: timed && amount != null ? Math.round(amount) : null,
+      weight_logged: num(weight),
+      weight_unit: unit,
+      rir_logged: num(r.rir),
+      notes,
+      session_date: localDate(timezone),
+    };
+  }
 
   function save(i: number) {
     const r = rows[i];
-    const amount = num(r.amount);
-    if (amount == null) return;
+    if (num(r.amount) == null) return;
     // An untouched weight box means "the suggested weight" shown in it.
     const weight = r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
-    saveRow(
-      "logged_sets",
-      {
-        exercise_prescription_id: ex.id,
-        set_number: i + 1,
-        reps_logged: timed ? null : Math.round(amount),
-        duration_seconds: timed ? Math.round(amount) : null,
-        weight_logged: num(weight),
-        weight_unit: unit,
-        rir_logged: num(r.rir),
-        notes: r.notes.trim() || null,
-        session_date: localDate(timezone),
-      },
-      "exercise_prescription_id,set_number",
-      setKey(ex.id, i + 1)
-    );
+    // The exercise note rides on the latest logged set
+    const latest = Math.max(i, ...rows.map((x, j) => (x.saved ? j : -1)));
+    saveRow("logged_sets", rowFor(i, r, weight, i === latest && note.trim() ? note.trim() : null), "exercise_prescription_id,set_number", setKey(ex.id, i + 1));
+    if (i === latest && note.trim()) moveNoteTo(i);
     update(i, { weight, saved: true });
     onSaved();
+  }
+
+  // Keep the note on one set only: clear it from the others that have it
+  function moveNoteTo(keep: number) {
+    rows.forEach((x, j) => {
+      if (j !== keep && x.saved && x.notes) {
+        saveRow("logged_sets", rowFor(j, x, x.weight, null), "exercise_prescription_id,set_number", setKey(ex.id, j + 1));
+        x.notes = "";
+      }
+    });
+  }
+
+  function saveNote() {
+    const latest = rows.map((x, j) => (x.saved ? j : -1)).reduce((a, b) => Math.max(a, b), -1);
+    if (latest < 0) return; // sent with the first set
+    const r = rows[latest];
+    saveRow("logged_sets", rowFor(latest, r, r.weight, note.trim() || null), "exercise_prescription_id,set_number", setKey(ex.id, latest + 1));
+    moveNoteTo(latest);
+    setRows((rs) => rs.map((x, j) => (j === latest ? { ...x, notes: note.trim() } : x)));
+    setNoteSaved(true);
   }
 
   function undo(i: number) {
@@ -270,15 +309,47 @@ function ExerciseLogger({
     update(i, { saved: false });
   }
 
+  // Fill every set not yet logged with last time's numbers (still needs a tick each)
+  function copyLastTime() {
+    setRows((rs) =>
+      rs.map((r, i) => {
+        if (r.saved) return r;
+        const l = lastInUnit(i + 1);
+        if (!l) return r;
+        return { ...r, amount: l.amount != null ? String(l.amount) : r.amount, weight: l.weight != null ? String(l.weight) : r.weight };
+      })
+    );
+  }
+
+  const header = (
+    <div className="flex items-start justify-between gap-2">
+      <p className="font-semibold text-ink">
+        <span className="mr-2 text-muted">{index + 1}</span>
+        {ex.exercise_name}
+      </p>
+      {ex.pattern && <span className="shrink-0 text-xs text-muted">{ex.pattern}</span>}
+    </div>
+  );
+
+  if (!open) {
+    return (
+      <li>
+        <button onClick={() => setOpen(true)} className="w-full rounded-2xl border border-line bg-paper p-4 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-semibold text-muted">
+              <span className="mr-2 font-bold text-done">✓</span>
+              {ex.exercise_name}
+            </p>
+            <span className="shrink-0 text-xs text-muted">{savedCount} sets · Show</span>
+          </div>
+        </button>
+      </li>
+    );
+  }
+
   return (
     <li className="rounded-2xl border border-line bg-white p-4">
-      <div className="flex items-start justify-between gap-2">
-        <p className="font-semibold text-ink">
-          <span className="mr-2 text-muted">{index + 1}</span>
-          {ex.exercise_name}
-        </p>
-        {ex.pattern && <span className="shrink-0 text-xs text-muted">{ex.pattern}</span>}
-      </div>
+      {header}
 
       {ex.added_by_client ? (
         <p className="mt-1 text-xs text-[#9A5419]">
@@ -295,18 +366,22 @@ function ExerciseLogger({
           )}
         </p>
       ) : (
-      <p className="mt-1 text-sm text-ink/80">
-        <span className={p.has("sets") ? "rounded bg-progressed px-1" : ""}>{prescribed} sets</span>
-        {" · "}
-        <span className={p.has("reps") ? "rounded bg-progressed px-1" : ""}>{ex.prescribed_reps}</span>
-        {ex.prescribed_weight && (
-          <>
-            {" · "}
-            <span className={p.has("weight") ? "rounded bg-progressed px-1" : ""}>{ex.prescribed_weight}</span>
-          </>
-        )}
-        {ex.prescribed_rest && ` · ${ex.prescribed_rest} rest`}
-      </p>
+        <p className="mt-1 text-sm text-ink/80">
+          <span className={p.has("sets") ? "rounded bg-progressed px-1" : ""}>{prescribed} sets</span>
+          {ex.prescribed_reps && (
+            <>
+              {" · "}
+              <span className={p.has("reps") ? "rounded bg-progressed px-1" : ""}>{fmtReps(ex.prescribed_reps)}</span>
+            </>
+          )}
+          {ex.prescribed_weight && (
+            <>
+              {" · "}
+              <span className={p.has("weight") ? "rounded bg-progressed px-1" : ""}>{ex.prescribed_weight}</span>
+            </>
+          )}
+          {ex.prescribed_rest && ` · ${ex.prescribed_rest} rest`}
+        </p>
       )}
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
@@ -327,17 +402,29 @@ function ExerciseLogger({
       </div>
 
       {lastTime.length > 0 && (
-        <p className="mt-2 rounded-lg bg-navy-tint px-3 py-1.5 text-xs text-navy">
-          <span className="font-semibold">Last time{lastDate ? ` (${fmtDay(lastDate)})` : ""}:</span>{" "}
-          {lastTime.map((l) => fmtSet(l)).join(", ")}
-        </p>
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-navy-tint px-3 py-1.5 text-xs text-navy">
+          <p>
+            <span className="font-semibold">Last time{lastDate ? ` (${fmtDay(lastDate)})` : ""}:</span> {lastTime.map((l) => fmtSet(l)).join(", ")}
+          </p>
+          {rows.some((r) => !r.saved) && (
+            <button onClick={copyLastTime} className="shrink-0 rounded-md bg-white px-2 py-1 font-semibold text-navy">
+              Same as last time
+            </button>
+          )}
+        </div>
       )}
 
       <div className="mt-3">
-        <div className="grid grid-cols-[2rem_1fr_1fr_3.5rem_2.75rem] gap-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <div className="grid grid-cols-[2rem_1fr_1fr_3.5rem_2.75rem] items-center gap-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
           <span>Set</span>
           <span>{timed ? "Secs" : "Reps"}</span>
-          <span>{unit}</span>
+          <button
+            onClick={() => setUnit(unit === "kg" ? "lb" : "kg")}
+            className="flex items-center gap-1 justify-self-start rounded-md border border-line bg-white px-1.5 py-0.5 normal-case text-ink"
+            aria-label={`Weight in ${unit}. Tap to switch to ${unit === "kg" ? "lb" : "kg"}`}
+          >
+            {unit} <span className="text-muted">⇄</span>
+          </button>
           <span>RIR</span>
           <span />
         </div>
@@ -345,9 +432,7 @@ function ExerciseLogger({
           {rows.map((r, i) => (
             <li key={i}>
               <div
-                className={`grid grid-cols-[2rem_1fr_1fr_3.5rem_2.75rem] items-center gap-2 rounded-xl px-1 py-1 ${
-                  r.saved ? "bg-progressed/60" : ""
-                }`}
+                className={`grid grid-cols-[2rem_1fr_1fr_3.5rem_2.75rem] items-center gap-2 rounded-xl px-1 py-1 ${r.saved ? "bg-progressed/60" : ""}`}
               >
                 <span className="text-center text-sm font-semibold text-muted">{i + 1}</span>
                 <input
@@ -356,7 +441,7 @@ function ExerciseLogger({
                   value={r.amount}
                   placeholder={placeholderAmount(ex.prescribed_reps)}
                   onChange={(e) => update(i, { amount: e.target.value })}
-                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none focus:border-navy"
+                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
                   aria-label={`Set ${i + 1} weight in ${unit}`}
@@ -367,7 +452,7 @@ function ExerciseLogger({
                     if (!r.weight && suggestedWeight(i)) update(i, { weight: suggestedWeight(i) });
                   }}
                   onChange={(e) => update(i, { weight: e.target.value })}
-                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none focus:border-navy"
+                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
                   aria-label={`Set ${i + 1} reps in reserve`}
@@ -375,14 +460,10 @@ function ExerciseLogger({
                   value={r.rir}
                   placeholder="–"
                   onChange={(e) => update(i, { rir: e.target.value })}
-                  className="w-full rounded-lg border border-line bg-white px-1 py-2 text-center text-base outline-none focus:border-navy"
+                  className="w-full rounded-lg border border-line bg-white px-1 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 {r.saved ? (
-                  <button
-                    onClick={() => undo(i)}
-                    aria-label={`Undo set ${i + 1}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-lg bg-navy text-white"
-                  >
+                  <button onClick={() => undo(i)} aria-label={`Undo set ${i + 1}`} className="flex h-10 w-10 items-center justify-center rounded-lg bg-navy text-white">
                     ✓
                   </button>
                 ) : (
@@ -396,31 +477,62 @@ function ExerciseLogger({
                   </button>
                 )}
               </div>
-              {r.showNotes ? (
-                <input
-                  aria-label={`Set ${i + 1} notes`}
-                  value={r.notes}
-                  placeholder="Note for Chirag (optional)"
-                  onChange={(e) => update(i, { notes: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy"
-                />
-              ) : (
-                <button onClick={() => update(i, { showNotes: true })} className="ml-11 mt-0.5 text-xs text-muted">
-                  + note
-                </button>
-              )}
             </li>
           ))}
         </ul>
-        <button
-          onClick={() => setRows((rs) => [...rs, { amount: "", weight: "", rir: "", notes: "", saved: false, showNotes: false }])}
-          className="mt-2 text-sm font-medium text-navy"
-        >
-          + Add a set
-        </button>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <button
+            onClick={() => setRows((rs) => [...rs, { amount: "", weight: "", rir: "", notes: "", saved: false }])}
+            className="text-sm font-medium text-navy"
+          >
+            + Add a set
+          </button>
+          {!noteOpen && (
+            <button onClick={() => setNoteOpen(true)} className="text-sm text-muted">
+              + Note for Chirag
+            </button>
+          )}
+        </div>
+        {noteOpen && (
+          <div className="mt-2 flex gap-2">
+            <input
+              aria-label={`Note about ${ex.exercise_name}`}
+              value={note}
+              placeholder="How it felt, pain, form… (optional)"
+              onChange={(e) => {
+                setNote(e.target.value);
+                setNoteSaved(false);
+              }}
+              onBlur={() => !noteSaved && saveNote()}
+              className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy"
+            />
+            {!noteSaved && (
+              <button onClick={saveNote} disabled={savedCount === 0} className="rounded-lg bg-navy px-3 text-sm font-medium text-white disabled:opacity-50">
+                {savedCount === 0 ? "Log a set first" : "Save"}
+              </button>
+            )}
+          </div>
+        )}
+        {finished && (
+          <button onClick={() => setOpen(false)} className="mt-2 block w-full text-center text-xs text-muted">
+            Fold away
+          </button>
+        )}
       </div>
     </li>
   );
+}
+
+function startUnit(logged: LoggedSet[], lastTime: LoggedSet[], prescribedWeight: string | null, fallback: Unit): Unit {
+  const withWeight = (xs: LoggedSet[]) => xs.find((l) => l.weight_logged != null)?.weight_unit;
+  const fromPlan = /\blbs?\b/i.test(prescribedWeight ?? "") ? "lb" : /\bkg\b/i.test(prescribedWeight ?? "") ? "kg" : null;
+  return withWeight(logged) ?? withWeight(lastTime) ?? fromPlan ?? fallback;
+}
+
+function convert(w: number, from: Unit, to: Unit) {
+  if (from === to) return w;
+  const v = from === "lb" ? w * 0.45359237 : w / 0.45359237;
+  return Math.round(v * 2) / 2; // nearest 0.5
 }
 
 // Completion: automatic once every planned set is logged; otherwise the

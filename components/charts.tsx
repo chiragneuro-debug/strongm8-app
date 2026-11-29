@@ -28,6 +28,7 @@ export function LineChart({
   xLabel = (x: number) => `W${x}`,
   showValues = false,
   yFormat = f1,
+  fitRefLines = true,
 }: {
   series: Series[];
   refLines?: { y: number; label: string; color?: string }[];
@@ -35,19 +36,32 @@ export function LineChart({
   xLabel?: (x: number) => string;
   showValues?: boolean;
   yFormat?: (n: number) => string;
+  /** false: scale to the data only; reference lines outside it become labels at the edge */
+  fitRefLines?: boolean;
 }) {
   const W = 340, H = height, L = 34, R = 10, T = 14, B = 22;
   const xs = series.flatMap((s) => s.points.map((p) => p.x));
-  const ys = [...series.flatMap((s) => s.points.map((p) => p.y).filter((y): y is number => y != null)), ...refLines.map((r) => r.y)];
+  const dataYs = series.flatMap((s) => s.points.map((p) => p.y).filter((y): y is number => y != null));
+  const ys = fitRefLines ? [...dataYs, ...refLines.map((r) => r.y)] : dataYs;
   if (!xs.length || !ys.length) return <p className="text-sm text-muted">No data yet.</p>;
   const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = niceRange(ys);
+  let [y0, y1] = niceRange(ys, fitRefLines ? 0.08 : 0.25);
+  if (!fitRefLines && y1 - y0 < 2) {
+    const mid = (y0 + y1) / 2;
+    [y0, y1] = [mid - 1, mid + 1];
+  }
+  // Reference lines that fall inside the range; the rest are noted at the edge
+  const inside = refLines.filter((r) => r.y >= y0 && r.y <= y1);
+  const above = refLines.filter((r) => r.y > y1);
+  const below = refLines.filter((r) => r.y < y0);
   const P = 12; // keep end points clear of the axis labels
   const sx = (x: number) => (x1 === x0 ? L + (W - L - R) / 2 : L + P + ((x - x0) / (x1 - x0)) * (W - L - R - 2 * P));
   const sy = (y: number) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
   const ticks = [y0 + (y1 - y0) * 0.1, (y0 + y1) / 2, y1 - (y1 - y0) * 0.1];
   const xticks = Array.from(new Set(xs)).sort((a, b) => a - b);
   const every = Math.max(1, Math.ceil(xticks.length / 8));
+  // Every nth label, plus the last; drop a label that would crowd the last one
+  const shown = xticks.filter((_, i) => (i % every === 0 && i <= xticks.length - 1 - Math.ceil(every / 2)) || i === xticks.length - 1);
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img">
@@ -57,10 +71,20 @@ export function LineChart({
           <text x={L - 4} y={sy(t) + 3} fontSize="9" textAnchor="end" fill={MUTED}>{yFormat(Math.round(t * 10) / 10)}</text>
         </g>
       ))}
-      {xticks.filter((_, i) => i % every === 0 || i === xticks.length - 1).map((x) => (
+      {shown.map((x) => (
         <text key={x} x={sx(x)} y={H - 6} fontSize="9" textAnchor="middle" fill={MUTED}>{xLabel(x)}</text>
       ))}
-      {refLines.map((r, i) => (
+      {above.length > 0 && (
+        <text x={W - R} y={T - 3} fontSize="9" textAnchor="end" fill={MUTED}>
+          {above.map((r) => `${r.label} ↑`).join(" · ")}
+        </text>
+      )}
+      {below.length > 0 && (
+        <text x={W - R} y={H - B - 3} fontSize="9" textAnchor="end" fill={MUTED}>
+          {below.map((r) => `${r.label} ↓`).join(" · ")}
+        </text>
+      )}
+      {inside.map((r, i) => (
         <g key={i}>
           <line x1={L} x2={W - R} y1={sy(r.y)} y2={sy(r.y)} stroke={r.color ?? AMBER} strokeDasharray="4 3" strokeWidth="1.5" />
           <text x={W - R} y={sy(r.y) - 3} fontSize="9" textAnchor="end" fill={r.color ?? AMBER}>{r.label}</text>

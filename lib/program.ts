@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fmtReps } from "@/lib/logging";
 
 export type Exercise = {
   id: string;
@@ -141,7 +142,7 @@ export function dayOfWeek(startDate: string | null, today: string): number | nul
 export function prescriptionLine(ex: Exercise) {
   return [
     ex.prescribed_sets ? `${ex.prescribed_sets} sets` : null,
-    ex.prescribed_reps,
+    fmtReps(ex.prescribed_reps),
     ex.prescribed_weight,
     ex.prescribed_rest ? `${ex.prescribed_rest} rest` : null,
   ]

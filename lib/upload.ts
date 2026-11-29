@@ -141,5 +141,7 @@ export async function signedUrls(paths: string[]) {
   const sb = createClient();
   const { data } = await sb.storage.from(BUCKET).createSignedUrls(unique, 3600);
   for (const d of data ?? []) if (d.signedUrl && d.path) out[d.path] = d.signedUrl;
+  // "" = couldn't be fetched (deleted or never finished uploading): shown as such, not retried
+  for (const p of unique) if (!(p in out)) out[p] = "";
   return out;
 }

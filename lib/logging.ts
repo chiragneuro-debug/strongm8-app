@@ -36,3 +36,12 @@ export function num(v: string): number | null {
   const n = Number(v.replace(",", "."));
   return Number.isFinite(n) ? n : null;
 }
+
+// How a rep target reads: "10-12" → "10-12 reps", "35s" stays "35s",
+// "10 each side" / "AMRAP" stay as written.
+export function fmtReps(reps: string | null) {
+  if (!reps) return "";
+  const r = reps.trim();
+  if (isTimed(r)) return r.replace(/\s*reps?$/i, "");
+  return /^[\d\s\-–to]+$/i.test(r) ? `${r} reps` : r;
+}

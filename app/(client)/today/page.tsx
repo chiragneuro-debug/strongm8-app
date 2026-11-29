@@ -163,44 +163,11 @@ export default async function TodayPage() {
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
       <FreshData renderedAt={Date.now()} />
-      <PushSetup compact />
 
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
         <BillingBanner clientId={client.id} today={today} />
-
-        <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
-
-        {feedbackDue && (
-          <Link href="/feedback" className="block rounded-2xl bg-navy px-4 py-3 text-white">
-            <p className="font-semibold">Weekly check-in due</p>
-            <p className="text-sm text-white/80">9 quick questions about your week. Takes 2 minutes.</p>
-          </Link>
-        )}
-
-        {partialSessions.length > 0 && (
-          <div className="rounded-2xl border border-amber/60 bg-amber-tint p-4">
-            <p className="font-semibold text-ink">{partialSessions.length === 1 ? "A session is only partly logged" : `${partialSessions.length} sessions are only partly logged`}</p>
-            <p className="mt-0.5 text-sm text-ink/80">What you logged is saved. Log the remaining sets, or mark {partialSessions.length === 1 ? "it" : "them"} complete if you skipped some on purpose.</p>
-            <ul className="mt-3 flex flex-col gap-2">
-              {partialSessions.map((x) => {
-                const p = sessionProgress(x);
-                return (
-                  <li key={x.id}>
-                    <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5">
-                      <span>
-                        <span className="font-semibold text-ink">{x.label}</span>
-                        <span className="block text-xs text-muted">{p.logged} of {p.total} sets logged</span>
-                      </span>
-                      <span className="rounded-lg bg-amber px-3 py-1.5 text-sm font-medium text-white">Complete logging</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
 
         {!inWeek && (
           <Card>
@@ -217,7 +184,6 @@ export default async function TodayPage() {
           </Card>
         )}
 
-        {!session && sessionsList}
 
         {session && (
           <Link
@@ -289,6 +255,43 @@ export default async function TodayPage() {
           </Card>
         )}
 
+        {!session && sessionsList}
+
+        {(feedbackDue || partialSessions.length > 0) && (
+          <Card>
+            <SectionTitle>To do</SectionTitle>
+            <ul className="flex flex-col divide-y divide-line">
+              {feedbackDue && (
+                <li>
+                  <Link href="/feedback" className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+                    <span>
+                      <span className="font-semibold text-ink">Weekly check-in</span>
+                      <span className="block text-xs text-muted">9 quick questions · 2 minutes</span>
+                    </span>
+                    <span className="rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white">Start</span>
+                  </Link>
+                </li>
+              )}
+              {partialSessions.map((x) => {
+                const p = sessionProgress(x);
+                return (
+                  <li key={x.id}>
+                    <Link href={`/session/${x.id}`} className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+                      <span>
+                        <span className="font-semibold text-ink">Finish logging {x.label}</span>
+                        <span className="block text-xs text-muted">{p.logged} of {p.total} sets logged · or mark it complete</span>
+                      </span>
+                      <span className="rounded-lg bg-amber px-3 py-1.5 text-sm font-medium text-white">Open</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+
+        <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
+
         {checkIn}
 
         {session && sessionsList}
@@ -298,6 +301,10 @@ export default async function TodayPage() {
             {feedbackRes.data ? "Edit this week's check-in answers" : "Fill in this week's check-in early"}
           </Link>
         )}
+      </div>
+
+      <div className="mt-4">
+        <PushSetup compact />
       </div>
 
       <WarmCache urls={["/plan", "/feedback", "/stretching", ...week.sessions.map((x) => `/session/${x.id}`)]} />
