@@ -146,11 +146,22 @@ async function AnalysisTab({ clientId, weeks }: { clientId: string; weeks: { id:
 
 async function ProfileTab({ client }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>> }) {
   const supabase = createClient();
-  const [{ data: restrictions }, { data: notes }, targets] = await Promise.all([
+  const [{ data: restrictions }, { data: notes }, targets, { data: recentW }, { data: firstW }] = await Promise.all([
     supabase.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed, client_label, client_explanation, show_to_client").eq("client_id", client.id).order("created_at"),
     supabase.from("coach_notes").select("id, kind, body, note_date, source, resolved_at").eq("client_id", client.id).order("note_date", { ascending: false }).order("created_at", { ascending: false }).limit(200),
     getTargets(client.id),
+    supabase.from("weight_logs").select("log_date, weight, unit").eq("client_id", client.id).order("log_date", { ascending: false }).limit(7),
+    supabase.from("weight_logs").select("log_date, weight, unit").eq("client_id", client.id).order("log_date").limit(1).maybeSingle(),
   ]);
+  // Weights in the client's unit, for the target weight field
+  const inUnit = (w: { weight: number; unit: string }) => Math.round((w.unit === client.weight_unit ? Number(w.weight) : w.unit === "kg" ? Number(w.weight) * 2.20462 : Number(w.weight) / 2.20462) * 10) / 10;
+  const latest = recentW?.[0];
+  const week = (recentW ?? []).filter((w) => latest && Date.parse(latest.log_date) - Date.parse(w.log_date) < 7 * 86400000);
+  const weights = {
+    latest: latest ? { weight: inUnit(latest), date: latest.log_date } : null,
+    weekAvg: week.length > 1 ? Math.round((week.reduce((a, w) => a + inUnit(w), 0) / week.length) * 10) / 10 : null,
+    start: firstW ? inUnit(firstW) : null,
+  };
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
@@ -166,6 +177,7 @@ async function ProfileTab({ client }: { client: NonNullable<Awaited<ReturnType<t
             currency: client.currency, timezone: client.timezone, weight_unit: client.weight_unit,
             date_of_birth: client.date_of_birth, sex: client.sex, target_weight: client.target_weight, main_goal: client.main_goal,
           }}
+          weights={weights}
         />
       </div>
     </div>

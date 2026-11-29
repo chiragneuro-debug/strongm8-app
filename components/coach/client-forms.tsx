@@ -76,7 +76,12 @@ export type ClientDetails = {
   main_goal: string | null;
 };
 
-export function ClientDetailsForm({ client }: { client: ClientDetails }) {
+export type WeightContext = { latest: { weight: number; date: string } | null; weekAvg: number | null; start: number | null };
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const shortDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+export function ClientDetailsForm({ client, weights }: { client: ClientDetails; weights?: WeightContext }) {
   const [v, setV] = useState(client);
   const { busy, error, saved, run } = useSave();
   const set = (k: keyof ClientDetails) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -153,6 +158,26 @@ export function ClientDetailsForm({ client }: { client: ClientDetails }) {
               </select>
             </label>
           </div>
+          {weights && (weights.latest || weights.start != null) && (
+            <p className="-mt-1 text-xs text-muted sm:col-span-2">
+              {weights.latest && (
+                <>
+                  Current: <b className="text-ink">{weights.weekAvg ?? weights.latest.weight} {v.weight_unit}</b>
+                  {weights.weekAvg != null ? " (last 7 days' average" : " (last weigh-in"}, {shortDate(weights.latest.date)})
+                </>
+              )}
+              {weights.start != null && <> · Started at {weights.start} {v.weight_unit}</>}
+              {weights.latest && v.target_weight != null && String(v.target_weight).trim() !== "" && !Number.isNaN(Number(v.target_weight)) && (
+                <>
+                  {" · "}
+                  {(() => {
+                    const diff = r1(Number(v.target_weight) - (weights.weekAvg ?? weights.latest.weight));
+                    return diff === 0 ? "Target equals current" : `Target is ${Math.abs(diff)} ${v.weight_unit} ${diff < 0 ? "below" : "above"} current`;
+                  })()}
+                </>
+              )}
+            </p>
+          )}
           <label className={label}>
             Paid till
             <input className={input} type="date" value={v.paid_till ?? ""} onChange={set("paid_till")} />
