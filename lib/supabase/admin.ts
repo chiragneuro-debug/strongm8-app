@@ -5,7 +5,8 @@ import { createClient } from "@supabase/supabase-js";
 // notifications (it needs the other person's push subscriptions and email).
 // Returns null when the key isn't configured, so the app still works without it.
 export function createAdminClient() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Trim: a pasted key often carries a trailing space or line break.
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim().replace(/^["']|["']$/g, "");
   if (!key) return null;
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
     auth: { persistSession: false, autoRefreshToken: false },
