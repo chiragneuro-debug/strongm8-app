@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEvent, listEvents, NotConnected } from "@/lib/google";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -140,6 +141,65 @@ export async function GET(req: Request) {
     }
   } catch (e) {
     out.errors.push(`reminders: ${(e as Error).message}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Calls: follow changes made on Google Calendar, and remind clients
+  // -------------------------------------------------------------------------
+  try {
+    const { data: conn } = await admin.from("google_connections").select("id").maybeSingle();
+    const { data: upcoming } = await admin
+      .from("bookings")
+      .select("id, call_type, starts_at, ends_at, google_event_id, meet_link, clients!inner ( name, timezone, auth_user_id )")
+      .eq("status", "booked")
+      .gt("ends_at", new Date().toISOString())
+      .lt("starts_at", new Date(Date.now() + 62 * 86400000).toISOString());
+    type Bk = { id: string; call_type: string; starts_at: string; ends_at: string; google_event_id: string | null; meet_link: string | null; clients: { name: string; timezone: string; auth_user_id: string | null } };
+    const list = (upcoming ?? []) as unknown as Bk[];
+    const fmt = (iso: string, tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
+
+    if (conn && list.length) {
+      const until = new Date(Math.max(...list.map((b) => Date.parse(b.ends_at))) + 86400000);
+      const { events } = await listEvents(admin, new Date(Date.now() - 3600000), until);
+      const byId = new Map(events.map((e) => [e.id, e]));
+      for (const b of list) {
+        if (!b.google_event_id) continue;
+        // Not in the window: it was deleted, or moved further out. Ask Google directly.
+        const ev = byId.get(b.google_event_id) ?? (await getEvent(admin, b.google_event_id));
+        const userId = b.clients.auth_user_id;
+        if (!ev || ev.status === "cancelled") {
+          // Deleted on the calendar
+          const { data: still } = await admin.from("bookings").select("status").eq("id", b.id).single();
+          if (still?.status !== "booked") continue;
+          await admin.from("bookings").update({ status: "cancelled", cancelled_at: new Date().toISOString(), cancelled_by: "calendar" }).eq("id", b.id);
+          if (userId) await notifyUser(admin, userId, "messages", { title: "Call cancelled", body: `Your call on ${fmt(b.starts_at, b.clients.timezone)} was cancelled. Book a new time in the app.`, url: "/book", tag: "booking" });
+          continue;
+        }
+        const s = ev.start.dateTime, e = ev.end.dateTime;
+        if (s && e && (Date.parse(s) !== Date.parse(b.starts_at) || Date.parse(e) !== Date.parse(b.ends_at))) {
+          const { error } = await admin.from("bookings").update({ starts_at: new Date(s).toISOString(), ends_at: new Date(e).toISOString(), updated_at: new Date().toISOString() }).eq("id", b.id);
+          if (!error && userId) await notifyUser(admin, userId, "messages", { title: "Call moved", body: `Your call is now ${fmt(s, b.clients.timezone)}.`, url: "/book", tag: "booking" });
+          b.starts_at = new Date(s).toISOString();
+        }
+        if (ev.hangoutLink && ev.hangoutLink !== b.meet_link) await admin.from("bookings").update({ meet_link: ev.hangoutLink }).eq("id", b.id);
+      }
+    }
+
+    // One hour before: a reminder with the Meet link (sent once per booking)
+    for (const b of list) {
+      const mins = (Date.parse(b.starts_at) - Date.now()) / 60000;
+      if (mins <= 0 || mins > 60 || !b.clients.auth_user_id) continue;
+      const time = new Intl.DateTimeFormat("en-GB", { timeZone: b.clients.timezone, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(b.starts_at));
+      await notifyUser(
+        admin,
+        b.clients.auth_user_id,
+        "reminders",
+        { title: "Call with Chirag soon", body: `Your call starts at ${time}. Tap to open the Meet link.`, url: "/book", tag: "call-reminder" },
+        { once: `call:${b.id}:${b.starts_at}` }
+      );
+    }
+  } catch (e) {
+    if (!(e instanceof NotConnected)) out.errors.push(`calls: ${(e as Error).message}`);
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

@@ -7,6 +7,7 @@ import { CardioItem, MobilityList } from "@/components/program-blocks";
 import { CardioLogger, DailyCheckIn, MobilityDone, type CardioLog, type Targets } from "@/components/loggers";
 import WarmCache from "@/components/warm-cache";
 import PushSetup from "@/components/push-setup";
+import NextCall from "@/components/next-call";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
@@ -152,6 +153,8 @@ export default async function TodayPage() {
 
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
+
+        <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
 
         {feedbackDue && (
           <Link href="/feedback" className="block rounded-2xl bg-navy px-4 py-3 text-white">

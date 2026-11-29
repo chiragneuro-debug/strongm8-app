@@ -128,7 +128,7 @@ Gaps to fix before building on it:
 - Physique photos with your "Guide to physique pictures" built in.
 - Push notifications for new messages, new week live, reminders (log weight, feedback due). Email fallback. On iPhone, push only works after "Add to Home Screen", so onboarding walks clients through it.
 
-### Phase 5 — Booking (≈1 week)
+### Phase 5 — Booking (≈1 week) — built 2026-11-29, awaiting your setup and phone test
 - Connect chirag@strongm8.com once (Google OAuth, stored server-side).
 - Clients see free slots inside your **"Available"** events that don't overlap any other event. Weekly follow-up = 10 min; onboarding = 30 min; assessment = 30 min. Lengths, buffer and minimum notice are settings you can change.
 - Booking creates the event with a Meet link, titled `Weekly Follow Up (Client Name)` as today. Clients can reschedule or cancel within your rules.

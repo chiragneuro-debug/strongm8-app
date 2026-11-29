@@ -5,6 +5,7 @@ import Link from "next/link";
 import SignOutButton from "@/components/sign-out-button";
 import PushSetup from "@/components/push-setup";
 import NotificationSettingsForm from "@/components/notification-settings";
+import NextCall from "@/components/next-call";
 import type { NotificationSettings } from "@/lib/chat";
 
 export default async function MePage() {
@@ -70,9 +71,10 @@ export default async function MePage() {
           </Card>
         </Link>
 
-        <ComingSoon title="Calls, payments and your profile" phase="Phases 5–7">
-          Book your weekly call, see your subscription and renewal date, and view
-          your full profile.
+        <NextCall clientId={client.id} timeZone={client.timezone} />
+
+        <ComingSoon title="Payments and your profile" phase="Phases 6–7">
+          See your subscription and renewal date, and your full profile.
         </ComingSoon>
 
         <div className="pt-2 text-center">

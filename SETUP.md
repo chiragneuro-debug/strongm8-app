@@ -169,6 +169,52 @@ Reminders go out at 7 pm in each client's time zone (clients can change the hour
 
 ---
 
+## Phase 5: booking calls (~25 min)
+
+### 1. Update the database (~1 min)
+In the Supabase **SQL Editor**, run `supabase/migrations/0006_booking.sql`.
+✅ "Success. No rows returned."
+
+### 2. Let the app use your Google Calendar (Google Cloud, ~10 min)
+Sign in to [console.cloud.google.com](https://console.cloud.google.com) as chirag@strongm8.com and open the **StrongM8 App** project (the one used for Google sign-in).
+1. **APIs & Services → Library**: search **Google Calendar API** and click **Enable**.
+2. **Google Auth Platform → Data access** (older screens: **OAuth consent screen → Scopes**) → **Add or remove scopes**. Tick `.../auth/calendar.events`, then **Update** and **Save**.
+3. **Google Auth Platform → Clients** (older: **Credentials**) → **Create client**:
+   - Type **Web application**, name **StrongM8 Calendar**
+   - **Authorized redirect URIs**: `https://app.strongm8.com/api/google/callback`
+   - **Create**. Copy the **Client ID** and the **Client secret** now: Google only shows the secret once.
+
+### 3. Keys on Vercel (~3 min)
+In **Vercel → Settings → Environment Variables**, add for Production and Preview:
+
+| Name | Value |
+|---|---|
+| `GOOGLE_CLIENT_ID` | the Client ID from step 2 |
+| `GOOGLE_CLIENT_SECRET` 🔒 | the Client secret from step 2 |
+
+Then tell me, and I'll push a commit so Vercel rebuilds with them.
+
+### 4. Connect your calendar (~2 min)
+1. In the app as coach, open **Calendar → Connect Google Calendar** and choose chirag@strongm8.com.
+2. Google may say **"Google hasn't verified this app"**. That's expected: the app is yours and only you connect it. Tap **Advanced → Go to StrongM8**.
+3. Tick the calendar permission and **Continue**.
+   ✅ Back on Calendar: "Connected as chirag@strongm8.com".
+
+### 5. Add your available times
+On Google Calendar, add events titled exactly **Available** for the times clients may book, for example 8:00–9:00 am on weekdays. Repeating events work. Clients only see times inside these that don't clash with anything else.
+✅ The Calendar page says how many "Available" blocks it found and how many free slots they give.
+
+### 6. Try it
+1. As the test client: **Me → Calls with Chirag** (or the **Next call** card). Pick a day and time, then **Book**.
+   ✅ "Weekly Follow Up (Test Client)" appears on your Google Calendar with a Meet link. The test client gets the invite by email, and your phone gets "Test Client booked a call".
+2. Tap **Move** and pick another time. ✅ The calendar event moves.
+3. Tap **Cancel**. ✅ The event disappears and you get a notification.
+4. Book again, then delete that event on Google Calendar yourself. ✅ Within 15 minutes the booking shows as cancelled in the app and the test client gets "Call cancelled".
+
+The rules (call lengths, gap around calls, how far ahead clients must book, change or cancel, start-time grid and how many days ahead are shown) are at the bottom of the Calendar page. Clients get a reminder one hour before each call.
+
+---
+
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.
