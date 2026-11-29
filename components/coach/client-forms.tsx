@@ -12,32 +12,46 @@ function useSave() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   async function run(fn: (sb: ReturnType<typeof createClient>) => PromiseLike<{ error: { message: string } | null }>) {
     setBusy(true);
     setError(null);
-    const { error } = await fn(createClient());
+    setSaved(false);
+    let res: { error: { message: string } | null };
+    try {
+      res = await fn(createClient());
+    } catch (e) {
+      res = { error: { message: navigator.onLine ? (e as Error).message : "You're offline. Nothing was saved." } };
+    }
     setBusy(false);
-    if (error) {
-      setError(error.message);
+    if (res.error) {
+      setError(`Not saved: ${res.error.message}`);
       return false;
     }
+    setSaved(true);
+    setTimeout(() => setSaved(false), 4000);
     router.refresh();
     return true;
   }
-  return { busy, error, run };
+  return { busy, error, saved, run };
 }
 
-function SaveRow({ busy, error, label = "Save", onCancel }: { busy: boolean; error: string | null; label?: string; onCancel?: () => void }) {
+function SaveRow({ busy, error, saved, label = "Save", onCancel }: { busy: boolean; error: string | null; saved?: boolean; label?: string; onCancel?: () => void }) {
   return (
     <div className="flex items-center justify-end gap-3">
       {error && <p className="mr-auto text-sm text-red-700">{error}</p>}
+      {saved && !error && (
+        <p role="status" className="mr-auto text-sm font-medium text-navy">
+          ✓ Saved
+        </p>
+      )}
       {onCancel && (
         <button type="button" onClick={onCancel} className="text-sm text-muted">
           Cancel
         </button>
       )}
       <button disabled={busy} className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-        {busy ? "Saving…" : label}
+        {busy ? "Saving…" : saved ? "Saved ✓" : label}
       </button>
     </div>
   );
@@ -64,7 +78,7 @@ export type ClientDetails = {
 
 export function ClientDetailsForm({ client }: { client: ClientDetails }) {
   const [v, setV] = useState(client);
-  const { busy, error, run } = useSave();
+  const { busy, error, saved, run } = useSave();
   const set = (k: keyof ClientDetails) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setV({ ...v, [k]: e.target.value === "" ? null : e.target.value });
 
@@ -75,7 +89,7 @@ export function ClientDetailsForm({ client }: { client: ClientDetails }) {
         onSubmit={(e) => {
           e.preventDefault();
           const { id, ...rest } = v;
-          void run((sb) => sb.from("clients").update({ ...rest, email: rest.email?.trim().toLowerCase() || null }).eq("id", id));
+          void run((sb) => sb.from("clients").update({ ...rest, email: rest.email?.trim().toLowerCase() || null }).eq("id", id).select("id").single());
         }}
         className="flex flex-col gap-3"
       >
@@ -167,7 +181,7 @@ export function ClientDetailsForm({ client }: { client: ClientDetails }) {
             </label>
           </div>
         </div>
-        <SaveRow busy={busy} error={error} />
+        <SaveRow busy={busy} error={error} saved={saved} />
       </form>
     </Card>
   );
@@ -188,7 +202,7 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
     fat_max: current?.fat_max?.toString() ?? "",
     fiber_g: current?.fiber_g?.toString() ?? "",
   });
-  const { busy, error, run } = useSave();
+  const { busy, error, saved, run } = useSave();
   const n = (s: string) => (s.trim() === "" ? null : Math.round(Number(s)));
 
   return (
@@ -248,7 +262,7 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
               </label>
             ))}
           </div>
-          <SaveRow busy={busy} error={error} onCancel={() => setOpen(false)} />
+          <SaveRow busy={busy} error={error} saved={saved} onCancel={() => setOpen(false)} />
         </form>
       )}
     </Card>
@@ -314,7 +328,7 @@ function RestrictionForm({ clientId, item, onDone }: { clientId: string; item?: 
     client_explanation: item?.client_explanation ?? "",
     show_to_client: item?.show_to_client ?? true,
   });
-  const { busy, error, run } = useSave();
+  const { busy, error, saved, run } = useSave();
   return (
     <form
       onSubmit={async (e) => {
@@ -367,7 +381,7 @@ function RestrictionForm({ clientId, item, onDone }: { clientId: string; item?: 
         <input type="checkbox" checked={v.show_to_client} onChange={(e) => setV({ ...v, show_to_client: e.target.checked })} />
         Show on the client&apos;s &ldquo;What we&apos;re working around&rdquo; list
       </label>
-      <SaveRow busy={busy} error={error} onCancel={onDone} />
+      <SaveRow busy={busy} error={error} saved={saved} onCancel={onDone} />
     </form>
   );
 }
@@ -378,7 +392,7 @@ export type Note = { id: string; kind: string; body: string; note_date: string; 
 export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[] }) {
   const [body, setBody] = useState("");
   const [kind, setKind] = useState("timeline");
-  const { busy, error, run } = useSave();
+  const { busy, error, saved, run } = useSave();
   const flags = notes.filter((n) => n.kind === "flag" && !n.resolved_at);
   const rest = notes.filter((n) => !(n.kind === "flag" && !n.resolved_at));
 
@@ -403,7 +417,7 @@ export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[
             <option value="snapshot">Snapshot</option>
           </select>
           <div className="ml-auto">
-            <SaveRow busy={busy} error={error} label="Add note" />
+            <SaveRow busy={busy} error={error} saved={saved} label="Add note" />
           </div>
         </div>
       </form>
