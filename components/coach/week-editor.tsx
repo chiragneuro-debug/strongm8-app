@@ -10,7 +10,8 @@ type LibItem = { id: string; name: string; pattern: string | null; video_url: st
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
 
 const PATTERNS = ["Squat", "Hinge", "Lunge", "Push", "Press", "Vertical Pull", "Horizontal Pull", "Accessory", "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Plyometric", "Shoulder rehab"];
-const base = "w-full rounded-md border border-line px-2 py-1.5 text-sm outline-none focus:border-navy";
+// 16px text on phones stops iOS zooming in when a field is tapped
+const base = "w-full min-w-0 rounded-md border border-line px-2 py-1.5 text-base outline-none focus:border-navy md:text-sm";
 const inp = `${base} bg-white`;
 // Same input, light green when the value was progressed vs last week
 const inpG = (progressed: boolean) => `${base} ${progressed ? "bg-progressed" : "bg-white"}`;
@@ -134,7 +135,7 @@ export default function WeekEditor({
   }
 
   return (
-    <div className="pb-24">
+    <div className="pb-48 md:pb-24">
       <header className="mb-4 mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">
@@ -216,8 +217,8 @@ export default function WeekEditor({
           <SectionTitle>Schedule</SectionTitle>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
             {w.schedule.map((d, i) => (
-              <div key={d.day_number} className="rounded-lg bg-paper p-2">
-                <p className="mb-1 text-xs font-bold text-ink">Day {d.day_number}</p>
+              <div key={d.day_number} className="grid grid-cols-[3.25rem_1fr_1fr] items-center gap-2 rounded-lg bg-paper p-2 sm:block">
+                <p className="text-xs font-bold text-ink sm:mb-1">Day {d.day_number}</p>
                 <select
                   aria-label={`Day ${d.day_number} session`}
                   className={inp}
@@ -231,7 +232,7 @@ export default function WeekEditor({
                 </select>
                 <select
                   aria-label={`Day ${d.day_number} mobility`}
-                  className={`${inp} mt-1`}
+                  className={`${inp} sm:mt-1`}
                   value={d.mobility_set ?? ""}
                   onChange={(e) => edit((x) => ({ ...x, schedule: x.schedule.map((s, j) => (j === i ? { ...s, mobility_set: (e.target.value || null) as "A" | "B" | null } : s)) }))}
                 >
@@ -239,7 +240,7 @@ export default function WeekEditor({
                   <option value="A">Mobility A</option>
                   <option value="B">Mobility B</option>
                 </select>
-                <p className="mt-1 text-[11px] text-[#9A5419]">{w.cardio.filter((c) => c.day_number === d.day_number).map((c) => c.mode).join(", ")}</p>
+                <p className="col-span-3 text-[11px] text-[#9A5419] empty:hidden sm:mt-1">{w.cardio.filter((c) => c.day_number === d.day_number).map((c) => c.mode).join(", ")}</p>
               </div>
             ))}
           </div>
@@ -248,111 +249,89 @@ export default function WeekEditor({
         {/* Sessions */}
         {w.sessions.map((s, si) => (
           <Card key={s.id} className="p-0">
-            <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-              <input className={`${inp} w-40 font-bold`} value={s.label} onChange={(e) => editSession(si, { label: e.target.value })} aria-label="Session name" />
-              <input className={`${inp} min-w-[200px] flex-1`} value={s.warmup ?? ""} onChange={(e) => editSession(si, { warmup: e.target.value })} placeholder="Warm up" aria-label="Warm up" />
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+              <div className="w-40">
+                <input className={`${inp} font-bold`} value={s.label} onChange={(e) => editSession(si, { label: e.target.value })} aria-label="Session name" />
+              </div>
+              <div className="order-last basis-full md:order-none md:basis-0 md:flex-1">
+                <input className={inp} value={s.warmup ?? ""} onChange={(e) => editSession(si, { warmup: e.target.value })} placeholder="Warm up" aria-label="Warm up" />
+              </div>
               <button
                 onClick={() => {
                   const hasLogs = s.exercises.some((e) => logged.has(e.id));
                   if (!confirm(hasLogs ? `${s.label} has logged sets that will be deleted. Remove the session?` : `Remove ${s.label}?`)) return;
                   edit((d) => ({ ...d, sessions: d.sessions.filter((_, i) => i !== si), schedule: d.schedule.map((x) => (x.session_id === s.id ? { ...x, session_id: null } : x)) }));
                 }}
-                className="text-sm text-muted"
+                className="ml-auto text-sm text-muted"
               >
                 Remove session
               </button>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-sm">
-                <thead className="bg-paper text-[11px] uppercase tracking-wider text-muted">
-                  <tr>
-                    <th className="w-8 px-2 py-2" />
-                    <th className="px-2 py-2 text-left font-semibold">Pattern</th>
-                    <th className="px-2 py-2 text-left font-semibold">Exercise</th>
-                    <th className="w-14 px-2 py-2 text-left font-semibold">Sets</th>
-                    <th className="w-28 px-2 py-2 text-left font-semibold">Reps</th>
-                    <th className="px-2 py-2 text-left font-semibold">Weight</th>
-                    <th className="w-20 px-2 py-2 text-left font-semibold">Rest</th>
-                    <th className="w-10 px-2 py-2 text-left font-semibold">Vid</th>
-                    <th className="w-16 px-2 py-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.exercises.map((e, xi) => {
-                    const p = new Set(preview.sessions[si]?.exercises[xi]?.progressed_fields ?? []);
-                    const g = (f: string) => inpG(p.has(f));
-                    return (
-                      <FragmentRows key={e.id}>
-                        <tr className="border-t border-line align-top">
-                          <td className="px-2 pt-2.5 text-center text-xs text-muted">{xi + 1}</td>
-                          <td className="px-2 py-1.5">
-                            <select className={inp} value={e.pattern ?? ""} onChange={(ev) => editExercise(si, xi, { pattern: ev.target.value })}>
-                              {[e.pattern, ...PATTERNS].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => <option key={x!}>{x}</option>)}
-                            </select>
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <input
-                              className={`${inp} ${!e.exercise_name ? "border-amber" : ""}`}
-                              list={`lib-${e.pattern?.replace(/\s/g, "")}`}
-                              value={e.exercise_name}
-                              placeholder={`Choose a ${e.pattern ?? ""} exercise`}
-                              onChange={(ev) => pickName(si, xi, ev.target.value)}
-                            />
-                          </td>
-                          <td className="px-2 py-1.5"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_sets: ev.target.value ? parseInt(ev.target.value, 10) || null : null })} /></td>
-                          <td className="px-2 py-1.5"><input className={g("reps")} value={e.prescribed_reps ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_reps: ev.target.value })} /></td>
-                          <td className="px-2 py-1.5"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></td>
-                          <td className="px-2 py-1.5"><input className={inp} value={e.prescribed_rest ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_rest: ev.target.value || null })} /></td>
-                          <td className="px-2 pt-2.5 text-center">
-                            {e.video_link ? (
-                              <a href={e.video_link} target="_blank" rel="noreferrer" className="text-navy" title={e.video_link}>▶</a>
-                            ) : (
-                              <span className="text-line" title="No video link">–</span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-2 pt-2 text-right">
-                            <button onClick={() => moveExercise(si, xi, -1)} className="px-1 text-muted" aria-label="Move up">↑</button>
-                            <button onClick={() => moveExercise(si, xi, 1)} className="px-1 text-muted" aria-label="Move down">↓</button>
-                            <button onClick={() => removeExercise(si, xi)} className="px-1 text-muted" aria-label="Remove exercise">✕</button>
-                          </td>
-                        </tr>
-                        <tr className="align-top">
-                          <td />
-                          <td colSpan={2} className="px-2 pb-2">
-                            <input className={`${inp} text-xs`} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
-                          </td>
-                          <td colSpan={3} className="px-2 pb-2">
-                            <input className={`${inp} text-xs`} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
-                          </td>
-                          <td colSpan={3} className="px-2 pb-2 text-xs">
-                            <label className="flex items-center gap-1.5 pt-1.5 text-muted">
-                              <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked })} />
-                              Ask for a video
-                            </label>
-                          </td>
-                        </tr>
-                        {e.coach_suggestion && (
-                          <tr>
-                            <td />
-                            <td colSpan={8} className="px-2 pb-2">
-                              <p className="flex items-start justify-between gap-3 rounded-md bg-amber-tint px-2 py-1 text-xs text-ink">
-                                <span><b>Suggestion:</b> {e.coach_suggestion}</span>
-                                <button onClick={() => editExercise(si, xi, { coach_suggestion: null })} className="shrink-0 text-[#9A5419]">Dismiss</button>
-                              </p>
-                            </td>
-                          </tr>
+            <ol className="divide-y divide-line">
+              {s.exercises.map((e, xi) => {
+                const p = new Set(preview.sessions[si]?.exercises[xi]?.progressed_fields ?? []);
+                const g = (f: string) => inpG(p.has(f));
+                return (
+                  <li key={e.id} className="flex flex-col gap-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-5 text-center text-xs font-bold text-muted">{xi + 1}</span>
+                      <div className="w-32 md:w-40">
+                        <select aria-label="Pattern" className={inp} value={e.pattern ?? ""} onChange={(ev) => editExercise(si, xi, { pattern: ev.target.value })}>
+                          {[e.pattern, ...PATTERNS].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => <option key={x!}>{x}</option>)}
+                        </select>
+                      </div>
+                      <div className="order-last basis-full md:order-none md:basis-0 md:flex-1">
+                        <input
+                          aria-label="Exercise"
+                          className={`${inp} ${!e.exercise_name ? "border-amber" : ""}`}
+                          list={`lib-${e.pattern?.replace(/\s/g, "")}`}
+                          value={e.exercise_name}
+                          placeholder={`Choose a ${e.pattern ?? ""} exercise`}
+                          onChange={(ev) => pickName(si, xi, ev.target.value)}
+                        />
+                      </div>
+                      <div className="ml-auto flex shrink-0 items-center text-muted">
+                        {e.video_link ? (
+                          <a href={e.video_link} target="_blank" rel="noreferrer" className="px-1.5 py-1 md:px-2 text-navy" title={e.video_link} aria-label="Open video">▶</a>
+                        ) : (
+                          <span className="px-1.5 py-1 md:px-2 text-line" title="No video link">–</span>
                         )}
-                      </FragmentRows>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        <button onClick={() => moveExercise(si, xi, -1)} className="px-1.5 py-1 md:px-2" aria-label="Move up">↑</button>
+                        <button onClick={() => moveExercise(si, xi, 1)} className="px-1.5 py-1 md:px-2" aria-label="Move down">↓</button>
+                        <button onClick={() => removeExercise(si, xi)} className="px-1.5 py-1 md:px-2" aria-label="Remove exercise">✕</button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 md:grid-cols-[4.5rem_8rem_6rem_1fr]">
+                      <Field label="Sets"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_sets: ev.target.value ? parseInt(ev.target.value, 10) || null : null })} /></Field>
+                      <Field label="Reps"><input className={g("reps")} value={e.prescribed_reps ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_reps: ev.target.value })} /></Field>
+                      <Field label="Rest"><input className={inp} value={e.prescribed_rest ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_rest: ev.target.value || null })} /></Field>
+                      <Field label="Weight" className="col-span-3 md:col-span-1"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></Field>
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-center">
+                      <input aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
+                      <input aria-label="Video link" className={inp} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
+                      <label className="flex items-center gap-1.5 text-xs text-muted">
+                        <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked })} />
+                        Ask for a video
+                      </label>
+                    </div>
+                    {e.coach_suggestion && (
+                      <p className="flex items-start justify-between gap-3 rounded-md bg-amber-tint px-2 py-1 text-xs text-ink">
+                        <span><b>Suggestion:</b> {e.coach_suggestion}</span>
+                        <button onClick={() => editExercise(si, xi, { coach_suggestion: null })} className="shrink-0 text-[#9A5419]">Dismiss</button>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
             <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2">
               <button onClick={() => editSession(si, { exercises: [...s.exercises, blankExercise(s.exercises.length)] })} className="text-sm font-medium text-navy">
                 + Add exercise
               </button>
-              <input className={`${inp} ml-auto max-w-md text-xs`} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
+              <div className="w-full md:ml-auto md:max-w-md">
+                <input className={inp} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
+              </div>
             </div>
           </Card>
         ))}
@@ -386,7 +365,7 @@ export default function WeekEditor({
                   <input className={inp} value={c.intensity ?? ""} onChange={(e) => set({ intensity: e.target.value || null })} placeholder="Zone 2" aria-label="Intensity" />
                   <input className={inp} value={c.work_rest ?? ""} onChange={(e) => set({ work_rest: e.target.value || null })} placeholder="Work:rest" aria-label="Work to rest" />
                   <input className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
-                  <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="text-sm text-muted" aria-label="Remove cardio">✕</button>
+                  <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="col-span-2 justify-self-end px-2 text-sm text-muted md:col-span-1" aria-label="Remove cardio">✕</button>
                 </div>
               );
             })}
@@ -456,9 +435,9 @@ export default function WeekEditor({
       </div>
 
       {/* Sticky action bar */}
-      <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/95 backdrop-blur md:left-56">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3 md:px-8">
-          <div className="mr-auto min-w-0 text-sm">
+      <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-white/95 backdrop-blur md:bottom-0 md:left-56">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 md:px-8 md:py-3">
+          <div className="mr-auto min-w-0 basis-full text-sm md:basis-auto md:flex-1">
             {error ? (
               <p className="text-red-700">{error}</p>
             ) : problems.length ? (
@@ -513,6 +492,11 @@ export default function WeekEditor({
   );
 }
 
-function FragmentRows({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+function Field({ label, className = "", children }: { label: string; className?: string; children: React.ReactNode }) {
+  return (
+    <label className={`flex min-w-0 flex-col gap-0.5 ${className}`}>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</span>
+      {children}
+    </label>
+  );
 }
