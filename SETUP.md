@@ -292,3 +292,18 @@ Then tell me, and I'll push a commit so they take effect.
 ## Later (not needed yet)
 
 - **Production database:** before the pilot, we create a second Supabase project. We run both migrations there (but **not** the seed) and point the live site at it. Staging stays for testing.
+
+## Sign-in emails: code + link that works in any browser (added 2026-11-30)
+
+Email links used to work only in the browser that asked for them, so a link
+opened from Mail (which opens Safari, not the Home Screen app) failed with
+"may have expired". In Supabase → Authentication → Emails, set the body of
+both **Magic Link** and **Confirm signup** to:
+
+```html
+<h2>Sign in to StrongM8</h2>
+<p>Your sign-in code: <strong style="font-size:22px;letter-spacing:4px">{{ .Token }}</strong></p>
+<p>Type it into the app, or <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">tap here to sign in</a>.</p>
+```
+
+Check Authentication → URL Configuration → Site URL is `https://app.strongm8.com`.

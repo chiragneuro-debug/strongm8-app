@@ -13,6 +13,8 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   // provider's review account). Everyone else uses Google or an email link.
   const [withPassword, setWithPassword] = useState(false);
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
 
   const redirectTo = () => `${window.location.origin}/auth/callback`;
 
@@ -63,16 +65,51 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
     window.location.href = "/";
   }
 
+  // The 6-digit code in the email: works even when the link opens in another
+  // browser (e.g. Mail opens Safari, not the app on the Home Screen).
+  async function handleCode(e: React.FormEvent) {
+    e.preventDefault();
+    setChecking(true);
+    setError(null);
+    const supabase = createClient();
+    const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: "email" });
+    if (error) {
+      setChecking(false);
+      setError("That code didn't work. Check it, or ask for a new email.");
+      return;
+    }
+    await supabase.rpc("link_account");
+    window.location.href = "/";
+  }
+
   if (status === "sent") {
     return (
       <div className="rounded-2xl border border-line bg-white p-5 text-center">
         <p className="font-medium text-ink">Check your email</p>
         <p className="mt-1 text-sm text-muted">
           We sent a sign-in link to <span className="text-ink">{email}</span>.
-          Open it on this phone and you&apos;ll land back here, signed in.
+          Type the code from the email here, or open the link on this device.
         </p>
+        <form onSubmit={handleCode} className="mt-4 flex flex-col gap-2">
+          <label htmlFor="code" className="sr-only">Code from the email</label>
+          <input
+            id="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6,10}"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            placeholder="Code from the email"
+            className="rounded-xl border border-line bg-white px-4 py-3 text-center text-lg tracking-[0.3em] outline-none focus:border-navy"
+          />
+          <button type="submit" disabled={checking || code.length < 6} className="rounded-xl bg-navy px-4 py-3 text-base font-medium text-white disabled:opacity-60">
+            {checking ? "Checking…" : "Sign in"}
+          </button>
+        </form>
+        {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
         <button
-          onClick={() => setStatus("idle")}
+          onClick={() => { setStatus("idle"); setCode(""); setError(null); }}
           className="mt-4 text-sm text-navy underline underline-offset-2"
         >
           Use a different email

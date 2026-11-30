@@ -2,7 +2,7 @@ import Logo from "@/components/brand/logo";
 import LoginForm from "./login-form";
 
 const ERRORS: Record<string, string> = {
-  auth: "That sign-in link didn't work — it may have expired. Try again below.",
+  auth: "That sign-in link didn't work. It may have expired, or been opened in a different browser from the one you asked for it in. Ask for a new one below and type the code from the email into this screen.",
 };
 
 export default function LoginPage({
