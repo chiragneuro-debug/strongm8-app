@@ -42,7 +42,18 @@ export default async function CoachClientsPage() {
   );
   const active = clients.filter((c) => c.status === "in_progress" || c.status === "at_risk").length;
   const today = new Date().toISOString().slice(0, 10);
-  const push = await needsAPush(today);
+  const [push, { data: drafts }] = await Promise.all([
+    needsAPush(today),
+    supabase
+      .from("ai_drafts")
+      .select("id, kind, client_id, created_at, clients ( name ), weeks ( week_number )")
+      .eq("status", "proposed")
+      .in("kind", ["weekly_summary", "profile"])
+      .order("created_at", { ascending: false })
+      .limit(50),
+  ]);
+  type DraftRow = { id: string; kind: string; client_id: string; created_at: string; clients: { name: string } | null; weeks: { week_number: number } | null };
+  const toReview = (drafts ?? []) as unknown as DraftRow[];
 
   return (
     <>
@@ -59,6 +70,25 @@ export default async function CoachClientsPage() {
           </div>
         }
       />
+
+      {toReview.length > 0 && (
+        <Card className="mb-4">
+          <SectionTitle aside={<span className="text-xs text-muted">Drafted by AI, not yet published</span>}>Drafts to review</SectionTitle>
+          <ul className="divide-y divide-line">
+            {toReview.map((d) => (
+              <li key={d.id} className="py-2">
+                <Link
+                  href={d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}` : `/coach/clients/${d.client_id}?tab=athlete`}
+                  className="font-semibold text-navy hover:underline"
+                >
+                  {d.clients?.name}
+                </Link>
+                <span className="text-sm text-ink"> · {d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note` : "4-week review"}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {push.length > 0 && (
         <Card className="mb-4">

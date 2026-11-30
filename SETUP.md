@@ -318,6 +318,8 @@ Check Authentication → URL Configuration → Site URL is `https://app.strongm8
 3. **Vercel** → strongm8-app → Settings → Environment Variables: add `ANTHROPIC_API_KEY` (Production) with that key.
 4. Tell Claude, who pushes a commit so it takes effect.
 
-What runs on its own: call prep (hourly cron, for calls 1–14 hours away) and the
-"Needs a push" list on the Clients page (rules, no AI). Week reviews, weekly notes
-and 4-week reviews run when you press their buttons. Model: Claude Opus 5.5.
+What runs on its own: call prep (hourly cron, for calls 1–14 hours away), the
+"Needs a push" list on the Clients page (rules, no AI), and, when you publish a new
+week, the weekly note for the week that just ended plus the 4-week review if a block
+has finished (you get a push/email to review each; also listed under "Drafts to review"
+on the Clients page). Week reviews run on their button. Model: Claude Opus 5.5.

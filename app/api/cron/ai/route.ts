@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep } from "@/lib/ai/tasks";
+import { catchUpPublished } from "@/lib/ai/auto";
 
-// Hourly (vercel.json): call prep for booked calls starting in the next
-// 1-14 hours that don't have one yet, so it's ready the evening before a
-// morning call. A few at a time; anything missed is picked up next hour.
+// Hourly (vercel.json):
+//  - call prep for booked calls starting in the next 1-14 hours that don't
+//    have one yet, so it's ready the evening before a morning call
+//  - catch-up for weeks published in the last 2 days: weekly note and
+//    4-week review drafts that didn't get made when the week was published
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -17,11 +20,16 @@ export async function GET(req: Request) {
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY missing" }, { status: 500 });
 
+  const [prep, catchUp] = await Promise.all([callPrep(admin), catchUpPublished(admin)]);
+  return NextResponse.json({ ...prep, afterPublish: catchUp });
+}
+
+async function callPrep(admin: NonNullable<ReturnType<typeof createAdminClient>>) {
   const from = new Date(Date.now() + 3600000).toISOString();
   const to = new Date(Date.now() + 14 * 3600000).toISOString();
   const { data: bookings } = await admin.from("bookings").select("id").eq("status", "booked").gte("starts_at", from).lte("starts_at", to).order("starts_at");
   const ids = (bookings ?? []).map((b) => b.id as string);
-  if (!ids.length) return NextResponse.json({ prepared: 0 });
+  if (!ids.length) return { prepared: 0, errors: [] as string[] };
   const { data: done } = await admin.from("ai_drafts").select("booking_id, status, created_at").eq("kind", "call_prep").in("booking_id", ids);
   // Skip calls already prepared, being prepared, or that failed in the last 3 hours
   const skip = new Set(
@@ -29,8 +37,8 @@ export async function GET(req: Request) {
   );
   const todo = ids.filter((id) => !skip.has(id)).slice(0, 4);
   const results = await Promise.allSettled(todo.map((id) => draftCallPrep(admin, id)));
-  return NextResponse.json({
+  return {
     prepared: results.filter((r) => r.status === "fulfilled").length,
     errors: results.flatMap((r) => (r.status === "rejected" ? [String(r.reason).slice(0, 200)] : [])),
-  });
+  };
 }

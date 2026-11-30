@@ -594,6 +594,8 @@ export default function WeekEditor({
                   await save();
                   await approveWeek(w.id, clientId, w.week_number);
                   if (aiReview?.status === "proposed") await decideDraft(aiReview.id, "approved", aiDone).catch(() => {});
+                  // Start the weekly note (and 4-week review if due) in the background; Chirag is notified when ready
+                  fetch("/api/ai", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "after_publish", weekId: w.id }) }).catch(() => {});
                   // Push (or email) the client that their week is ready
                   await notifyWeekLive(w.id).catch(() => {});
                 })
