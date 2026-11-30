@@ -461,7 +461,8 @@ def parse_weight_tracking(g):
     day_cols = None
     for r in range(min(len(g), 6)):
         cells = row_text(g, r)
-        cols = [i for i, x in enumerate(cells) if norm(x) in DAYS]
+        # "Monday", or "Tuesday 31-03" when the client typed dates into the header
+        cols = [i for i, x in enumerate(cells) if norm(x) in DAYS or (norm(x).split(" ")[0] in DAYS and len(norm(x).split(" ")) > 1)]
         if len(cols) == 7:
             day_cols = cols
             break
