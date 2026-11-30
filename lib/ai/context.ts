@@ -28,7 +28,8 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
 export async function loadWeeks(admin: Admin, clientId: string) {
   const { data: prog } = await admin.from("programs").select("id").eq("client_id", clientId).eq("is_active", true).maybeSingle();
   if (!prog) return [] as WeekFull[];
-  const { data } = await admin.from("weeks").select(WEEK_SELECT).eq("program_id", prog.id).order("week_number");
+  const { data, error } = await admin.from("weeks").select(WEEK_SELECT).eq("program_id", prog.id).order("week_number");
+  if (error) throw new Error(`Couldn't load the program weeks: ${error.message}`);
   const weeks = (data ?? []) as unknown as WeekFull[];
   for (const w of weeks) {
     w.sessions.sort(byOrder);
@@ -52,11 +53,12 @@ export type ContextOpts = {
 };
 
 export async function buildContext(admin: Admin, clientId: string, opts: ContextOpts = {}) {
-  const { data: c } = await admin
+  const { data: c, error: cErr } = await admin
     .from("clients")
-    .select("id, name, status, phase, training_status, nutrition_phase, current_week, weight_unit, timezone, date_of_birth, sex, target_weight, main_goal, start_date, profession, location, restrictions")
+    .select("id, name, status, phase, training_status, nutrition_phase, current_week, weight_unit, timezone, date_of_birth, sex, target_weight, main_goal, start_date, profession, location")
     .eq("id", clientId)
     .single();
+  if (cErr) throw new Error(`Couldn't load the client: ${cErr.message}`);
   if (!c) throw new Error("Client not found.");
 
   const weeks = await loadWeeks(admin, clientId);
@@ -91,6 +93,12 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
 
+  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template"];
+  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl].forEach((r, i) => {
+    const err = (r as { error?: { message: string } | null }).error;
+    if (err) throw new Error(`Couldn't load ${names[i]}: ${err.message}`);
+  });
+
   const L: string[] = [];
   const push = (s = "") => L.push(s);
 
@@ -104,9 +112,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   push("\n## Health register (never program around these; respect every one)");
   const rs = (restr.data ?? []) as { condition: string; status: string; programming_notes: string | null; last_confirmed: string | null }[];
-  if (c.restrictions) push(`- (older note) ${clean(c.restrictions)}`);
   if (rs.length) for (const r of rs) push(`- ${r.condition} [${r.status}${r.last_confirmed ? `, confirmed ${r.last_confirmed}` : ""}]${r.programming_notes ? `: ${clean(r.programming_notes)}` : ""}`);
-  else if (!c.restrictions) push("- None recorded.");
+  else push("- None recorded.");
 
   push("\n## Goals");
   const gs = (goals.data ?? []) as { description: string; target_value: string | null; status: string; horizon: string | null; category: string | null }[];
