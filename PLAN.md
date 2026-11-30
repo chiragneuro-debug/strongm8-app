@@ -164,7 +164,7 @@ Gaps to fix before building on it:
 - Webhooks update Paid Till automatically. A renewal reminder goes out a few days before. Overdue clients show in your console.
 - As built: links to the Razorpay subscriptions clients already have (synced by email). Card subscriptions move to a new price automatically at the first renewal on or after its date. UPI Autopay can't be changed by Razorpay, so UPI clients approve a new amount in the app (banner from 3 weeks before; the old autopay is stopped automatically). Overdue clients get a Pay now banner and keep access. Reminders go out only when a client has to act; no routine weekly reminders, since UPI and cards already send their own pre-debit notices.
 
-### Phase 8 — AI assistant coach, coach side only (≈2–3 weeks)
+### Phase 8 — AI assistant coach, coach side only (≈2–3 weeks) — built 2026-11-30, awaiting migration 0011 + ANTHROPIC_API_KEY
 - Your existing rules become server-side logic using the Claude API. They're the ones in the assistant-coach plugin:
   - template-based progression
   - 2-for-2
@@ -179,6 +179,7 @@ Gaps to fix before building on it:
   - **"Needs a push" flags:** logging gaps, falling feedback scores, missed calls, overdue retests
   - **Call prep summaries** before each booked call
 - Every output is a draft in `ai_drafts`. Clients only ever see what you approved.
+- **As built (2026-11-30):** Claude Opus 5.5 via the Anthropic SDK, structured JSON outputs, server-side refusal fallback on. Chirag's choices: call prep automatic (hourly cron, 1–14 h before a booked call) and "Needs a push" rule-based on the Clients page; week review, weekly note and 4-week review on buttons. Approved weekly note → client's Progress screen + notification (table `weekly_notes`). Chat (14 days) and coach notes are included in what Claude sees. Week review: Progress/Hold/Deload/Changed per exercise, cardio and mobility drill, each with Apply/Dismiss in the week editor.
 
 ### Phase 9 — Waitlist & onboarding in the app (≈2 weeks)
 - Your website form posts leads into the app's waitlist, oldest first, with a capacity view against your 40-client target.

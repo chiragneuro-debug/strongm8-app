@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { Card, PageHeader, Pill } from "@/components/ui";
+import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
+import { needsAPush } from "@/lib/flags";
 
 const STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = {
   in_progress: { label: "In progress", tone: "navy" },
@@ -41,6 +42,7 @@ export default async function CoachClientsPage() {
   );
   const active = clients.filter((c) => c.status === "in_progress" || c.status === "at_risk").length;
   const today = new Date().toISOString().slice(0, 10);
+  const push = await needsAPush(today);
 
   return (
     <>
@@ -57,6 +59,20 @@ export default async function CoachClientsPage() {
           </div>
         }
       />
+
+      {push.length > 0 && (
+        <Card className="mb-4">
+          <SectionTitle aside={<span className="text-xs text-muted">Worked out from their logs, check-ins and calls</span>}>Needs a push</SectionTitle>
+          <ul className="divide-y divide-line">
+            {push.map((f) => (
+              <li key={f.clientId} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
+                <Link href={`/coach/clients/${f.clientId}?tab=athlete`} className="w-44 shrink-0 font-semibold text-navy hover:underline">{f.name}</Link>
+                <span className="text-sm text-ink">{f.signals.join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {clients.length === 0 ? (
         <Card className="text-center text-sm text-muted">No clients yet. They&apos;re imported in Phase 3.</Card>

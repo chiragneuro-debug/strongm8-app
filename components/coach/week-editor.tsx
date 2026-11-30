@@ -6,6 +6,9 @@ import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, t
 import { notifyWeekLive } from "@/app/actions/chat";
 import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
+import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
+import { decideDraft } from "@/app/actions/ai";
+import type { WeekReview } from "@/lib/ai/tasks";
 
 type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
@@ -38,6 +41,7 @@ export default function WeekEditor({
   library,
   draftNotes,
   loggedExerciseIds,
+  aiReview,
 }: {
   clientId: string;
   clientName: string;
@@ -50,6 +54,7 @@ export default function WeekEditor({
   library: LibItem[];
   draftNotes: { id: string; body: string }[];
   loggedExerciseIds: string[];
+  aiReview: AiDraft<WeekReview> | null;
 }) {
   const router = useRouter();
   const [w, setW] = useState<EditableWeek>(initial);
@@ -57,6 +62,11 @@ export default function WeekEditor({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState(draftNotes);
+  // AI suggestions the coach has applied or dismissed (by item id)
+  const [aiDone, setAiDone] = useState<Record<string, "applied" | "dismissed">>({});
+  const review = aiReview?.status === "proposed" || aiReview?.status === "approved" ? aiReview.payload : null;
+  const aiFor = <T extends { id: string }>(list: T[] | undefined, id: string) => (aiDone[id] === "dismissed" ? undefined : list?.find((x) => x.id === id));
+  const mark = (id: string, v: "applied" | "dismissed") => setAiDone((m) => ({ ...m, [id]: v }));
   const original = useMemo(
     () => ({
       sessionIds: initial.sessions.map((s) => s.id),
@@ -167,6 +177,41 @@ export default function WeekEditor({
             </div>
           ))}
         </div>
+      )}
+
+      {!live && (
+        <Card className="mb-4">
+          <SectionTitle aside={aiReview && !isStuck(aiReview) && aiReview.status !== "running" ? <span className="text-xs text-muted">{when(aiReview.created_at)}</span> : undefined}>AI review</SectionTitle>
+          {!aiReview || isStuck(aiReview) || aiReview.status === "failed" ? (
+            <div className="flex flex-col gap-2">
+              {aiReview?.status === "failed" && <p className="text-sm text-red-700">Last try failed: {aiReview.error}</p>}
+              {aiReview && isStuck(aiReview) && <p className="text-sm text-red-700">The last review didn&apos;t finish.</p>}
+              <p className="text-sm text-muted">Claude compares this draft with what {clientName.split(/\s+/)[0]} logged, their check-ins, chat and health register, then suggests Progress, Hold, Deload or a change for every exercise, cardio session and mobility drill. Nothing changes until you press Apply.</p>
+              <AiButton body={{ kind: "week_plan", weekId: w.id }} label="Ask AI to review this draft" disabled={dirty} disabledReason={dirty ? "Save your changes first, so the review sees them." : undefined} />
+            </div>
+          ) : aiReview.status === "running" ? (
+            <p className="text-sm text-muted">Claude is reviewing this draft. Refresh the page in a minute or two.</p>
+          ) : review ? (
+            <div className="flex flex-col gap-3">
+              <p className="whitespace-pre-line text-sm text-ink">{review.overall}</p>
+              {review.flags.length > 0 && (
+                <div className="rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9A5419]">Check these</p>
+                  <Bullets items={review.flags} />
+                </div>
+              )}
+              {review.client_note && (
+                <div className="rounded-lg bg-paper px-3 py-2 text-sm">
+                  <p className="text-xs font-semibold text-muted">Suggested &ldquo;New this week&rdquo; note</p>
+                  <p className="text-ink">{review.client_note}</p>
+                  <button onClick={() => edit((d) => ({ ...d, client_note: review.client_note }))} className="mt-1 text-xs font-semibold text-navy">Use this note</button>
+                </div>
+              )}
+              <p className="text-xs text-muted">Suggestions sit under each item below. Apply fills in the values; you still save and approve as usual.</p>
+              <AiButton body={{ kind: "week_plan", weekId: w.id }} label="Review again" variant="link" disabled={dirty} disabledReason={dirty ? "Save first." : undefined} />
+            </div>
+          ) : null}
+        </Card>
       )}
 
       <div className="flex flex-col gap-4">
@@ -322,6 +367,36 @@ export default function WeekEditor({
                         <button onClick={() => editExercise(si, xi, { coach_suggestion: null })} className="shrink-0 text-[#9A5419]">Dismiss</button>
                       </p>
                     )}
+                    {(() => {
+                      const a = live ? undefined : aiFor(review?.exercises, e.id);
+                      if (!a) return null;
+                      const changes = [
+                        a.swap_to && `swap to ${a.swap_to}`,
+                        a.sets != null && a.sets !== e.prescribed_sets && `${a.sets} sets`,
+                        a.reps && a.reps !== e.prescribed_reps && `${a.reps} reps`,
+                        a.weight && a.weight !== e.prescribed_weight && a.weight,
+                        a.rest && a.rest !== e.prescribed_rest && `rest ${a.rest}`,
+                      ].filter(Boolean) as string[];
+                      return (
+                        <AiSuggestion
+                          verdict={a.verdict}
+                          reasoning={a.reasoning}
+                          changes={changes}
+                          applied={aiDone[e.id] === "applied"}
+                          onApply={() => {
+                            if (a.swap_to) pickName(si, xi, a.swap_to);
+                            editExercise(si, xi, {
+                              ...(a.sets != null ? { prescribed_sets: a.sets } : {}),
+                              ...(a.reps ? { prescribed_reps: a.reps } : {}),
+                              ...(a.weight ? { prescribed_weight: a.weight } : {}),
+                              ...(a.rest ? { prescribed_rest: a.rest } : {}),
+                            });
+                            mark(e.id, "applied");
+                          }}
+                          onDismiss={() => mark(e.id, "dismissed")}
+                        />
+                      );
+                    })()}
                   </li>
                 );
               })}
@@ -355,8 +430,11 @@ export default function WeekEditor({
             {w.cardio.map((c, i) => {
               const p = new Set(preview.cardio[i]?.progressed_fields ?? []);
               const set = (patch: Partial<typeof c>) => edit((d) => ({ ...d, cardio: d.cardio.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+              const a = live ? undefined : aiFor(review?.cardio, c.id);
+              const cChanges = a ? ([a.duration && a.duration !== c.duration && a.duration, a.intensity && a.intensity !== c.intensity && a.intensity].filter(Boolean) as string[]) : [];
               return (
-                <div key={c.id} className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto]">
+                <div key={c.id} className="flex flex-col gap-1">
+                <div className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto]">
                   <select className={inp} value={c.day_number ?? ""} onChange={(e) => set({ day_number: e.target.value ? Number(e.target.value) : null })} aria-label="Day">
                     <option value="">Any day</option>
                     {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>Day {n}</option>)}
@@ -367,6 +445,20 @@ export default function WeekEditor({
                   <input className={inp} value={c.work_rest ?? ""} onChange={(e) => set({ work_rest: e.target.value || null })} placeholder="Work:rest" aria-label="Work to rest" />
                   <input className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
                   <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="col-span-2 justify-self-end px-2 text-sm text-muted md:col-span-1" aria-label="Remove cardio">✕</button>
+                </div>
+                {a && (
+                  <AiSuggestion
+                    verdict={a.verdict}
+                    reasoning={a.reasoning}
+                    changes={cChanges}
+                    applied={aiDone[c.id] === "applied"}
+                    onApply={() => {
+                      set({ ...(a.duration ? { duration: a.duration } : {}), ...(a.intensity ? { intensity: a.intensity } : {}) });
+                      mark(c.id, "applied");
+                    }}
+                    onDismiss={() => mark(c.id, "dismissed")}
+                  />
+                )}
                 </div>
               );
             })}
@@ -389,8 +481,11 @@ export default function WeekEditor({
                   if (m.set_label !== set) return null;
                   const p = new Set(preview.mobility[i]?.progressed_fields ?? []);
                   const upd = (patch: Partial<typeof m>) => edit((d) => ({ ...d, mobility: d.mobility.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
+                  const a = live ? undefined : aiFor(review?.mobility, m.id);
+                  const mChanges = a ? ([a.swap_to && `swap to ${a.swap_to}`, a.sets != null && a.sets !== m.sets && `${a.sets} sets`, a.reps && a.reps !== m.reps && a.reps].filter(Boolean) as string[]) : [];
                   return (
-                    <div key={m.id} className="grid grid-cols-[1fr_3rem_5rem_auto] gap-1.5">
+                    <div key={m.id} className="flex flex-col gap-1">
+                    <div className="grid grid-cols-[1fr_3rem_5rem_auto] gap-1.5">
                       <input
                         className={inp}
                         list="lib-Mobility"
@@ -404,6 +499,25 @@ export default function WeekEditor({
                       <input className={inpG(p.has("sets"))} value={m.sets ?? ""} onChange={(e) => upd({ sets: e.target.value ? parseInt(e.target.value, 10) || null : null })} aria-label="Sets" />
                       <input className={inpG(p.has("reps"))} value={m.reps ?? ""} onChange={(e) => upd({ reps: e.target.value || null })} aria-label="Reps or hold" />
                       <button onClick={() => edit((d) => ({ ...d, mobility: d.mobility.filter((_, j) => j !== i) }))} className="text-sm text-muted" aria-label="Remove drill">✕</button>
+                    </div>
+                    {a && (
+                      <AiSuggestion
+                        verdict={a.verdict}
+                        reasoning={a.reasoning}
+                        changes={mChanges}
+                        applied={aiDone[m.id] === "applied"}
+                        onApply={() => {
+                          const lib = a.swap_to ? libByName.get(a.swap_to.trim().toLowerCase()) : undefined;
+                          upd({
+                            ...(a.swap_to ? { exercise_name: a.swap_to, video_link: lib?.video_url ?? null } : {}),
+                            ...(a.sets != null ? { sets: a.sets } : {}),
+                            ...(a.reps ? { reps: a.reps } : {}),
+                          });
+                          mark(m.id, "applied");
+                        }}
+                        onDismiss={() => mark(m.id, "dismissed")}
+                      />
+                    )}
                     </div>
                   );
                 })}
@@ -479,6 +593,7 @@ export default function WeekEditor({
                 run("approve", async () => {
                   await save();
                   await approveWeek(w.id, clientId, w.week_number);
+                  if (aiReview?.status === "proposed") await decideDraft(aiReview.id, "approved", aiDone).catch(() => {});
                   // Push (or email) the client that their week is ready
                   await notifyWeekLive(w.id).catch(() => {});
                 })

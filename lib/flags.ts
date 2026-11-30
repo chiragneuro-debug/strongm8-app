@@ -1,0 +1,74 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+
+// "Needs a push": rule-based signals for active clients, worked out fresh
+// each time the coach opens the Clients page. No AI involved.
+
+export type PushFlag = { clientId: string; name: string; signals: string[] };
+
+const day = (iso: string) => iso.slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+
+export async function needsAPush(today = new Date().toISOString().slice(0, 10)): Promise<PushFlag[]> {
+  const sb = createClient();
+  const { data: clients } = await sb.from("clients").select("id, name, start_date").in("status", ["in_progress", "at_risk"]);
+  const list = (clients ?? []) as { id: string; name: string; start_date: string | null }[];
+  if (!list.length) return [];
+  const ids = list.map((c) => c.id);
+  const since60 = new Date(Date.parse(today) - 60 * 86400000).toISOString();
+  const since21 = new Date(Date.parse(today) - 21 * 86400000).toISOString();
+
+  const [feedback, bookings, retests, lastLogs] = await Promise.all([
+    sb.from("weekly_feedback").select("client_id, submitted_at, performance, sleep, energy").in("client_id", ids).gte("submitted_at", since60).order("submitted_at"),
+    sb.from("bookings").select("client_id, status, starts_at").in("client_id", ids).gte("starts_at", since21).order("starts_at"),
+    sb.from("assessment_retest_due").select("client_id, retest_due_on").in("client_id", ids),
+    Promise.all(
+      list.map(async (c) => {
+        const [s, w, n] = await Promise.all([
+          sb.from("logged_sets").select("session_date").eq("client_id", c.id).order("session_date", { ascending: false }).limit(1).maybeSingle(),
+          sb.from("weight_logs").select("log_date").eq("client_id", c.id).order("log_date", { ascending: false }).limit(1).maybeSingle(),
+          sb.from("nutrition_logs").select("log_date").eq("client_id", c.id).order("log_date", { ascending: false }).limit(1).maybeSingle(),
+        ]);
+        const dates = [s.data?.session_date, w.data?.log_date, n.data?.log_date].filter(Boolean) as string[];
+        return [c.id, dates.sort().pop() ?? null] as const;
+      })
+    ),
+  ]);
+  const last = new Map(lastLogs);
+
+  const out: PushFlag[] = [];
+  for (const c of list) {
+    const signals: string[] = [];
+    // 1. Logging gap
+    const l = last.get(c.id);
+    if (!l) {
+      if (c.start_date && c.start_date < today) signals.push("Nothing logged yet");
+    } else {
+      const gap = daysBetween(l, today);
+      if (gap >= 3) signals.push(`Nothing logged for ${gap} days`);
+    }
+    // 2. Falling check-in scores (performance, sleep, energy) over the last 3 check-ins
+    const fb = ((feedback.data ?? []) as { client_id: string; submitted_at: string; performance: number | null; sleep: number | null; energy: number | null }[]).filter((f) => f.client_id === c.id);
+    const score = (f: (typeof fb)[number]) => {
+      const v = [f.performance, f.sleep, f.energy].filter((x): x is number => x != null).map(Number);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    const scores = fb.map(score).filter((x): x is number => x != null).slice(-3);
+    if (scores.length === 3 && scores[2] < scores[1] && scores[1] < scores[0]) signals.push(`Check-in scores falling 2 weeks running (${scores.map((x) => x.toFixed(1)).join(" → ")})`);
+    else if (scores.length && scores[scores.length - 1] <= 2) signals.push(`Low check-in scores last week (${scores[scores.length - 1].toFixed(1)} of 5)`);
+    const lastFb = fb[fb.length - 1];
+    if (fb.length && lastFb && daysBetween(day(lastFb.submitted_at), today) > 10) signals.push(`No check-in for ${daysBetween(day(lastFb.submitted_at), today)} days`);
+    // 3. Missed or cancelled calls with nothing rebooked
+    const bk = ((bookings.data ?? []) as { client_id: string; status: string; starts_at: string }[]).filter((b) => b.client_id === c.id);
+    const missed = bk.filter((b) => (b.status === "no_show" || b.status === "cancelled") && b.starts_at < new Date().toISOString());
+    const lastMissed = missed[missed.length - 1];
+    if (lastMissed && !bk.some((b) => b.status === "booked" && b.starts_at > lastMissed.starts_at))
+      signals.push(`${lastMissed.status === "no_show" ? "Missed" : "Cancelled"} call on ${day(lastMissed.starts_at)}, nothing rebooked`);
+    // 4. Retest overdue
+    const rt = ((retests.data ?? []) as { client_id: string; retest_due_on: string | null }[]).find((r) => r.client_id === c.id);
+    if (rt?.retest_due_on && rt.retest_due_on < today) signals.push(`Fitness retest overdue since ${rt.retest_due_on}`);
+
+    if (signals.length) out.push({ clientId: c.id, name: c.name, signals });
+  }
+  return out.sort((a, b) => b.signals.length - a.signals.length || a.name.localeCompare(b.name));
+}

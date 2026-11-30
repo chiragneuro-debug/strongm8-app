@@ -35,7 +35,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
     sb.from("booking_settings").select("available_title, slot_step_minutes, max_days_ahead").maybeSingle(),
     sb
       .from("bookings")
-      .select("id, call_type, starts_at, meet_link, clients ( name )")
+      .select("id, client_id, call_type, starts_at, meet_link, clients ( name )")
       .eq("status", "booked")
       .gt("ends_at", new Date().toISOString())
       .order("starts_at")
@@ -57,7 +57,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
     }
   }
 
-  type B = { id: string; call_type: string; starts_at: string; meet_link: string | null; clients: { name: string } | null };
+  type B = { id: string; client_id: string; call_type: string; starts_at: string; meet_link: string | null; clients: { name: string } | null };
   const label = (code: string) => (types as CallType[] | null)?.find((t) => t.code === code)?.label ?? code;
 
   return (
@@ -101,7 +101,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
               {(bookings as unknown as B[]).map((b) => (
                 <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <div className="min-w-0">
-                    <p className="font-semibold text-ink">{b.clients?.name}</p>
+                    <a href={`/coach/clients/${b.client_id}#call-prep`} className="font-semibold text-navy hover:underline">{b.clients?.name}</a>
                     <p className="text-sm text-muted">
                       {label(b.call_type)} · {when(b.starts_at)}
                     </p>

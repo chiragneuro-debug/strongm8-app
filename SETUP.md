@@ -307,3 +307,17 @@ both **Magic Link** and **Confirm signup** to:
 ```
 
 Check Authentication → URL Configuration → Site URL is `https://app.strongm8.com`.
+
+## Phase 8: AI assistant coach (added 2026-11-30)
+
+1. **Run migration** `supabase/migrations/0011_ai.sql` in the Supabase SQL Editor.
+2. **Create an Anthropic API key**
+   - Go to console.anthropic.com and sign up / sign in with chirag@strongm8.com.
+   - Settings → Billing: add a card and buy some credit (e.g. US$25). Optionally set a monthly spend limit under Settings → Limits.
+   - Settings → API keys → Create key, name it "StrongM8 app". Copy it (shown once). Don't paste it anywhere else.
+3. **Vercel** → strongm8-app → Settings → Environment Variables: add `ANTHROPIC_API_KEY` (Production) with that key.
+4. Tell Claude, who pushes a commit so it takes effect.
+
+What runs on its own: call prep (hourly cron, for calls 1–14 hours away) and the
+"Needs a push" list on the Clients page (rules, no AI). Week reviews, weekly notes
+and 4-week reviews run when you press their buttons. Model: Claude Opus 5.5.

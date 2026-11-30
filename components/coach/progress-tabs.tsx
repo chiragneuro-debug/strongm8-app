@@ -6,6 +6,10 @@ import WeekReportView from "@/components/progress/week-report";
 import WeekPicker from "@/components/progress/week-picker";
 import ProfileView from "@/components/progress/profile";
 import BlockTargetsEditor from "@/components/coach/block-targets";
+import WeeklyNotePanel from "@/components/coach/weekly-note";
+import type { AiDraft } from "@/components/coach/ai";
+import type { ProfileReview, WeeklyNote } from "@/lib/ai/tasks";
+import ProfileReviewCard from "@/components/coach/profile-review";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -15,10 +19,25 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
   const chosen = data.weeks.find((w) => String(w.week_number) === week) ?? defaultReportWeek(data.weeks, today());
   const report = chosen ? weekReport(data, chosen.id) : null;
   if (!report) return <Card className="text-sm text-muted">No live weeks yet.</Card>;
+  const sb = createClient();
+  const [{ data: note }, { data: draft }] = await Promise.all([
+    sb.from("weekly_notes").select("body, published_at").eq("client_id", clientId).eq("week_id", report.week.id).maybeSingle(),
+    sb.from("ai_drafts").select("id, status, payload, error, created_at").eq("client_id", clientId).eq("week_id", report.week.id).eq("kind", "weekly_summary").in("status", ["running", "proposed", "failed"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const first = client.name.split(/\s+/)[0];
   return (
     <div className="mx-auto max-w-xl">
-      <p className="mb-2 text-sm text-muted">This is exactly what {client.name.split(/\s+/)[0]} sees under Progress for this week.</p>
       <WeekPicker weeks={data.weeks.map((w) => w.week_number)} selected={report.week.week_number} href={(n) => `/coach/clients/${clientId}?tab=progress&week=${n}`} />
+      <WeeklyNotePanel
+        key={report.week.id}
+        clientId={clientId}
+        clientFirst={first}
+        weekId={report.week.id}
+        weekNumber={report.week.week_number}
+        published={note}
+        draft={draft as AiDraft<WeeklyNote> | null}
+      />
+      <p className="mb-2 text-sm text-muted">Below is exactly what {first} sees under Progress for this week{note ? ", with the note above it" : ""}.</p>
       <WeekReportView r={report} unit={data.unit} coach />
     </div>
   );
@@ -28,9 +47,10 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 export async function CoachProfileTab({ clientId }: { clientId: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
-  const [{ data: lastMsg }, { data: bookings }] = await Promise.all([
+  const [{ data: lastMsg }, { data: bookings }, { data: review }] = await Promise.all([
     sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
+    sb.from("ai_drafts").select("id, status, payload, error, created_at").eq("client_id", clientId).eq("kind", "profile").in("status", ["running", "proposed", "failed"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const { data, client, assessments } = p;
   const weeks = [...data.weeks].sort((a, b) => a.week_number - b.week_number);
@@ -79,6 +99,13 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
         <ProfileView client={client} data={data} assessments={assessments} goals={p.goals} blockTargets={p.blockTargets} coach />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
+        <ProfileReviewCard
+          clientId={clientId}
+          draft={review as AiDraft<ProfileReview> | null}
+          currentBlock={latestBlock != null ? { fromWeek: latestBlock, items: p.blockTargets.filter((t) => t.from_week === latestBlock).map((t) => ({ id: t.id, description: t.description, status: t.status })) } : null}
+          nextFromWeek={latestBlock != null ? Math.max(latestBlock + 4, nextBlockStart) : nextBlockStart}
+          due={latestBlock == null || nextBlockStart >= latestBlock + 4}
+        />
         <BlockTargetsEditor
           clientId={clientId}
           defaultFromWeek={latestBlock ?? nextBlockStart}

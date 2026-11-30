@@ -9,6 +9,7 @@ import ProgramActions from "@/components/coach/program-actions";
 import WeeksList from "@/components/coach/weeks-list";
 import MediaTab from "@/components/coach/media-tab";
 import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-tabs";
+import CallPrepCard from "@/components/coach/call-prep";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
 const TABS = [
@@ -58,6 +59,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
           </Link>
         )}
       </div>
+
+      <CallPrepCard clientId={client.id} />
 
       <nav className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
         {TABS.map(([k, label]) => (

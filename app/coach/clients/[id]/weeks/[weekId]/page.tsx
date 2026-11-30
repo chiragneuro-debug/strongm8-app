@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getCoachClient, getFullWeek, getProgram } from "@/lib/coach";
 import type { EditableWeek, PrevWeekForCompare } from "@/lib/program-actions";
 import WeekEditor from "@/components/coach/week-editor";
+import type { AiDraft } from "@/components/coach/ai";
+import type { WeekReview } from "@/lib/ai/tasks";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -13,7 +15,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const prevRow = [...weeks].reverse().find((w) => w.week_number < week.week_number);
   const prevWeek = prevRow ? await getFullWeek(prevRow.id) : null;
 
-  const [{ data: library }, { data: notes }, { data: template }, loggedRes] = await Promise.all([
+  const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }] = await Promise.all([
     supabase.from("exercise_library").select("id, name, pattern, video_url, library_tab").order("name"),
     supabase.from("coach_notes").select("id, body").eq("week_id", week.id).eq("kind", "suggestion").is("resolved_at", null),
     week.template_id ? supabase.from("templates").select("name").eq("id", week.template_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -23,6 +25,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         ? supabase.from("logged_sets").select("exercise_prescription_id").in("exercise_prescription_id", ids)
         : Promise.resolve({ data: [] as { exercise_prescription_id: string }[] });
     })(),
+    supabase.from("ai_drafts").select("id, status, payload, error, created_at").eq("week_id", week.id).eq("kind", "week_plan").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const editable: EditableWeek = {
@@ -77,6 +80,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         library={library ?? []}
         draftNotes={(notes ?? []) as { id: string; body: string }[]}
         loggedExerciseIds={Array.from(new Set((loggedRes.data ?? []).map((r) => r.exercise_prescription_id)))}
+        aiReview={aiReview as AiDraft<WeekReview> | null}
       />
     </>
   );
