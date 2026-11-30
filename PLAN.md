@@ -158,7 +158,7 @@ Gaps to fix before building on it:
 
 **→ Pilot starts here (end of Phase 6, ≈ 12–14 weeks in).** Vishal, Chetan, Prajwal and Amar use the app while their Sheets keep running. Their histories are imported first in Phase 3. Every week, we check for anything that's worse than Sheets.
 
-### Phase 7 — Payments (≈1–2 weeks) — built 2026-11-29, awaiting your Razorpay setup
+### Phase 7 — Payments (≈1–2 weeks) — live 2026-11-30 (keys, webhook, sync done; all subscriptions matched). Still to see: first webhook renewal, first UPI approval (window opens 11 Dec)
 - One weekly Razorpay plan per currency: INR 1500 · CAD 24 · USD 18 · GBP 14 · EUR 15 · HKD 135. International payments are already enabled. Each client's currency is set on their record.
 - Price changes are dated, so 1 Jan 2027 is the first one on record. Everyone moves to the new rate at their first renewal on or after that date, and future price changes work the same way.
 - Webhooks update Paid Till automatically. A renewal reminder goes out a few days before. Overdue clients show in your console.
