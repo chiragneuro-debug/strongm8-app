@@ -164,7 +164,7 @@ Gaps to fix before building on it:
 - Webhooks update Paid Till automatically. A renewal reminder goes out a few days before. Overdue clients show in your console.
 - As built: links to the Razorpay subscriptions clients already have (synced by email). Card subscriptions move to a new price automatically at the first renewal on or after its date. UPI Autopay can't be changed by Razorpay, so UPI clients approve a new amount in the app (banner from 3 weeks before; the old autopay is stopped automatically). Overdue clients get a Pay now banner and keep access. Reminders go out only when a client has to act; no routine weekly reminders, since UPI and cards already send their own pre-debit notices.
 
-### Phase 8 — AI assistant coach, coach side only (≈2–3 weeks) — built 2026-11-30, awaiting migration 0011 + ANTHROPIC_API_KEY
+### Phase 8 — AI assistant coach, coach side only (≈2–3 weeks) — live 2026-11-30 (Chirag tested on the test client: works)
 - Your existing rules become server-side logic using the Claude API. They're the ones in the assistant-coach plugin:
   - template-based progression
   - 2-for-2
