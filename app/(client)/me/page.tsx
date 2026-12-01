@@ -4,7 +4,7 @@ import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import { MembershipCard } from "@/components/billing/client-billing";
 import { todayIn } from "@/lib/program";
 import Link from "next/link";
-import { TOUR_LIVE } from "@/lib/tour";
+import { tourOn } from "@/lib/tour";
 import SignOutButton from "@/components/sign-out-button";
 import PushSetup from "@/components/push-setup";
 import NotificationSettingsForm from "@/components/notification-settings";
@@ -64,7 +64,7 @@ export default async function MePage() {
 
         <NextCall clientId={client.id} timeZone={client.timezone} />
 
-        {TOUR_LIVE && <Link href="/me?tour=1" className="block">
+        {tourOn(viewer.client.name) && <Link href="/me?tour=1" className="block">
           <Card className="flex items-center justify-between">
             <span>
               <span className="block font-semibold text-ink">How the app works</span>

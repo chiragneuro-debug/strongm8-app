@@ -5,7 +5,7 @@ import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Suspense } from "react";
 import TourGate from "@/components/tour-gate";
-import { TOUR_LIVE } from "@/lib/tour";
+import { tourOn } from "@/lib/tour";
 
 const TABS: Tab[] = [
   { href: "/today", label: "Today", icon: "today" },
@@ -33,7 +33,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <AppRefresh />
       <TabBar tabs={tabs} />
       <Suspense fallback={null}>
-        <TourGate live={TOUR_LIVE} firstName={client.name.trim().split(/\s+/)[0]} />
+        <TourGate live={tourOn(client.name)} firstName={client.name.trim().split(/\s+/)[0]} />
       </Suspense>
     </>
   );
