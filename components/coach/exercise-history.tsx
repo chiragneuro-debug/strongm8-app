@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LineChart } from "@/components/charts";
 import type { HistPoint } from "@/lib/exercise-history";
 
@@ -51,7 +52,7 @@ export default function ExerciseHistory({ name, points, weeks, unit }: { name: s
           <path d="M3 16h14M5 13l3.5-4 3 2.5L16 6" />
         </svg>
       </button>
-      {open && (
+      {open && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 md:items-center" onClick={() => setOpen(false)}>
           <div role="dialog" aria-label={`${name}: last 4 weeks`} className="w-full max-w-md rounded-t-3xl bg-white p-4 pb-6 md:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-start justify-between gap-3">
@@ -100,7 +101,8 @@ export default function ExerciseHistory({ name, points, weeks, unit }: { name: s
               ))}
             </ul>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
