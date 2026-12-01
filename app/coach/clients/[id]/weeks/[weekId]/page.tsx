@@ -7,6 +7,7 @@ import WeekEditor from "@/components/coach/week-editor";
 import type { AiDraft } from "@/components/coach/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
 import { asQuestions } from "@/lib/checkin";
+import { exerciseHistory } from "@/lib/exercise-history";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -28,6 +29,22 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
     })(),
     supabase.from("ai_drafts").select("id, status, payload, error, created_at").eq("week_id", week.id).eq("kind", "week_plan").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
+
+  // History pop-up: each exercise over the last 4 live weeks before this one
+  const histWeeks = weeks.filter((x) => x.status === "live" && x.week_number < week.week_number).slice(-4);
+  const { data: histSessions } = histWeeks.length
+    ? await supabase.from("sessions").select("week_id, exercise_prescriptions ( id, exercise_name, prescribed_weight, added_by_client )").in("week_id", histWeeks.map((x) => x.id))
+    : { data: [] };
+  const hs = (histSessions ?? []) as { week_id: string; exercise_prescriptions: { id: string; exercise_name: string; prescribed_weight: string | null; added_by_client: boolean }[] }[];
+  const histIds = hs.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
+  const { data: histSets } = histIds.length
+    ? await supabase.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds").in("exercise_prescription_id", histIds)
+    : { data: [] };
+  const history = exerciseHistory(
+    histWeeks.map((x) => ({ week_number: x.week_number, exercises: hs.filter((s) => s.week_id === x.id).flatMap((s) => s.exercise_prescriptions) })),
+    (histSets ?? []) as Parameters<typeof exerciseHistory>[1],
+    (client.weight_unit as "kg" | "lb") ?? "kg"
+  );
 
   const editable: EditableWeek = {
     id: week.id,
@@ -83,6 +100,9 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         draftNotes={(notes ?? []) as { id: string; body: string }[]}
         loggedExerciseIds={Array.from(new Set((loggedRes.data ?? []).map((r) => r.exercise_prescription_id)))}
         aiReview={aiReview as AiDraft<WeekReview> | null}
+        history={history}
+        historyWeeks={histWeeks.map((x) => x.week_number)}
+        unit={client.weight_unit}
       />
     </>
   );

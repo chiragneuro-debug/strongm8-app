@@ -13,6 +13,9 @@ import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/
 import { decideDraft } from "@/app/actions/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
 import CheckinEditor from "@/components/coach/checkin-editor";
+import ExerciseHistory from "@/components/coach/exercise-history";
+import type { HistPoint } from "@/lib/exercise-history";
+import { videoKey } from "@/lib/video";
 
 type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
@@ -46,6 +49,9 @@ export default function WeekEditor({
   draftNotes,
   loggedExerciseIds,
   aiReview,
+  history = {},
+  historyWeeks = [],
+  unit = "kg",
 }: {
   clientId: string;
   clientName: string;
@@ -59,6 +65,10 @@ export default function WeekEditor({
   draftNotes: { id: string; body: string }[];
   loggedExerciseIds: string[];
   aiReview: AiDraft<WeekReview> | null;
+  /** Each exercise's last 4 live weeks, keyed by its loose name (lib/video videoKey) */
+  history?: Record<string, HistPoint[]>;
+  historyWeeks?: number[];
+  unit?: string;
 }) {
   const router = useRouter();
   const [w, setW] = useState<EditableWeek>(initial);
@@ -399,6 +409,9 @@ export default function WeekEditor({
                         />
                       </div>
                       <div className="ml-auto flex shrink-0 items-center text-muted">
+                        {e.exercise_name && history[videoKey(e.exercise_name)]?.length ? (
+                          <ExerciseHistory name={e.exercise_name} points={history[videoKey(e.exercise_name)]} weeks={historyWeeks} unit={unit} />
+                        ) : null}
                         {e.video_link ? (
                           <a href={e.video_link} target="_blank" rel="noreferrer" className="px-1.5 py-1 md:px-2 text-navy" title={e.video_link} aria-label="Open video">▶</a>
                         ) : (
