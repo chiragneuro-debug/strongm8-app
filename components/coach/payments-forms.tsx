@@ -50,7 +50,7 @@ export function SyncPanel({ clients }: { clients: { id: string; name: string }[]
         <ul className="mt-2 flex flex-col gap-2 text-sm">
           {unmatched.map((u) => (
             <li key={u.id} className="flex flex-wrap items-center gap-2">
-              <span className="min-w-[12rem] text-ink">{u.email ?? u.id} <span className="text-muted">({u.status}{u.method ? `, ${u.method}` : ""})</span></span>
+              <span className="min-w-[12rem] text-ink">{u.email || "No email on this subscription"} <span className="text-muted">({u.status}{u.method ? `, ${u.method}` : ""})</span><span className="block font-mono text-[11px] text-muted">{u.id}</span></span>
               <select className="rounded-lg border border-line px-2 py-1.5" value={pick[u.id] ?? ""} onChange={(e) => setPick({ ...pick, [u.id]: e.target.value })}>
                 <option value="">Link to…</option>
                 {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
