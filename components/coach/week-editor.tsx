@@ -567,7 +567,11 @@ export default function WeekEditor({
           </div>
           {!live && (
             <button
-              onClick={() => confirm("Delete this draft week?") && run("delete", () => deleteDraft(w.id), () => router.push(`/coach/clients/${clientId}?tab=program`))}
+              onClick={() => confirm("Delete this draft week?") && run("delete", () => deleteDraft(w.id), () => {
+                // replace + refresh: otherwise the Program tab shows a cached copy with the deleted draft still in it
+                router.replace(`/coach/clients/${clientId}?tab=program`);
+                router.refresh();
+              })}
               disabled={!!busy}
               className="text-sm text-muted"
             >
