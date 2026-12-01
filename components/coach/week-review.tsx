@@ -3,6 +3,7 @@ import { fmtSet } from "@/lib/logging";
 import { prescriptionLine } from "@/lib/program";
 import { Card, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
+import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 
 const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
 
@@ -240,6 +241,16 @@ export default function WeekReview({
                 <dd className="text-ink">{fb.anything_else as string}</dd>
               </div>
             ) : null}
+            {asQuestions(week.checkin_questions).map((q) => {
+              const a = asAnswers(fb.checkin_answers)[q.id];
+              const high = q.kind === "pain" && Number(a?.value) >= 5;
+              return (
+                <div key={q.id} className="md:col-span-2">
+                  <dt className="text-muted">Personal: {q.text}</dt>
+                  <dd className={`font-semibold ${high ? "text-[#9A5419]" : "text-ink"}`}>{answerText(q, a)}</dd>
+                </div>
+              );
+            })}
           </dl>
         )}
       </Card>

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
 import { coachUserIds, notifyUser } from "@/lib/notify";
-import { draftProfileReview, draftWeeklyNote } from "./tasks";
+import { draftProfileReview, draftWeeklyNote, reviewWeek, weekBasis, type WeekReview } from "./tasks";
 
 // What happens automatically once a new week is published:
 //  - the weekly progress note for the week that just ended is drafted
@@ -124,4 +124,37 @@ export async function catchUpPublished(admin: Admin) {
   for (const n of notes) if (!newest.has(n.client_id)) newest.set(n.client_id, n.week_id);
   const results = await Promise.allSettled(Array.from(newest.values()).map((id) => afterWeekPublished(admin, id)));
   return results.flatMap((r) => (r.status === "fulfilled" ? r.value : [`error: ${String(r.reason).slice(0, 200)}`]));
+}
+
+
+/**
+ * Hourly: a draft reviewed before last week was complete (week not over, or no
+ * check-in yet) is reviewed again once it is. At most 2 automatic re-runs per
+ * draft and 3 per hour. Chirag's edits are untouched: the review only suggests.
+ */
+export async function rereviewWhenComplete(admin: Admin) {
+  const done: string[] = [];
+  const { data: drafts, error } = await admin
+    .from("weeks")
+    .select("id, week_number, programs!inner ( client_id, is_active )")
+    .eq("status", "draft")
+    .eq("programs.is_active", true);
+  if (error) throw new Error(error.message);
+  for (const w of (drafts ?? []) as unknown as { id: string; week_number: number; programs: { client_id: string } }[]) {
+    if (done.length >= 3) break;
+    const { data: reviews } = await admin.from("ai_drafts").select("status, payload, created_at").eq("week_id", w.id).eq("kind", "week_plan").order("created_at", { ascending: false }).limit(5);
+    const list = (reviews ?? []) as { status: string; payload: WeekReview; created_at: string }[];
+    const latest = list[0];
+    if (!latest || latest.status !== "proposed" || !latest.payload?.basis || latest.payload.basis.complete) continue;
+    if (list.length >= 3) continue; // the first review + 2 automatic re-runs
+    const now = await weekBasis(admin, w.programs.client_id, latest.payload.basis.lastWeekId);
+    if (!now.complete) continue;
+    try {
+      await reviewWeek(admin, w.id);
+      done.push(`re-reviewed W${w.week_number}`);
+    } catch {
+      // try again next hour (the failed row counts toward the limit)
+    }
+  }
+  return done;
 }

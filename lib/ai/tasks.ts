@@ -19,7 +19,24 @@ export type WeekReview = {
   exercises: { id: string; verdict: "Progress" | "Hold" | "Deload" | "Changed"; reasoning: string; sets: number | null; reps: string | null; weight: string | null; rest: string | null; swap_to: string | null }[];
   cardio: { id: string; verdict: "Progress" | "Hold" | "Reduce" | "Changed"; reasoning: string; duration: string | null; intensity: string | null }[];
   mobility: { id: string; verdict: "Hold" | "Progress" | "Change"; reasoning: string; sets: number | null; reps: string | null; swap_to: string | null }[];
+  /** Personal check-in questions: keep, drop or add */
+  checkin?: { action: "keep" | "drop" | "add"; id: string | null; text: string; kind: "pain" | "yesno" | "text"; reason: string }[];
+  life_events?: LifeEventSuggestion[];
+  /** Set by the app, not the model: was last week complete when this ran? */
+  basis?: { complete: boolean; note: string; lastWeekId: string | null };
 };
+
+export type LifeEventSuggestion = { kind: string; label: string; starts_on: string; ends_on: string | null; source: string };
+const LIFE_EVENTS = arr(
+  obj({
+    kind: oneOf(["travel", "illness", "injury", "festival", "procedure", "work", "moved", "other"]),
+    label: str("Short, e.g. 'Trip to Goa', 'Fever', 'Diwali'."),
+    starts_on: str("YYYY-MM-DD"),
+    ends_on: nullableStr("YYYY-MM-DD, or null for one day / unknown."),
+    source: str("Where you saw it, e.g. 'chat 28 Nov', 'check-in W22'."),
+  }),
+  "Life events (travel, illness, injury, festivals, procedures, work stress, moving) mentioned in chat, check-ins or notes that are NOT already in the life events list. Only real, dated events. Empty if none."
+);
 
 const WEEK_SCHEMA: JsonSchema = obj({
   overall: str("3-6 short lines for Chirag: how last week went and the main changes you propose."),
@@ -59,6 +76,17 @@ const WEEK_SCHEMA: JsonSchema = obj({
     }),
     "One entry for every draft mobility drill."
   ),
+  checkin: arr(
+    obj({
+      action: oneOf(["keep", "drop", "add"]),
+      id: nullableStr("The existing question id for keep/drop, or null for add."),
+      text: str("The question as the client will read it (for keep/drop, copy the existing text)."),
+      kind: oneOf(["pain", "yesno", "text"]),
+      reason: str("One short reason."),
+    }),
+    "The draft's personal check-in questions (YOUR CHECK-IN THIS WEEK): one entry per existing question (keep or drop), plus adds for new concerns. Usually 2-4 in total, never more than 4."
+  ),
+  life_events: LIFE_EVENTS,
 });
 
 export type WeeklyNote = { note: string; for_chirag: string; flags: string[] };
@@ -68,7 +96,7 @@ const NOTE_SCHEMA: JsonSchema = obj({
   flags: arr(str(), "Concerns for Chirag (not for the client). Empty if none."),
 });
 
-export type CallPrep = { headline: string; since_last_call: string[]; wins: string[]; concerns: string[]; ask: string[]; decide: string[] };
+export type CallPrep = { headline: string; since_last_call: string[]; wins: string[]; concerns: string[]; ask: string[]; decide: string[]; life_events?: LifeEventSuggestion[] };
 const CALL_SCHEMA: JsonSchema = obj({
   headline: str("One line: how this client is doing right now."),
   since_last_call: arr(str(), "What happened since the last call: training, cardio, weight, food, check-in. 3-6 bullets."),
@@ -76,6 +104,7 @@ const CALL_SCHEMA: JsonSchema = obj({
   concerns: arr(str(), "Pain, skipped work, falling scores, restriction issues, payments, retests. 0-5."),
   ask: arr(str(), "Questions Chirag should ask on the call. 2-5."),
   decide: arr(str(), "Decisions to make on the call (e.g. progress a lift, change cardio, nutrition phase). 0-4."),
+  life_events: LIFE_EVENTS,
 });
 
 export type ProfileReview = { summary: string; block_review: { target: string; verdict: "met" | "partly" | "not_met"; evidence: string }[]; next_targets: string[]; flags: string[] };
@@ -98,13 +127,16 @@ async function runDraft<T>(
   ctxOpts: ContextOpts,
   task: string,
   schema: JsonSchema,
-  effort: "medium" | "high" = "high"
+  effort: "medium" | "high" = "high",
+  finalize: (data: T) => T = (d) => d
 ) {
   const { data: draft, error } = await admin.from("ai_drafts").insert({ ...row, status: "running", payload: {} }).select("id").single();
   if (error) throw new Error(error.message);
   try {
     const ctx = await buildContext(admin, row.client_id, ctxOpts);
-    const { data, usage, model } = await runJson<T>({ system: SYSTEM, context: ctx.text, task, schema, effort });
+    const out = await runJson<T>({ system: SYSTEM, context: ctx.text, task, schema, effort });
+    const { usage, model } = out;
+    const data = finalize(out.data);
     await admin.from("ai_drafts").update({ status: "proposed", payload: data as object, usage, model }).eq("id", draft.id);
     return { id: draft.id as string, data };
   } catch (e) {
@@ -120,13 +152,44 @@ export async function reviewWeek(admin: Admin, weekId: string) {
   if (!w) throw new Error("Week not found.");
   const clientId = (w.programs as unknown as { client_id: string }).client_id;
   const { data: prev } = await admin.from("weeks").select("id").eq("program_id", w.program_id).eq("status", "live").lt("week_number", w.week_number).order("week_number", { ascending: false }).limit(1).maybeSingle();
-  return runDraft<WeekReview>(
+  const basis = await weekBasis(admin, clientId, prev?.id ?? null);
+  const res = await runDraft<WeekReview>(
     admin,
     { client_id: clientId, kind: "week_plan", week_id: weekId },
     { focusWeekId: prev?.id, weeksBack: 4, draftWeekId: weekId, library: true },
-    `Review DRAFT Week ${w.week_number} for Chirag. Compare it with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so.`,
-    WEEK_SCHEMA
+    `Review DRAFT Week ${w.week_number} for Chirag. Compare it with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses).`,
+    WEEK_SCHEMA,
+    "high",
+    (data) => ({ ...data, basis })
   );
+  await saveSuggestedEvents(admin, clientId, res.data.life_events);
+  return res;
+}
+
+/** Is last week complete (week over, or client finished it, and check-in in)? */
+export async function weekBasis(admin: Admin, clientId: string, weekId: string | null): Promise<NonNullable<WeekReview["basis"]>> {
+  if (!weekId) return { complete: true, note: "no earlier week", lastWeekId: null };
+  const [{ data: wk }, { data: fb }] = await Promise.all([
+    admin.from("weeks").select("start_date, client_completed_at").eq("id", weekId).maybeSingle(),
+    admin.from("weekly_feedback").select("id").eq("client_id", clientId).eq("week_id", weekId).maybeSingle(),
+  ]);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const end = wk?.start_date ? new Date(Date.parse(wk.start_date + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10) : null;
+  const over = !!wk?.client_completed_at || (end != null && end < today);
+  const missing = [!over ? "week not over" : null, !fb ? "no check-in" : null].filter(Boolean);
+  return { complete: missing.length === 0, note: missing.join(", ") || "complete", lastWeekId: weekId };
+}
+
+/** AI-found life events go in as 'suggested' for Chirag to confirm; never duplicates. */
+export async function saveSuggestedEvents(admin: Admin, clientId: string, events: LifeEventSuggestion[] | undefined) {
+  const valid = (events ?? []).filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.starts_on) && (!e.ends_on || /^\d{4}-\d{2}-\d{2}$/.test(e.ends_on)));
+  if (!valid.length) return;
+  const { data: have } = await admin.from("life_events").select("kind, starts_on, label").eq("client_id", clientId);
+  const seen = new Set((have ?? []).map((h) => `${h.kind}:${h.starts_on}`));
+  const rows = valid
+    .filter((e) => !seen.has(`${e.kind}:${e.starts_on}`))
+    .map((e) => ({ client_id: clientId, kind: e.kind, label: e.label.slice(0, 80), starts_on: e.starts_on, ends_on: e.ends_on && e.ends_on >= e.starts_on ? e.ends_on : null, status: "suggested", source: `AI: ${e.source}`.slice(0, 120) }));
+  if (rows.length) await admin.from("life_events").insert(rows);
 }
 
 /** Drafts the client-facing weekly progress note for one live week. */
@@ -146,7 +209,7 @@ export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: st
 export async function draftCallPrep(admin: Admin, bookingId: string) {
   const { data: b } = await admin.from("bookings").select("id, client_id, call_type, starts_at").eq("id", bookingId).single();
   if (!b) throw new Error("Booking not found.");
-  return runDraft<CallPrep>(
+  const res = await runDraft<CallPrep>(
     admin,
     { client_id: b.client_id, kind: "call_prep", booking_id: b.id },
     { weeksBack: 3 },
@@ -154,6 +217,8 @@ export async function draftCallPrep(admin: Admin, bookingId: string) {
     CALL_SCHEMA,
     "medium"
   );
+  await saveSuggestedEvents(admin, b.client_id, res.data.life_events);
+  return res;
 }
 
 /** The 4-weekly profile refresh: score the block, propose the next block's targets. */

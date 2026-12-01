@@ -15,6 +15,7 @@ import CallPrepCard from "@/components/coach/call-prep";
 import WeekPicker from "@/components/progress/week-picker";
 import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
+import { fillBlankWeights } from "@/lib/blank-weight";
 
 // Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
@@ -195,7 +196,10 @@ async function ProgramTab({
 async function AnalysisTab({ clientId, weeks }: { clientId: string; weeks: { id: string; week_number: number; status: string }[] }) {
   const [sessions, sets] = await Promise.all([getProgramExercises(weeks.map((w) => w.id)), getClientLoggedSets(clientId)]);
   if (!weeks.length) return <Card className="text-sm text-muted">No program weeks yet.</Card>;
-  return <Analysis weeks={weeks} sessions={sessions} sets={sets} />;
+  // A blank weight with reps logged = the prescribed weight
+  const prescribed = new Map(sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, (e as { prescribed_weight?: string | null }).prescribed_weight ?? null] as const)));
+  const { data: c } = await createClient().from("clients").select("weight_unit").eq("id", clientId).maybeSingle();
+  return <Analysis weeks={weeks} sessions={sessions} sets={fillBlankWeights(sets, prescribed, (c?.weight_unit as "kg" | "lb") ?? "kg")} />;
 }
 
 async function ProfileTab({ client, part }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>>; part: "notes" | "details" }) {

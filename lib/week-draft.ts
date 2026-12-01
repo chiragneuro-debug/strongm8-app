@@ -8,6 +8,7 @@ import {
   clientReps, progressedFields, templateSlot, twoForTwo, topOfRange,
   type TemplateStructure,
 } from "@/lib/progression";
+import { asAnswers, asQuestions, painFreeTwoWeeks } from "@/lib/checkin";
 
 export type SB = SupabaseClient;
 export const uuid = () => crypto.randomUUID();
@@ -107,11 +108,30 @@ export async function draftNextWeek(sb: SB, weekId: string) {
   const order = [...skipped, ...src.sessions.filter((s) => !skipped.includes(s))];
   if (skipped.length) notes.push(`Skipped last week: ${skipped.map((s) => s.label).join(", ")}. Moved to the start of this week.`);
 
+  // Personal check-in questions carry forward; a pain question that scored 0
+  // two check-ins running is dropped (the concern looks resolved).
+  let checkin = asQuestions(src.week.checkin_questions);
+  if (checkin.some((q) => q.kind === "pain")) {
+    const recent = must(
+      await sb.from("weeks").select("id, weekly_feedback ( checkin_answers )").eq("program_id", src.week.program_id).lte("week_number", src.week.week_number).order("week_number", { ascending: false }).limit(4)
+    ) as { id: string; weekly_feedback: { checkin_answers: unknown }[] | { checkin_answers: unknown } | null }[];
+    const history = recent
+      .map((w) => (Array.isArray(w.weekly_feedback) ? w.weekly_feedback[0] : w.weekly_feedback)?.checkin_answers)
+      .filter((a) => a != null)
+      .map(asAnswers);
+    const resolved = painFreeTwoWeeks(checkin, history);
+    if (resolved.length) {
+      checkin = checkin.filter((q) => !resolved.includes(q));
+      notes.push(`Dropped from their check-in (pain-free two weeks running): ${resolved.map((q) => `"${q.text}"`).join(", ")}. Update the Concerns line if it's resolved.`);
+    }
+  }
+
   const newWeekId = uuid();
   must(await sb.from("weeks").insert({
     id: newWeekId, program_id: src.week.program_id, week_number: number, phase_label: src.week.phase_label, status: "draft",
     start_date: src.week.start_date ? addDays(src.week.start_date, 7) : null,
     concerns: src.week.concerns, warmup_notes: src.week.warmup_notes, important_instructions: src.week.important_instructions ?? [],
+    checkin_questions: checkin,
     template_id: nextTw ? src.week.template_id : null, template_week: nextTw,
   }));
 

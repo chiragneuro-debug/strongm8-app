@@ -37,6 +37,7 @@ export type WeekRow = {
   warmup_notes: string | null;
   important_instructions: string[];
   client_note: string | null;
+  checkin_questions: unknown;
   published_at: string | null;
   template_id: string | null;
   template_week: number | null;
@@ -47,7 +48,7 @@ export type FullSession = Omit<Session, "exercise_prescriptions"> & { exercise_p
 export type FullWeek = WeekRow & { sessions: FullSession[]; schedule: ScheduleDay[]; cardio: Cardio[]; mobility: Mobility[] };
 
 const WEEK_COLS =
-  "id, program_id, week_number, phase_label, status, start_date, concerns, warmup_notes, important_instructions, client_note, published_at, template_id, template_week";
+  "id, program_id, week_number, phase_label, status, start_date, concerns, warmup_notes, important_instructions, client_note, checkin_questions, published_at, template_id, template_week";
 const EX_COLS =
   "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client";
 
@@ -193,7 +194,7 @@ export async function getProgramExercises(weekIds: string[]) {
   const supabase = createClient();
   const { data } = await supabase
     .from("sessions")
-    .select("id, week_id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, order_index )")
+    .select("id, week_id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_weight, order_index )")
     .in("week_id", weekIds);
   return (data ?? []) as unknown as {
     id: string;

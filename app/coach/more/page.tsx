@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import PushSetup from "@/components/push-setup";
 import SignOutButton from "@/components/sign-out-button";
+import CapacityCard from "@/components/coach/capacity-card";
+import { capacityCheck } from "@/lib/capacity";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +14,11 @@ export default async function MorePage() {
   const viewer = await requireCoach();
   const sb = createClient();
   const today = new Date().toISOString().slice(0, 10);
-  const [{ count: leads }, { count: feedback }, { count: overdue }] = await Promise.all([
+  const [{ count: leads }, { count: feedback }, { count: overdue }, capacity] = await Promise.all([
     sb.from("waitlist_leads").select("id", { count: "exact", head: true }).eq("status", "new"),
     sb.from("app_feedback").select("id", { count: "exact", head: true }),
     sb.from("clients").select("id", { count: "exact", head: true }).eq("status", "active").lt("paid_till", today),
+    capacityCheck(today),
   ]);
   const items: { href: string; label: string; note: string; badge?: number }[] = [
     { href: "/coach/programs", label: "Plans", note: "Every client's live week, drafts and what's next" },
@@ -45,6 +48,7 @@ export default async function MorePage() {
             ))}
           </ul>
         </Card>
+        <CapacityCard c={capacity} />
         <Card>
           <SectionTitle>Notifications on this phone</SectionTitle>
           <PushSetup />

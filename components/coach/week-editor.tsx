@@ -11,6 +11,7 @@ import { niceDate } from "@/lib/dates";
 import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
+import CheckinEditor from "@/components/coach/checkin-editor";
 
 type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
@@ -215,6 +216,11 @@ export default function WeekEditor({
             <p className="text-sm text-muted">Claude is reviewing this draft. Refresh the page in a minute or two.</p>
           ) : review ? (
             <div className="flex flex-col gap-3">
+              {review.basis && (
+                <p className={`text-xs font-medium ${review.basis.complete ? "text-done" : "text-[#9A5419]"}`}>
+                  {review.basis.complete ? "✓ Reviewed with the full week" : `Reviewed before the week was complete (${review.basis.note}). It runs again by itself once it is.`}
+                </p>
+              )}
               <ReadMore text={review.overall} />
               {review.flags.length > 0 && (
                 <details className="group rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
@@ -283,6 +289,24 @@ export default function WeekEditor({
           <button onClick={() => edit((d) => ({ ...d, important_instructions: [...d.important_instructions, ""] }))} className="mt-2 text-sm font-medium text-navy">
             + Add instruction
           </button>
+        </Fold>
+
+        {/* Personal check-in questions */}
+        <Fold
+          desktopOpen
+          title="Your check-in this week"
+          summary={(() => {
+            const n = w.checkin_questions.filter((q) => q.text.trim()).length;
+            const ai = !live && review?.checkin ? review.checkin.filter((c) => c.action !== "keep").length : 0;
+            return (
+              <>
+                {n ? `${n} personal question${n === 1 ? "" : "s"}` : "No personal questions"}
+                {ai > 0 && <span className="font-semibold text-navy"> · {ai} AI suggestion{ai === 1 ? "" : "s"}</span>}
+              </>
+            );
+          })()}
+        >
+          <CheckinEditor questions={w.checkin_questions} onChange={(q) => edit((d) => ({ ...d, checkin_questions: q }))} suggestions={live ? undefined : review?.checkin} />
         </Fold>
 
         {/* Schedule */}

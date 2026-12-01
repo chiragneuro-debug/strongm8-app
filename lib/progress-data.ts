@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { PCardioLog, PFeedback, PMobilityLog, PNutrition, PSet, PTarget, PWeek, PWeight, ProgressData, Unit } from "@/lib/progress-calc";
+import { fillBlankWeights } from "@/lib/blank-weight";
 
 // Loads everything the progress and profile screens need for one client,
 // with the signed-in person's own access (a client only gets their own live
@@ -86,11 +87,14 @@ export const loadProgress = cache(async (clientId: string) => {
   ]);
 
   const meta = client as ClientMeta;
+  const liveWeeks = ((weeks ?? []) as unknown as PWeek[]);
+  const prescribed = new Map(liveWeeks.flatMap((w) => w.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, e.prescribed_weight ?? null] as const))));
   const data: ProgressData = {
     unit: meta?.weight_unit ?? "kg",
     targetWeight: meta?.target_weight != null ? Number(meta.target_weight) : null,
     weeks: ((weeks ?? []) as unknown as PWeek[]).map((w) => ({ ...w, cardio_prescriptions: w.cardio_prescriptions ?? [], schedule_days: w.schedule_days ?? [] })),
-    sets,
+    // A blank weight with reps logged = the prescribed weight
+    sets: fillBlankWeights(sets, prescribed, meta?.weight_unit ?? "kg"),
     weights,
     nutrition,
     targets: (targets.data ?? []) as PTarget[],

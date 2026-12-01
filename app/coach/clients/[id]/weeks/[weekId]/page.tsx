@@ -6,6 +6,7 @@ import type { EditableWeek, PrevWeekForCompare } from "@/lib/program-actions";
 import WeekEditor from "@/components/coach/week-editor";
 import type { AiDraft } from "@/components/coach/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
+import { asQuestions } from "@/lib/checkin";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -37,6 +38,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
     warmup_notes: week.warmup_notes,
     important_instructions: week.important_instructions,
     client_note: week.client_note,
+    checkin_questions: asQuestions(week.checkin_questions),
     sessions: week.sessions.map((s) => ({
       id: s.id, label: s.label, order_index: s.order_index, warmup: s.warmup, cooldown: s.cooldown,
       // Exercises the client added while logging stay out of the editor (shown in the week review instead)

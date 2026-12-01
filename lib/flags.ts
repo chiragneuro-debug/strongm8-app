@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { niceDate } from "@/lib/dates";
+import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 
 // "Needs a push": rule-based signals for active clients, worked out fresh
 // each time the coach opens Today. No AI involved.
@@ -39,6 +40,20 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     sb.from("clients").select("id, paid_till").in("id", ids),
     sb.from("subscriptions").select("client_id").in("client_id", ids),
   ]);
+  // Personal check-in pain scores (a separate read: the flags still work without it)
+  const { data: personal } = await sb
+    .from("weekly_feedback")
+    .select("client_id, submitted_at, checkin_answers, weeks ( checkin_questions )")
+    .in("client_id", ids)
+    .gte("submitted_at", new Date(Date.parse(today) - 10 * 86400000).toISOString())
+    .order("submitted_at");
+  const pain = new Map<string, string>();
+  for (const f of (personal ?? []) as unknown as { client_id: string; checkin_answers: unknown; weeks: { checkin_questions: unknown } | null }[]) {
+    const ans = asAnswers(f.checkin_answers);
+    const high = asQuestions(f.weeks?.checkin_questions).filter((q) => q.kind === "pain" && Number(ans[q.id]?.value) >= 5);
+    if (high.length) pain.set(f.client_id, `Pain ${high.map((q) => answerText(q, ans[q.id]).replace(/ \(.*\)$/, "")).join(", ")} in their check-in`);
+    else pain.delete(f.client_id);
+  }
   const subbed = new Set(((subsRes.data ?? []) as { client_id: string }[]).map((s) => s.client_id));
   const last = new Map(lastLogs);
 
@@ -53,6 +68,7 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
       const gap = daysBetween(l, today);
       if (gap >= 3) signals.push(`Nothing logged for ${gap} days`);
     }
+    if (pain.has(c.id)) signals.push(pain.get(c.id)!);
     // 2. Falling check-in scores (performance, sleep, energy) over the last 3 check-ins
     const fb = ((feedback.data ?? []) as { client_id: string; submitted_at: string; performance: number | null; sleep: number | null; energy: number | null }[]).filter((f) => f.client_id === c.id);
     const score = (f: (typeof fb)[number]) => {

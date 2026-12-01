@@ -6,10 +6,10 @@ import { needsAPush } from "@/lib/flags";
 import { planStatus } from "@/lib/plan-status";
 import { dayLabel, niceDate, niceTime, relDay } from "@/lib/dates";
 import { Pill } from "@/components/ui";
+import { CAPACITY } from "@/lib/capacity";
 
 export const dynamic = "force-dynamic";
 
-const CAPACITY = 40;
 const IST = "Asia/Kolkata";
 const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(new Date(iso));
 

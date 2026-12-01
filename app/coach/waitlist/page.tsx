@@ -1,10 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import { COUNTS_FOR_CAPACITY } from "@/lib/status";
+import { CAPACITY, capacityCheck } from "@/lib/capacity";
+import CapacityCard from "@/components/coach/capacity-card";
 import { LeadActions } from "@/components/coach/waitlist-actions";
 
 export const dynamic = "force-dynamic";
-const CAPACITY = 40;
 
 type Lead = { id: string; name: string; email: string; phone: string | null; age: number | null; profession: string | null; city: string | null; goals: string | null; source: string | null; status: string; created_at: string; decided_at: string | null; client_id: string | null };
 
@@ -15,9 +16,10 @@ const ago = (iso: string) => {
 
 export default async function WaitlistPage() {
   const sb = createClient();
-  const [{ data: leads }, { data: clients }] = await Promise.all([
+  const [{ data: leads }, { data: clients }, capacity] = await Promise.all([
     sb.from("waitlist_leads").select("*").order("created_at").limit(500),
     sb.from("clients").select("id, status"),
+    capacityCheck(),
   ]);
   const all = (leads ?? []) as Lead[];
   const waiting = all.filter((l) => l.status === "new");
@@ -32,12 +34,15 @@ export default async function WaitlistPage() {
     <>
       <PageHeader title="Waitlist" eyebrow="Oldest first" />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {([["Active", active], ["Onboarding", joining], ["Invited, not paid", invited], ["Free spots (of 40)", free]] as [string, number][]).map(([k, v]) => (
+        {([["Active", active], ["Onboarding", joining], ["Invited, not paid", invited], [`Free spots (of ${CAPACITY})`, free]] as [string, number][]).map(([k, v]) => (
           <Card key={k}>
             <p className="text-xs text-muted">{k}</p>
             <p className="text-2xl font-bold text-ink">{v}</p>
           </Card>
         ))}
+      </div>
+      <div className="mb-4">
+        <CapacityCard c={capacity} />
       </div>
       <p className="mb-4 text-sm text-muted">
         Sign-up page: <a className="font-medium text-navy" href="/join" target="_blank">app.strongm8.com/join</a> (link your website&apos;s waitlist button here).

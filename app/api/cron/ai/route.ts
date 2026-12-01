@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep } from "@/lib/ai/tasks";
-import { catchUpPublished } from "@/lib/ai/auto";
+import { catchUpPublished, rereviewWhenComplete } from "@/lib/ai/auto";
 import { runWeeklyCycle } from "@/lib/cycle";
 import { askForFeedback } from "@/lib/app-feedback";
 
@@ -11,6 +11,7 @@ import { askForFeedback } from "@/lib/app-feedback";
 //    have one yet, so it's ready the evening before a morning call
 //  - catch-up for weeks published in the last 2 days: weekly note and
 //    4-week review drafts that didn't get made when the week was published
+//  - drafts reviewed before last week was complete get reviewed again once it is
 //  - the weekly cycle (lib/cycle.ts): "plan due tomorrow" reminders,
 //    payment holds, and next week's draft at the noon cut-off
 
@@ -25,13 +26,14 @@ export async function GET(req: Request) {
   if (!admin) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY missing" }, { status: 500 });
 
   // The cycle runs even without the AI key (drafts just come without the review)
-  const [cycle, prep, catchUp, appFeedback] = await Promise.all([
+  const [cycle, prep, catchUp, appFeedback, rereviewed] = await Promise.all([
     runWeeklyCycle(admin),
     aiConfigured() ? callPrep(admin) : Promise.resolve({ prepared: 0, errors: [] as string[] }),
     aiConfigured() ? catchUpPublished(admin) : Promise.resolve([] as string[]),
     askForFeedback(admin).catch((e) => ({ asked: 0, error: String(e) })),
+    aiConfigured() ? rereviewWhenComplete(admin).catch((e) => [String(e)]) : Promise.resolve([] as string[]),
   ]);
-  return NextResponse.json({ cycle, ...prep, afterPublish: catchUp, appFeedback });
+  return NextResponse.json({ cycle, ...prep, afterPublish: catchUp, appFeedback, rereviewed });
 }
 
 async function callPrep(admin: NonNullable<ReturnType<typeof createAdminClient>>) {

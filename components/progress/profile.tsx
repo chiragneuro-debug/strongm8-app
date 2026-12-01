@@ -4,6 +4,7 @@ import { adherence, milestones, phaseJourney, startWeight, strengthPanels, weekl
 import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
+import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
 
 type Goal = { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null; order_index?: number };
 type Target = { id: string; from_week: number; description: string; status: string };
@@ -42,6 +43,7 @@ export default function ProfileView({
   blockTargets,
   coach = false,
   coachExtras,
+  events = [],
 }: {
   client: ClientMeta;
   data: ProgressData;
@@ -50,7 +52,11 @@ export default function ProfileView({
   blockTargets: Target[];
   coach?: boolean;
   coachExtras?: React.ReactNode;
+  /** Coach only: life events marked on the charts */
+  events?: LifeEvent[];
 }) {
+  const marks = coach ? eventMarkers(events, data.weeks) : [];
+  const markers = marks.map(({ from, to, tag }) => ({ from, to, tag }));
   const unit = data.unit;
   const weekly = weeklyWeights(data);
   const start = startWeight(data);
@@ -176,8 +182,18 @@ export default function ProfileView({
           <LineChart
             series={[{ name: "Weekly average", points: weekly.map((w) => ({ x: w.week, y: w.avg })) }]}
             refLines={[...(start != null ? [{ y: start, label: `Start ${start}` }] : []), ...(data.targetWeight != null ? [{ y: data.targetWeight, label: `Target ${data.targetWeight}`, color: COLORS.NAVY }] : [])]}
+            markers={markers}
           />
           <p className="mt-1 text-xs text-muted">Weekly average, {unit}.</p>
+          {marks.length > 0 && (
+            <ol className="mt-2 flex flex-col gap-0.5 text-xs text-muted">
+              {marks.map((m) => (
+                <li key={m.tag}>
+                  <span className="font-semibold text-[#9A5419]">{m.tag}</span> {m.event.label} ({KIND_NAME[m.event.kind] ?? m.event.kind}, {fmtDate(m.event.starts_on)}{m.event.ends_on ? ` to ${fmtDate(m.event.ends_on)}` : ""})
+                </li>
+              ))}
+            </ol>
+          )}
         </Card>
       )}
 
@@ -196,7 +212,7 @@ export default function ProfileView({
             return (
               <div key={p.label}>
                 <p className="text-sm font-semibold text-ink">{p.label}</p>
-                <LineChart series={series} height={130} />
+                <LineChart series={series} height={130} markers={markers} />
                 <p className="text-xs text-muted">
                   {p.exercises.length > 1 ? `${p.exercises.join(" → ")}. ` : `${p.exercises[0]}. `}
                   {first.exercise === last.exercise && last.week !== first.week ? `${first.e1rm} → ${last.e1rm} ${unit}.` : `Latest: ${last.e1rm} ${unit} (${last.best}).`}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
 import { fmtReps, fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
+import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
 import { Cooldown } from "@/components/program-blocks";
 
@@ -231,8 +232,20 @@ function ExerciseLogger({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedCount]);
 
+  // A sense-check question waiting under a set row (one per row), and the
+  // values the client already said "keep" to, so they aren't asked twice.
+  const [checks, setChecks] = useState<Record<number, SetCheck>>({});
+  const kept = useRef<Record<number, string>>({});
+  const clearCheck = (i: number) =>
+    setChecks((c) => {
+      if (!(i in c)) return c;
+      const { [i]: _gone, ...rest } = c;
+      return rest;
+    });
+
   // Editing a value un-ticks the set until it's saved again.
-  const update = (i: number, patch: Partial<Draft>) =>
+  const update = (i: number, patch: Partial<Draft>) => {
+    if ((["amount", "weight", "rir"] as const).some((k) => k in patch)) clearCheck(i);
     setRows((rs) =>
       rs.map((r, j) => {
         if (j !== i) return r;
@@ -240,6 +253,7 @@ function ExerciseLogger({
         return { ...r, ...patch, saved: patch.saved ?? (edited ? false : r.saved) };
       })
     );
+  };
 
   // Last time's set in this unit (converted if it was logged in the other one)
   const lastInUnit = (n: number) => {
@@ -271,17 +285,68 @@ function ExerciseLogger({
     };
   }
 
+  // The weight to compare against: earlier set today, else same set last time
+  const previousWeight = (i: number) => {
+    for (let j = i - 1; j >= 0; j--) {
+      const w = num(rows[j].weight);
+      if (w != null) return { value: w, unit, today: true };
+    }
+    const w = lastInUnit(i + 1)?.weight;
+    return w != null ? { value: w, unit } : null;
+  };
+
   function save(i: number) {
     const r = rows[i];
     if (num(r.amount) == null) return;
     // An untouched weight box means "the suggested weight" shown in it.
     const weight = r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
+    // Sense check first (unless the client already said these numbers are right)
+    if (kept.current[i] !== `${r.amount}|${weight}|${unit}`) {
+      const check = checkSet({
+        reps: timed ? null : num(r.amount),
+        weight: num(weight),
+        unit,
+        prescribedReps: ex.prescribed_reps,
+        prescribedWeight: ex.prescribed_weight,
+        previousWeight: previousWeight(i),
+      });
+      if (check) {
+        setChecks((c) => ({ ...c, [i]: check }));
+        return;
+      }
+    }
+    commit(i, r, weight);
+  }
+
+  function commit(i: number, r: Draft, weight: string) {
+    clearCheck(i);
     // The exercise note rides on the latest logged set
     const latest = Math.max(i, ...rows.map((x, j) => (x.saved ? j : -1)));
     saveRow("logged_sets", rowFor(i, r, weight, i === latest && note.trim() ? note.trim() : null), "exercise_prescription_id,set_number", setKey(ex.id, i + 1));
     if (i === latest && note.trim()) moveNoteTo(i);
-    update(i, { weight, saved: true });
+    update(i, { amount: r.amount, weight, saved: true });
     onSaved();
+  }
+
+  // "Keep 40 reps": save exactly what was typed, and don't ask again for these numbers
+  function keep(i: number) {
+    const r = rows[i];
+    const weight = r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
+    kept.current[i] = `${r.amount}|${weight}|${unit}`;
+    commit(i, r, weight);
+  }
+
+  // "Yes, 12 reps at 40 kg": save the corrected numbers
+  function applyFix(i: number, fix: NonNullable<SetCheck["fix"]>) {
+    const r = rows[i];
+    const amount = fix.reps != null ? String(fix.reps) : r.amount;
+    const weight = fix.weight != null ? String(fix.weight) : r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
+    commit(i, { ...r, amount, weight }, weight);
+  }
+
+  function editRow(i: number, field: SetCheck["field"]) {
+    clearCheck(i);
+    document.getElementById(`set-${ex.id}-${i}-${field}`)?.focus();
   }
 
   // Keep the note on one set only: clear it from the others that have it
@@ -419,7 +484,10 @@ function ExerciseLogger({
           <span>Set</span>
           <span>{timed ? "Secs" : "Reps"}</span>
           <button
-            onClick={() => setUnit(unit === "kg" ? "lb" : "kg")}
+            onClick={() => {
+              setUnit(unit === "kg" ? "lb" : "kg");
+              setChecks({});
+            }}
             className="flex items-center gap-1 justify-self-start rounded-md border border-line bg-white px-1.5 py-0.5 normal-case text-ink"
             aria-label={`Weight in ${unit}. Tap to switch to ${unit === "kg" ? "lb" : "kg"}`}
           >
@@ -436,6 +504,7 @@ function ExerciseLogger({
               >
                 <span className="text-center text-sm font-semibold text-muted">{i + 1}</span>
                 <input
+                  id={`set-${ex.id}-${i}-reps`}
                   aria-label={`Set ${i + 1} ${timed ? "seconds" : "reps"}`}
                   inputMode="numeric"
                   value={r.amount}
@@ -444,6 +513,7 @@ function ExerciseLogger({
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
+                  id={`set-${ex.id}-${i}-weight`}
                   aria-label={`Set ${i + 1} weight in ${unit}`}
                   inputMode="decimal"
                   value={r.weight}
@@ -477,6 +547,32 @@ function ExerciseLogger({
                   </button>
                 )}
               </div>
+              {checks[i] && !r.saved && (
+                <div role="alert" className="mt-1 rounded-lg bg-amber-tint px-2.5 py-2 text-xs text-[#9A5419]">
+                  <p className="font-medium">{checks[i].message}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-2">
+                    {checks[i].fix ? (
+                      <>
+                        <button onClick={() => applyFix(i, checks[i].fix!)} className="rounded-md bg-navy px-2.5 py-1 font-semibold text-white">
+                          {checks[i].fixLabel}
+                        </button>
+                        <button onClick={() => keep(i)} className="rounded-md bg-white px-2.5 py-1 font-semibold text-navy">
+                          {checks[i].keepLabel}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => keep(i)} className="rounded-md bg-navy px-2.5 py-1 font-semibold text-white">
+                          {checks[i].keepLabel}
+                        </button>
+                        <button onClick={() => editRow(i, checks[i].field)} className="rounded-md bg-white px-2.5 py-1 font-semibold text-navy">
+                          Edit
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ul>

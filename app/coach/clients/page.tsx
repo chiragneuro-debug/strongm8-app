@@ -3,10 +3,10 @@ import { STATUS_LABEL, isOnboarding } from "@/lib/status";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
 import { niceDate } from "@/lib/dates";
+import { CAPACITY } from "@/lib/capacity";
 
 export const dynamic = "force-dynamic";
 
-const CAPACITY = 40;
 
 type Row = {
   id: string;

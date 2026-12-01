@@ -29,8 +29,11 @@ export function LineChart({
   showValues = false,
   yFormat = f1,
   fitRefLines = true,
+  markers = [],
 }: {
   series: Series[];
+  /** Life events: a shaded band (or a line for one day) with a short tag at the top */
+  markers?: { from: number; to?: number; tag: string }[];
   refLines?: { y: number; label: string; color?: string }[];
   height?: number;
   xLabel?: (x: number) => string;
@@ -84,6 +87,17 @@ export function LineChart({
           {below.map((r) => `${r.label} ↓`).join(" · ")}
         </text>
       )}
+      {markers
+        .filter((m) => (m.to ?? m.from) >= x0 && m.from <= x1)
+        .map((m, i) => {
+          const a = sx(Math.max(m.from, x0)), b = sx(Math.min(m.to ?? m.from, x1));
+          return (
+            <g key={`m${i}`}>
+              {b - a > 1 ? <rect x={a} y={T} width={b - a} height={H - T - B} fill={AMBER} opacity="0.12" /> : <line x1={a} x2={a} y1={T} y2={H - B} stroke={AMBER} strokeDasharray="2 2" opacity="0.7" />}
+              <text x={(a + b) / 2} y={T - 3} fontSize="9" fontWeight="600" textAnchor="middle" fill={AMBER}>{m.tag}</text>
+            </g>
+          );
+        })}
       {inside.map((r, i) => (
         <g key={i}>
           <line x1={L} x2={W - R} y1={sy(r.y)} y2={sy(r.y)} stroke={r.color ?? AMBER} strokeDasharray="4 3" strokeWidth="1.5" />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pendingRow, saveRow } from "@/lib/outbox";
+import { answered as personalAnswered, type CheckinAnswer, type CheckinAnswers, type CheckinQuestion } from "@/lib/checkin";
 
 export type FeedbackValues = {
   resistance_done: Tri | null;
@@ -82,11 +83,17 @@ export default function FeedbackForm({
   weekId,
   initial,
   suggested,
+  personal = [],
+  personalInitial = {},
+  exercises = [],
 }: {
   clientId: string;
   weekId: string;
   initial: FeedbackValues | null;
   suggested: Partial<FeedbackValues>;
+  personal?: CheckinQuestion[];
+  personalInitial?: CheckinAnswers;
+  exercises?: string[];
 }) {
   const router = useRouter();
   const key = `feedback:${weekId}`;
@@ -98,18 +105,39 @@ export default function FeedbackForm({
     () => new Set(QUESTIONS.filter((q) => initial?.[q.comment]).map((q) => q.comment as string))
   );
   const [sent, setSent] = useState(false);
+  const [pa, setPa] = useState<CheckinAnswers>(personalInitial);
+  const setAnswer = (id: string, patch: Partial<CheckinAnswer>) => setPa((cur) => ({ ...cur, [id]: { ...(cur[id] ?? { value: null }), ...patch } }));
 
   useEffect(() => {
     const p = pendingRow(key);
-    if (p) setV((cur) => ({ ...cur, ...(p as Partial<FeedbackValues>) }));
+    if (p) {
+      const { checkin_answers, ...rest } = p as Partial<FeedbackValues> & { checkin_answers?: CheckinAnswers };
+      setV((cur) => ({ ...cur, ...rest }));
+      if (checkin_answers) setPa(checkin_answers);
+    }
   }, [key]);
 
   const set = <K extends keyof FeedbackValues>(k: K, val: FeedbackValues[K]) => setV((cur) => ({ ...cur, [k]: val }));
   const answered = QUESTIONS.filter((q) => v[q.field] != null).length;
+  const personalLeft = personal.filter((q) => !personalAnswered(q, pa[q.id])).length;
+  const ready = answered === QUESTIONS.length && personalLeft === 0;
 
   function submit() {
     const row: Record<string, unknown> = { client_id: clientId, week_id: weekId, submitted_at: new Date().toISOString() };
     for (const [k, val] of Object.entries(v)) row[k] = typeof val === "string" ? val.trim() || null : val;
+    if (personal.length) {
+      const clean: CheckinAnswers = {};
+      for (const q of personal) {
+        const a = pa[q.id];
+        if (!a) continue;
+        clean[q.id] = {
+          value: typeof a.value === "string" ? a.value.trim() || null : a.value,
+          ...(a.exercise?.trim() ? { exercise: a.exercise.trim() } : {}),
+          ...(a.comment?.trim() ? { comment: a.comment.trim() } : {}),
+        };
+      }
+      row.checkin_answers = clean;
+    }
     saveRow("weekly_feedback", row, "client_id,week_id", key);
     setSent(true);
     window.scrollTo({ top: 0 });
@@ -228,12 +256,95 @@ export default function FeedbackForm({
         />
       </section>
 
+      {personal.length > 0 && (
+        <>
+          <h2 className="mt-3 text-xs font-semibold uppercase tracking-wider text-muted">Your check-in this week</h2>
+          {personal.map((q, i) => {
+            const a = pa[q.id];
+            return (
+              <section key={q.id} className="rounded-2xl border border-navy/30 bg-white p-4">
+                <p className="text-sm font-semibold text-ink">
+                  <span className="mr-1.5 text-muted">{10 + i}.</span>
+                  {q.text}
+                </p>
+                {q.kind === "pain" && (
+                  <>
+                    <div className="mt-2 grid grid-cols-6 gap-1.5" role="radiogroup" aria-label={q.text}>
+                      {Array.from({ length: 11 }, (_, n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          role="radio"
+                          aria-checked={a?.value === n}
+                          onClick={() => setAnswer(q.id, { value: n })}
+                          className={`rounded-xl border py-2 text-base font-semibold ${a?.value === n ? "border-navy bg-navy text-white" : "border-line bg-white text-ink"}`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-1 flex justify-between text-[11px] text-muted">
+                      <span>0 = no pain</span>
+                      <span>10 = worst</span>
+                    </div>
+                    {typeof a?.value === "number" && a.value > 0 && (
+                      <label className="mt-3 block text-xs font-medium text-muted">
+                        Which exercise was it on?
+                        <input
+                          list={`ex-${q.id}`}
+                          value={a.exercise ?? ""}
+                          onChange={(e) => setAnswer(q.id, { exercise: e.target.value })}
+                          className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-sm text-ink outline-none focus:border-navy"
+                        />
+                        <datalist id={`ex-${q.id}`}>
+                          {exercises.map((x) => <option key={x} value={x} />)}
+                        </datalist>
+                      </label>
+                    )}
+                  </>
+                )}
+                {q.kind === "yesno" && (
+                  <Choice
+                    options={[
+                      { label: "Yes", value: true },
+                      { label: "No", value: false },
+                    ]}
+                    value={typeof a?.value === "boolean" ? a.value : null}
+                    onChange={(val) => setAnswer(q.id, { value: val })}
+                  />
+                )}
+                {q.kind === "text" ? (
+                  <textarea
+                    value={typeof a?.value === "string" ? a.value : ""}
+                    onChange={(e) => setAnswer(q.id, { value: e.target.value })}
+                    rows={2}
+                    className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
+                  />
+                ) : (
+                  <textarea
+                    value={a?.comment ?? ""}
+                    onChange={(e) => setAnswer(q.id, { comment: e.target.value })}
+                    rows={1}
+                    placeholder="Comment (optional)"
+                    className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
+                  />
+                )}
+              </section>
+            );
+          })}
+        </>
+      )}
+
       <button
         onClick={submit}
-        disabled={answered < QUESTIONS.length}
+        disabled={!ready}
         className="rounded-xl bg-navy py-3 text-base font-medium text-white disabled:opacity-50"
       >
-        {answered < QUESTIONS.length ? `Answer questions 1-8 to send (${answered}/${QUESTIONS.length})` : "Send check-in"}
+        {answered < QUESTIONS.length
+          ? `Answer questions 1-8 to send (${answered}/${QUESTIONS.length})`
+          : personalLeft > 0
+            ? `Answer your ${personalLeft === 1 ? "last question" : `${personalLeft} questions`} below 9 to send`
+            : "Send check-in"}
       </button>
     </div>
   );

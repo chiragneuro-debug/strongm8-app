@@ -5,6 +5,7 @@
 // clients only ever see a week once the coach approves it.
 
 import { createClient } from "@/lib/supabase/client";
+import type { CheckinQuestion } from "@/lib/checkin";
 import {
   clientReps, defaultSessionDays, progressedFields, progressedSimple, templateSlot,
   type TemplateStructure,
@@ -117,6 +118,7 @@ export type EditableWeek = {
   warmup_notes: string | null;
   important_instructions: string[];
   client_note: string | null;
+  checkin_questions: CheckinQuestion[];
   sessions: { id: string; label: string; order_index: number; warmup: string | null; cooldown: string | null; exercises: Omit<Ex, "session_id">[] }[];
   schedule: { day_number: number; mobility_set: "A" | "B" | null; session_id: string | null }[];
   cardio: { id: string; day_number: number | null; mode: string; type: string | null; duration: string | null; work_rest: string | null; intensity: string | null; instructions: string | null; order_index: number; progressed_fields: string[] }[];
@@ -160,6 +162,7 @@ export async function saveWeek(w: EditableWeek, original: { sessionIds: string[]
   must(await sb.from("weeks").update({
     phase_label: w.phase_label, start_date: w.start_date, concerns: w.concerns, warmup_notes: w.warmup_notes,
     important_instructions: w.important_instructions.filter((x) => x.trim()), client_note: w.client_note,
+    checkin_questions: w.checkin_questions.filter((q) => q.text.trim()).map((q) => ({ ...q, text: q.text.trim() })),
   }).eq("id", w.id));
 
   const keepS = new Set(w.sessions.map((s) => s.id));

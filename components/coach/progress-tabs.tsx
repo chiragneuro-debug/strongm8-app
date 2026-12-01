@@ -1,6 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { loadProgress, retestDue } from "@/lib/progress-data";
-import { addDays, defaultReportWeek, outlierSets, toUnit, weekReport } from "@/lib/progress-calc";
+import { addDays, adherence, defaultReportWeek, milestones, outlierSets, strengthPanels, toUnit, weekReport } from "@/lib/progress-calc";
+import { engagement } from "@/lib/engagement";
+import { needsAPush } from "@/lib/flags";
+import type { LifeEvent } from "@/lib/life-events";
+import LifeEventsCard from "@/components/coach/life-events";
 import { Card, SectionTitle } from "@/components/ui";
 import WeekReportView from "@/components/progress/week-report";
 import WeekPicker from "@/components/progress/week-picker";
@@ -47,11 +51,15 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 export async function CoachProfileTab({ clientId }: { clientId: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
-  const [{ data: lastMsg }, { data: bookings }, { data: review }] = await Promise.all([
+  const [{ data: lastMsg }, { data: bookings }, { data: review }, { data: msgs }, { data: events }, push] = await Promise.all([
     sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
     sb.from("ai_drafts").select("id, status, payload, error, created_at").eq("client_id", clientId).eq("kind", "profile").in("status", ["running", "proposed", "failed"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("messages").select("sender, created_at").eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400000).toISOString()).order("created_at").limit(400),
+    sb.from("life_events").select("id, kind, label, starts_on, ends_on, status, source").eq("client_id", clientId).neq("status", "dismissed").order("starts_on"),
+    needsAPush(today()).catch(() => []),
   ]);
+  const lifeEvents = (events ?? []) as LifeEvent[];
   const { data, client, assessments } = p;
   const weeks = [...data.weeks].sort((a, b) => a.week_number - b.week_number);
   const lastLog = [...data.sets.map((s) => s.session_date), ...data.weights.map((w) => w.log_date), ...data.nutrition.map((n) => n.log_date)].sort().pop() ?? null;
@@ -87,8 +95,23 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
   if (!client.date_of_birth || !client.sex) flags.push("Date of birth or sex missing, so fitness tests can't be compared with norms.");
 
   const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? d + "T12:00:00Z" : d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–");
-  const booked = (bookings ?? []).filter((b) => b.status !== "cancelled" && Date.parse(b.starts_at) < Date.now()).length;
-  const cancelled = (bookings ?? []).filter((b) => b.status === "cancelled").length;
+
+  const myPush = push.find((f) => f.clientId === clientId);
+  const wins = milestones(data, strengthPanels(data))
+    .filter((m) => !/training days logged|Highest weekly weight/.test(m.title))
+    .map((m) => m.title);
+  const eng = engagement({
+    today: today(),
+    startDate: client.start_date ?? weeks[0]?.start_date ?? null,
+    paidTill: client.paid_till,
+    weeks,
+    feedbackWeekIds: data.feedback.map((f) => f.week_id),
+    bookings: bookings ?? [],
+    messages: (msgs ?? []) as { sender: string; created_at: string }[],
+    workoutsPct: adherence(data, 4).sessions.pct,
+    wins,
+    pushSignals: myPush?.signals ?? [],
+  });
 
   const nextBlockStart = (client.current_week ?? weeks[weeks.length - 1]?.week_number ?? 1);
   const latestBlock = p.blockTargets.length ? Math.max(...p.blockTargets.map((t) => t.from_week)) : null;
@@ -96,7 +119,7 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <div className="min-w-0">
-        <ProfileView client={client} data={data} assessments={assessments} goals={p.goals} blockTargets={p.blockTargets} coach />
+        <ProfileView client={client} data={data} assessments={assessments} goals={p.goals} blockTargets={p.blockTargets} coach events={lifeEvents} />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         <ProfileReviewCard
@@ -116,22 +139,32 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
           <SectionTitle>Engagement</SectionTitle>
           <dl className="grid grid-cols-2 gap-3 text-sm">
             {[
-              ["Program start", fmt(weeks[0]?.start_date ?? null)],
-              ["Weeks live", String(weeks.length)],
-              ["Paid till", fmt(client.paid_till)],
-              ["Last logged anything", fmt(lastLog)],
-              ["Last message from them", fmt(lastMsg?.created_at ?? null)],
-              ["Calls (last 8 weeks)", `${booked} held${cancelled ? `, ${cancelled} cancelled` : ""}`],
-              ["Next fitness retest", due ? fmt(due.due) : "No fitness tests yet"],
-            ].map(([k, v]) => (
+              ...eng.rows.map((r) => [r.label, r.value, r.warn] as const),
+              ["Last logged anything", fmt(lastLog), false] as const,
+              ["Last message from them", fmt(lastMsg?.created_at ?? null), false] as const,
+              ["Next fitness retest", due ? fmt(due.due) : "No fitness tests yet", false] as const,
+            ].map(([k, v, warn]) => (
               <div key={k}>
                 <dt className="text-xs text-muted">{k}</dt>
-                <dd className="font-medium text-ink">{v}</dd>
+                <dd className={`font-medium ${warn ? "text-[#9A5419]" : "text-ink"}`}>{v}</dd>
               </div>
             ))}
           </dl>
+          {myPush && (myPush.signals.length > 0 || myPush.later.length > 0) && (
+            <div className="mt-3 rounded-r-lg border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm text-ink">
+              <p className="text-xs font-semibold text-[#9A5419]">{myPush.signals.length ? "At-risk signals" : "Flags"}</p>
+              <ul className="list-disc pl-4">{[...myPush.signals, ...myPush.later].map((x) => <li key={x}>{x}</li>)}</ul>
+            </div>
+          )}
+          <div className={`mt-3 rounded-lg px-3 py-2 text-sm ${eng.testimonial.ready ? "bg-navy-tint" : "bg-paper"}`}>
+            <p className={`text-xs font-semibold ${eng.testimonial.ready ? "text-navy" : "text-muted"}`}>
+              {eng.testimonial.ready ? "Good moment to ask for a testimonial or referral" : "Testimonial or referral: not yet"}
+            </p>
+            <p className="text-ink">{eng.testimonial.ready ? eng.testimonial.have.join(" · ") : eng.testimonial.missing.join(" · ")}</p>
+          </div>
           <p className="mt-2 text-xs text-muted">Health register and notes are under Notes &amp; details.</p>
         </Card>
+        <LifeEventsCard clientId={clientId} events={lifeEvents} />
         <Card>
           <SectionTitle>Data checks</SectionTitle>
           {flags.length ? (

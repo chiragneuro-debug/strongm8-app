@@ -1,4 +1,5 @@
 import "server-only";
+import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import type { Admin } from "@/lib/supabase/admin";
 
 // Gathers one client's data into plain text for Claude: who they are, their
@@ -12,12 +13,12 @@ type Cardio = { id: string; day_number: number | null; mode: string; type: strin
 type Mob = { id: string; set_label: string; exercise_name: string; sets: number | null; reps: string | null; order_index: number };
 export type WeekFull = {
   id: string; week_number: number; phase_label: string | null; status: string; start_date: string | null; concerns: string | null;
-  client_note: string | null; template_week: number | null; template_id: string | null;
+  client_note: string | null; template_week: number | null; template_id: string | null; checkin_questions: unknown;
   sessions: Sess[]; cardio_prescriptions: Cardio[]; mobility_prescriptions: Mob[]; schedule_days: { day_number: number; session_id: string | null; mobility_set: string | null }[];
 };
 
 const WEEK_SELECT =
-  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
+  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
 
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 const d = (iso: string) => iso.slice(0, 10);
@@ -71,7 +72,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const weekIds = shown.map((w) => w.id);
   const since = shown[0]?.start_date ?? d(daysAgo(35));
 
-  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl] = await Promise.all([
+  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events] = await Promise.all([
     admin.from("health_restrictions").select("condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
     admin.from("goal_entries").select("description, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
@@ -91,10 +92,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     admin.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).gte("starts_at", daysAgo(35)).order("starts_at"),
     opts.library ? admin.from("exercise_library").select("name, pattern, library_tab").order("name") : Promise.resolve({ data: null }),
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
+    admin.from("life_events").select("kind, label, starts_on, ends_on, status").eq("client_id", clientId).neq("status", "dismissed").gte("starts_on", d(daysAgo(180))).order("starts_on"),
   ]);
 
-  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template"];
-  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl].forEach((r, i) => {
+  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events"];
+  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events].forEach((r, i) => {
     const err = (r as { error?: { message: string } | null }).error;
     if (err) throw new Error(`Couldn't load ${names[i]}: ${err.message}`);
   });
@@ -145,8 +147,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const ml = (mobLogs.data ?? []) as { week_id: string | null; log_date: string; set_label: string | null; completed: boolean; notes: string | null }[];
   const fb = (feedback.data ?? []) as Record<string, unknown>[];
 
-  const fmtSet = (s: SetRow) =>
-    `${s.duration_seconds ? `${s.duration_seconds}s` : `${s.reps_logged ?? "?"} reps`}${s.weight_logged != null ? ` × ${s.weight_logged} ${s.weight_unit}` : ""}${s.rir_logged != null ? ` RIR ${s.rir_logged}` : ""}${s.notes ? ` ("${clean(s.notes)}")` : ""}`;
+  const fmtSet = (s: SetRow, prescribedWeight?: string | null) =>
+    `${s.duration_seconds ? `${s.duration_seconds}s` : `${s.reps_logged ?? "?"} reps`}${s.weight_logged != null ? ` × ${s.weight_logged} ${s.weight_unit}` : s.reps_logged != null && prescribedWeight && /\d/.test(prescribedWeight) ? ` × ${prescribedWeight} (weight left blank = the prescribed weight)` : ""}${s.rir_logged != null ? ` RIR ${s.rir_logged}` : ""}${s.notes ? ` ("${clean(s.notes)}")` : ""}`;
 
   for (const w of shown) {
     push(`\n## Week ${w.week_number} (live${w.start_date ? `, started ${w.start_date}` : ""}${w.phase_label ? `, ${w.phase_label}` : ""}${w.template_week ? `, template week ${w.template_week} of 4` : ""})`);
@@ -161,7 +163,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
         const ls = (setsBy.get(e.id) ?? []).sort((a, b) => a.set_number - b.set_number);
         const plan = e.added_by_client ? "ADDED BY CLIENT (not in plan)" : `${e.prescribed_sets ?? "?"} × ${e.prescribed_reps ?? "?"}${e.prescribed_weight ? ` @ ${e.prescribed_weight}` : ""}${e.prescribed_rest ? `, rest ${e.prescribed_rest}` : ""}`;
         push(`- ${e.pattern ? `[${e.pattern}] ` : ""}${e.exercise_name}: ${plan}`);
-        push(ls.length ? `  logged ${ls[0].session_date}: ${ls.map((x) => `S${x.set_number} ${fmtSet(x)}`).join("; ")}` : "  not logged");
+        push(ls.length ? `  logged ${ls[0].session_date}: ${ls.map((x) => `S${x.set_number} ${fmtSet(x, e.prescribed_weight)}`).join("; ")}` : "  not logged");
       }
     }
     if (w.cardio_prescriptions.length) {
@@ -201,6 +203,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       ];
       for (const [label, k, ck] of pairs) push(`- ${label}: ${f[k] ?? "–"}${f[ck] ? ` ("${clean(f[ck] as string)}")` : ""}`);
       if (f.anything_else) push(`- Anything else: "${clean(f.anything_else as string)}"`);
+      const ans = asAnswers(f.checkin_answers);
+      for (const q of asQuestions(w.checkin_questions)) push(`- Personal question (id ${q.id}) "${clean(q.text)}": ${clean(answerText(q, ans[q.id]))}`);
     } else push("### Weekly check-in: not submitted");
   }
 
@@ -216,6 +220,10 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       for (const e of s.exercise_prescriptions.filter((x) => !x.added_by_client))
         push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
     }
+    const dq = asQuestions(draft.checkin_questions);
+    push("### Personal check-in questions (YOUR CHECK-IN THIS WEEK)");
+    if (dq.length) for (const q of dq) push(`- id ${q.id} | ${q.kind} | ${clean(q.text)}`);
+    else push("- None yet.");
     if (draft.cardio_prescriptions.length) {
       push("### Cardio");
       for (const cp of draft.cardio_prescriptions) push(`- id ${cp.id} | day ${cp.day_number ?? "–"} | ${cp.mode} | ${[cp.type, cp.duration, cp.work_rest, cp.intensity].filter(Boolean).join(", ")}`);
@@ -244,6 +252,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   // --- Retest, calls
   const rt = retest.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
+  push("\n## Life events (last 6 months; take them into account, e.g. weight up in a festival week, missed sessions while ill)");
+  const evs = (events.data ?? []) as { kind: string; label: string; starts_on: string; ends_on: string | null; status: string }[];
+  if (evs.length) for (const e of evs) push(`- ${e.starts_on}${e.ends_on ? ` to ${e.ends_on}` : ""}: ${e.kind}, ${clean(e.label)}${e.status === "suggested" ? " (suggested, not yet confirmed by Chirag)" : ""}`);
+  else push("- None recorded.");
+
   push("\n## Fitness retest (every 3 months)");
   push(rt?.last_fitness_test ? `Last full fitness test ${rt.last_fitness_test}; retest due ${rt.retest_due_on}.` : "No fitness tests recorded.");
   const bk = (bookings.data ?? []) as { call_type: string; starts_at: string; status: string }[];

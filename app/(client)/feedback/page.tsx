@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentWeek, getWeekProgress, sessionDone } from "@/lib/program";
 import { Card, PageHeader } from "@/components/ui";
 import FeedbackForm, { type FeedbackValues } from "./feedback-form";
+import { asAnswers, asQuestions } from "@/lib/checkin";
 
 export default async function FeedbackPage() {
   const { client } = await requireClient();
@@ -19,14 +20,21 @@ export default async function FeedbackPage() {
   }
 
   const supabase = createClient();
-  const { data } = await supabase
-    .from("weekly_feedback")
-    .select(
-      "resistance_done, resistance_comment, cardio_done, cardio_comment, mobility_done, mobility_comment, exercise_problems, exercise_problems_comment, weight_goal_progress, weight_goal_comment, performance, performance_comment, sleep, sleep_comment, energy, energy_comment, anything_else"
-    )
-    .eq("client_id", client.id)
-    .eq("week_id", week.id)
-    .maybeSingle();
+  const [{ data }, { data: personal }, { data: personalAnswers }] = await Promise.all([
+    supabase
+      .from("weekly_feedback")
+      .select(
+        "resistance_done, resistance_comment, cardio_done, cardio_comment, mobility_done, mobility_comment, exercise_problems, exercise_problems_comment, weight_goal_progress, weight_goal_comment, performance, performance_comment, sleep, sleep_comment, energy, energy_comment, anything_else"
+      )
+      .eq("client_id", client.id)
+      .eq("week_id", week.id)
+      .maybeSingle(),
+    // Personal questions and answers, read on their own so the standard check-in still works without them
+    supabase.from("weeks").select("checkin_questions").eq("id", week.id).maybeSingle(),
+    supabase.from("weekly_feedback").select("checkin_answers").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
+  ]);
+  const questions = asQuestions(personal?.checkin_questions);
+  const exercises = Array.from(new Set(week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.exercise_name)))).sort();
 
   // Questions 1–3 pre-filled from what was logged; the client can change them
   const progress = await getWeekProgress(client.id, week);
@@ -47,7 +55,15 @@ export default async function FeedbackPage() {
         ← Today
       </Link>
       <PageHeader eyebrow={`Week ${week.week_number}`} title="Weekly check-in" />
-      <FeedbackForm clientId={client.id} weekId={week.id} initial={(data as FeedbackValues) ?? null} suggested={suggested} />
+      <FeedbackForm
+        clientId={client.id}
+        weekId={week.id}
+        initial={(data as FeedbackValues) ?? null}
+        suggested={suggested}
+        personal={questions}
+        personalInitial={asAnswers(personalAnswers?.checkin_answers)}
+        exercises={exercises}
+      />
     </>
   );
 }
