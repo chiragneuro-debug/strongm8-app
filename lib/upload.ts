@@ -12,6 +12,19 @@ import { createClient } from "@/lib/supabase/client";
 
 const BUCKET = "client-media";
 export const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);
+// Beta (Supabase free plan, 50 MB per file): videos up to 30 seconds. After
+// the move to Supabase Pro, raise NEXT_PUBLIC_MAX_UPLOAD_MB and this limit
+// (NEXT_PUBLIC_MAX_VIDEO_SECONDS) in Vercel; every message below follows them.
+export const MAX_VIDEO_SECONDS = Number(process.env.NEXT_PUBLIC_MAX_VIDEO_SECONDS ?? 30);
+export const VIDEO_LIMIT_TEXT = `Videos can be up to ${MAX_VIDEO_SECONDS} seconds during the beta.`;
+
+/** A clear message when a video runs longer than the limit, else null. */
+export async function tooLong(file: File): Promise<string | null> {
+  if (!isVideo(file)) return null;
+  const secs = await videoDuration(file);
+  if (secs == null || secs <= MAX_VIDEO_SECONDS + 0.5) return null;
+  return `This video is ${Math.round(secs)} seconds long. ${VIDEO_LIMIT_TEXT} Trim it in your phone's Photos app (Edit) and send it again.`;
+}
 
 export class UploadError extends Error {}
 

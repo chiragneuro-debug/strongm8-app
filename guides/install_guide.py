@@ -163,7 +163,7 @@ def build(path):
         (icon_key, "Gmail address? Tap <i>Continue with Google</i>", "Pick the Google account with the email you gave Chirag."),
         (icon_key, "Any other email: type it and tap <i>Email me a sign-in link</i>", "Check your inbox (and spam). <b>Type the code from the email into the app</b> and tap <i>Sign in</i>. The code is the most reliable way, especially on iPhone."),
     ], y)
-    y = callout(c, y, "First time in?", "The app is new and in <b>beta</b>, so tell Chirag if anything doesn't work or feels clunky. A short tour shows you around: your weekly plan, logging sessions, check-ins, chat, form videos and progress photos. You can skip it and come back to it later from <i>Me</i>.")
+    y = callout(c, y, "First time in?", "The app is new and in <b>beta</b>, so tell Chirag if anything doesn't work or feels clunky. A short tour shows you around: your weekly plan, logging sessions, check-ins, chat, form videos (up to 30 seconds during the beta) and progress photos. You can skip it and come back to it later from <i>Me</i>.")
     y = callout(c, y, "Something not working?", "Message Chirag on WhatsApp with a screenshot. Most problems are fixed by opening the app from the home-screen icon, or asking for a new sign-in email.", tone="amber")
     footer(c, 2)
     c.save()

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { registerUpload } from "@/app/actions/chat";
-import { tooBig, uploadFile, videoDuration } from "@/lib/upload";
+import { MAX_VIDEO_SECONDS, tooBig, tooLong, uploadFile, videoDuration } from "@/lib/upload";
 
 type SetInfo = { amount: string; weight: string; saved: boolean };
 
@@ -33,9 +33,9 @@ export default function FormVideoButton({
   const [progress, setProgress] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  function choose(f: File | undefined) {
+  async function choose(f: File | undefined) {
     if (!f) return;
-    const big = tooBig(f);
+    const big = tooBig(f) ?? (await tooLong(f));
     setMsg(big ? { ok: false, text: big } : null);
     if (big) return;
     setFile(f);
@@ -74,6 +74,7 @@ export default function FormVideoButton({
       <button onClick={() => input.current?.click()} className={`font-medium ${highlight ? "text-amber" : "text-navy"}`}>
         {highlight ? "● Record a video" : "Send a video"}
       </button>
+      <span className="text-[11px] text-muted">Up to {MAX_VIDEO_SECONDS}s (beta)</span>
       <input ref={input} type="file" accept="video/*" className="hidden" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />
       {(file || msg) && (
         <div className="basis-full rounded-xl bg-paper p-3">

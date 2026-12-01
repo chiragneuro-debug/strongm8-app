@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChatIcon, MeIcon, PlanIcon, ProgressIcon, TodayIcon } from "./icons";
+import { MAX_VIDEO_SECONDS } from "@/lib/upload";
 
 // The first-sign-in tour (Chirag, 2026-12-01): every tab and feature, how the
 // weekly plan and weekly payments work, that plans move on weekly no matter
@@ -159,7 +160,7 @@ function steps(first: string): Step[] {
       body: (
         <>
           On any exercise, tap <b>Record a video</b> (or <b>Send a video</b>). Film a set or pick a clip from your phone: it goes straight to Chirag, labelled with the
-          exercise and set. No WhatsApp needed.
+          exercise and set. No WhatsApp needed. <b>During the beta, videos can be up to {MAX_VIDEO_SECONDS} seconds.</b>
         </>
       ),
       visual: (

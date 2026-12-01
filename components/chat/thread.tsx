@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
 import { markThreadRead, registerUpload, sendMessage, setReviewed } from "@/app/actions/chat";
-import { isVideo, shrinkPhoto, signedUrls, tooBig, uploadFile, videoDuration } from "@/lib/upload";
+import { isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
 
 type Me = "client" | "coach";
 
@@ -155,7 +155,7 @@ export default function ChatThread({
 
   async function attach(file: File) {
     setError(null);
-    const big = tooBig(file);
+    const big = tooBig(file) ?? (await tooLong(file));
     if (big) return setError(big);
     const f = isVideo(file) ? file : await shrinkPhoto(file);
     abort.current = new AbortController();
@@ -204,7 +204,7 @@ export default function ChatThread({
         )}
         {messages.length === 0 && (
           <li className="py-10 text-center text-sm text-muted">
-            {me === "client" ? `Questions, how a session went, a form video: send it here and ${otherName} will reply.` : `No messages with ${otherName} yet.`}
+            {me === "client" ? `Questions, how a session went, a form video: send it here and ${otherName} will reply. ${VIDEO_LIMIT_TEXT}` : `No messages with ${otherName} yet.`}
           </li>
         )}
         {messages.map((m) => {
