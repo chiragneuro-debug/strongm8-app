@@ -1,15 +1,32 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { notifyUser } from "@/lib/notify";
+import { coachUserIds, notifyUser } from "@/lib/notify";
 import { localNow } from "@/lib/cycle";
 
 // Beta feedback on the app itself, asked about a week after a client first uses it.
 
 export const ASK_AFTER_DAYS = 7;
 
-/** Records the first time a client opens the app (no-op afterwards). */
+/** Records the first time a client opens the app (no-op afterwards). True the first time. */
 export async function markFirstSeen(admin: Admin, clientId: string) {
-  await admin.from("clients").update({ app_first_seen_at: new Date().toISOString() }).eq("id", clientId).is("app_first_seen_at", null);
+  const { data } = await admin
+    .from("clients")
+    .update({ app_first_seen_at: new Date().toISOString() })
+    .eq("id", clientId)
+    .is("app_first_seen_at", null)
+    .select("id, name");
+  return (data ?? [])[0] as { id: string; name: string } | undefined;
+}
+
+/** Tells Chirag a client has just opened the app for the first time. */
+export async function announceFirstSignIn(admin: Admin, client: { id: string; name: string }) {
+  for (const uid of await coachUserIds(admin)) {
+    await notifyUser(
+      admin, uid, "messages",
+      { title: `${client.name} is in the app`, body: "They just signed in for the first time.", url: `/coach/clients/${client.id}`, tag: `first-signin-${client.id}` },
+      { once: `first-signin:${client.id}`, emailNow: { subject: `${client.name} signed in to the app`, lines: [`${client.name} just signed in to the StrongM8 app for the first time.`], button: "Open their page" } }
+    ).catch(() => {});
+  }
 }
 
 /** True once they've used the app for a week and haven't sent feedback yet. */

@@ -7,7 +7,8 @@ import { Suspense } from "react";
 import TourGate from "@/components/tour-gate";
 import { tourOn } from "@/lib/tour";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { markFirstSeen } from "@/lib/app-feedback";
+import { announceFirstSignIn, markFirstSeen } from "@/lib/app-feedback";
+import { waitUntil } from "@vercel/functions";
 
 const TABS: Tab[] = [
   { href: "/today", label: "Today", icon: "today" },
@@ -27,7 +28,11 @@ export default async function ClientLayout({ children }: { children: React.React
     .is("read_at", null);
   // Beta: remember the first time they used the app (for the one-week feedback ask)
   const admin = createAdminClient();
-  if (admin) await markFirstSeen(admin, client.id).catch(() => {});
+  if (admin) {
+    const first = await markFirstSeen(admin, client.id).catch(() => undefined);
+    // and tell Chirag, without holding up the page
+    if (first) waitUntil(announceFirstSignIn(admin, first));
+  }
   const tabs = TABS.map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
   return (
     <>
