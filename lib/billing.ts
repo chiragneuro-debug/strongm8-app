@@ -151,12 +151,24 @@ export async function refreshClient(admin: Admin, clientId: string) {
   await admin.from("clients").update({ paid_till: paidTill, ...(status ? { subscription_status: status } : {}) }).eq("id", clientId);
 }
 
-/** The subscription that currently pays for coaching (the newest live one, else the newest). */
+/**
+ * The subscription that currently pays for coaching. An active one always
+ * wins (an old failed mandate next to a working one isn't "overdue"); then a
+ * failed one; then any other live one; else the newest.
+ * "Newest" is when Razorpay started it, not when the app saved the row: a
+ * sync saves every row within seconds, which made that order arbitrary
+ * (2026-12-01: Somashekar and Yuktika showed Halted while paying weekly).
+ */
 export function mainSubscription(rows: SubRow[]) {
-  const byNewest = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  // A replacement that hasn't started yet doesn't pay for the current week
-  const paying = byNewest.filter((s) => s.status === "active" || isOverdue(s));
-  return paying[0] ?? byNewest.find((s) => LIVE.includes(s.status)) ?? byNewest[0] ?? null;
+  const started = (s: SubRow) => s.start_at ?? s.current_period_start ?? s.created_at;
+  const byNewest = [...rows].sort((a, b) => started(b).localeCompare(started(a)) || b.created_at.localeCompare(a.created_at));
+  return (
+    byNewest.find((s) => s.status === "active") ??
+    byNewest.find(isOverdue) ??
+    byNewest.find((s) => LIVE.includes(s.status)) ??
+    byNewest[0] ??
+    null
+  );
 }
 
 // ---------------------------------------------------------------------------
