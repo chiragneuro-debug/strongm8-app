@@ -4,7 +4,7 @@ import RegisterServiceWorker from "./register-sw";
 
 export const metadata: Metadata = {
   title: "StrongM8",
-  description: "Your training, check-ins and coach, in one place.",
+  description: "Your training and check-ins in one place, with your coach a message away.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

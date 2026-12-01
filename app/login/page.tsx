@@ -16,7 +16,7 @@ export default function LoginPage({
         <div className="mb-8 flex flex-col items-center gap-2 text-center">
           <Logo size="lg" />
           <p className="text-sm text-muted">
-            Your training, check-ins and coach, in one place.
+            Your training and check-ins in one place, with your coach a message away.
           </p>
         </div>
         <LoginForm initialError={searchParams.error ? ERRORS[searchParams.error] ?? ERRORS.auth : undefined} />
