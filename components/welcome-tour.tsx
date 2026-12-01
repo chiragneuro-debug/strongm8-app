@@ -56,7 +56,7 @@ function steps(first: string): Step[] {
     {
       tab: null,
       title: `Welcome to StrongM8${first ? `, ${first}` : ""}`,
-      body: <>Your plan, logs and check-ins in one place, with Chirag a message away. Here&apos;s a one-minute look around.</>,
+      body: <>Your plan, logs and check-ins with Chirag, all in one place. Here&apos;s a one-minute look around.</>,
       visual: <Tile />,
     },
     {

@@ -1,7 +1,7 @@
 {
   "name": "StrongM8",
   "short_name": "StrongM8",
-  "description": "Your training and check-ins in one place, with your coach a message away.",
+  "description": "Your plan, logs and check-ins with your coach, all in one place.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F6F7F9",
