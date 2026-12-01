@@ -6,7 +6,7 @@ import { requireCoach } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 // Pages that live under More on the phone
-const MORE = ["/coach/more", "/coach/programs", "/coach/waitlist", "/coach/payments", "/coach/app-feedback"];
+const MORE = ["/coach/more", "/coach/ai", "/coach/programs", "/coach/waitlist", "/coach/payments", "/coach/app-feedback"];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
   const viewer = await requireCoach();
@@ -28,6 +28,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   ];
   const side: Tab[] = [
     phone[0], phone[1], phone[2], phone[3],
+    { href: "/coach/ai", label: "Ask AI", icon: "ai" },
     { href: "/coach/programs", label: "Plans", icon: "programs" },
     { href: "/coach/waitlist", label: "Waitlist", icon: "waitlist", badge: leads ?? 0 },
     { href: "/coach/payments", label: "Payments", icon: "payments" },

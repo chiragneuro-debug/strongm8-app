@@ -21,6 +21,7 @@ export default async function MorePage() {
     capacityCheck(today),
   ]);
   const items: { href: string; label: string; note: string; badge?: number }[] = [
+    { href: "/coach/ai", label: "Ask AI", note: "Ask about any client; it can change drafts for you" },
     { href: "/coach/programs", label: "Plans", note: "Every client's live week, drafts and what's next" },
     { href: "/coach/waitlist", label: "Waitlist", note: leads ? `${leads} waiting` : "No one waiting", badge: leads ?? 0 },
     { href: "/coach/payments", label: "Payments", note: overdue ? `${overdue} overdue` : "Everyone paid up", badge: overdue ?? 0 },

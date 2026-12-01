@@ -129,7 +129,8 @@ export async function catchUpPublished(admin: Admin) {
 
 /**
  * Hourly: a draft reviewed before last week was complete (week not over, or no
- * check-in yet) is reviewed again once it is. At most 2 automatic re-runs per
+ * check-in yet) is reviewed again once it is, and so is a draft whose client
+ * has new Google Meet call notes since its review. At most 2 automatic re-runs per
  * draft and 3 per hour. Chirag's edits are untouched: the review only suggests.
  */
 export async function rereviewWhenComplete(admin: Admin) {
@@ -145,10 +146,15 @@ export async function rereviewWhenComplete(admin: Admin) {
     const { data: reviews } = await admin.from("ai_drafts").select("status, payload, created_at").eq("week_id", w.id).eq("kind", "week_plan").order("created_at", { ascending: false }).limit(5);
     const list = (reviews ?? []) as { status: string; payload: WeekReview; created_at: string }[];
     const latest = list[0];
-    if (!latest || latest.status !== "proposed" || !latest.payload?.basis || latest.payload.basis.complete) continue;
+    if (!latest || latest.status !== "proposed" || !latest.payload?.basis) continue;
     if (list.length >= 3) continue; // the first review + 2 automatic re-runs
-    const now = await weekBasis(admin, w.programs.client_id, latest.payload.basis.lastWeekId);
-    if (!now.complete) continue;
+    // New Meet call notes since the review? Then it's worth another look.
+    const { count: newNotes } = await admin.from("call_notes").select("id", { count: "exact", head: true }).eq("client_id", w.programs.client_id).gt("fetched_at", latest.created_at);
+    if (!newNotes) {
+      if (latest.payload.basis.complete) continue;
+      const now = await weekBasis(admin, w.programs.client_id, latest.payload.basis.lastWeekId);
+      if (!now.complete) continue;
+    }
     try {
       await reviewWeek(admin, w.id);
       done.push(`re-reviewed W${w.week_number}`);

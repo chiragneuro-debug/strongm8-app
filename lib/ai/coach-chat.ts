@@ -1,0 +1,336 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import type { Admin } from "@/lib/supabase/admin";
+import { AI_MODEL, getClient } from "./claude";
+import { buildContext } from "./context";
+import { SYSTEM } from "./rules";
+import { syncCallNotes } from "@/lib/call-notes";
+import { planStatus } from "@/lib/plan-status";
+import { needsAPush } from "@/lib/flags";
+import { asQuestions, newQuestionId, type CheckinKind } from "@/lib/checkin";
+
+// "Ask AI": Chirag chats with the app's AI. It can look up any client and
+// change DRAFT weeks only (an exercise, the check-in questions, the "New this
+// week" note), and add coach notes or life events. Anything a client sees
+// still needs Chirag's Approve. It never messages clients or touches live weeks.
+
+// Opus 5.5 list prices, $ per million tokens (cache writes 1.25×, reads 0.05×)
+const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
+export const monthlyCap = () => Number(process.env.COACH_AI_MONTHLY_USD ?? 50) || 50;
+const MAX_STEPS = 12;
+
+export type ChatAction = { label: string; href?: string };
+export type DisplayEntry = { role: "user" | "assistant"; text: string; actions?: ChatAction[]; at: string };
+
+const CHAT_RULES = `# Ask AI (chat with Chirag)
+You are talking with Chirag directly, inside his coach app. Answer his questions about his clients and help him run the business.
+- Look things up with the tools instead of guessing. Use list_clients for roster questions; client_details for anything about one client (plan vs logs, check-ins, chat, call notes, coach notes, health register, the current draft with item ids).
+- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. Never claim to have changed anything a tool didn't confirm.
+- You cannot change live weeks, message clients, approve or publish anything, or change payments. If he asks, say what he needs to tap instead (e.g. "Approve & publish" on the draft).
+- Be brief and concrete: short answers, numbers and dates from the data, client names. Use plain text with short lists; no tables, no headings.
+- When you refer to a client's draft, say which week it is.`;
+
+const tool = (name: string, description: string, properties: Record<string, unknown>): Anthropic.Beta.BetaTool => ({
+  name,
+  description,
+  strict: true,
+  input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } as Anthropic.Beta.BetaTool.InputSchema,
+});
+const S = (description: string) => ({ type: "string", description });
+const NS = (description: string) => ({ type: ["string", "null"], description });
+
+const TOOLS: Anthropic.Beta.BetaTool[] = [
+  tool("list_clients", "Every client with status, current week, phase, nutrition phase, paid till, whether they're on the app, their plan state (draft to approve / week to build / up to date, with the draft's week id) and any flags (needs a push, retest due).", {}),
+  tool("client_details", "Everything about one client: profile, goals, health register, the last few weeks of plan vs what they logged, check-ins (with personal questions), weigh-ins, food, chat, Google Meet call notes, coach notes, life events, and their current DRAFT week with exercise/cardio/mobility ids.", { client_id: S("The client's id from list_clients.") }),
+  tool("roster_logging", "For every active client over the last N days: training days logged, last log date, weigh-ins, and when their last check-in came in.", { days: { type: "integer", description: "How many days back (1-28)." } }),
+  tool("search_exercise_library", "Find exercises in Chirag's exercise library (names to use for swaps).", { query: S("Part of an exercise name or pattern, e.g. 'row' or 'hinge'.") }),
+  tool(
+    "update_draft_exercise",
+    "Change one exercise in a DRAFT week. Pass null for anything to keep. Weight as a short client-facing value like '16 kg dumbbells'; reps like '8 to 10'.",
+    {
+      week_id: S("The draft week's id."),
+      exercise_id: S("The exercise id from the draft."),
+      exercise_name: NS("New exercise name (from the library when swapping), or null."),
+      sets: { type: ["integer", "null"], description: "New sets, or null." },
+      reps: NS("New reps, or null."),
+      weight: NS("New weight, or null."),
+      rest: NS("New rest, e.g. '90s', or null."),
+      instructions: NS("New instructions for the client, or null."),
+    }
+  ),
+  tool(
+    "set_checkin_questions",
+    "Replace the personal check-in questions on a DRAFT week (YOUR CHECK-IN THIS WEEK). Send the full list you want, usually 2-4. Keep an existing question's id to keep it; id null for a new one.",
+    {
+      week_id: S("The draft week's id."),
+      questions: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { id: NS("Existing question id, or null for new."), text: S("The question as the client reads it."), kind: { type: "string", enum: ["pain", "yesno", "text"] } },
+          required: ["id", "text", "kind"],
+          additionalProperties: false,
+        },
+      },
+    }
+  ),
+  tool("set_new_this_week_note", "Set the 'New this week' note on a DRAFT week (the client reads it once the week is approved). Chirag's voice, 1-3 short sentences. Null clears it.", { week_id: S("The draft week's id."), note: NS("The note, or null.") }),
+  tool("add_coach_note", "Add a private coach note to a client's timeline (never shown to the client).", { client_id: S("The client's id."), body: S("The note.") }),
+  tool(
+    "add_life_event",
+    "Record a life event for a client (coach-only; shown on their charts and given to the AI).",
+    {
+      client_id: S("The client's id."),
+      kind: { type: "string", enum: ["travel", "illness", "injury", "festival", "procedure", "work", "moved", "other"] },
+      label: S("Short, e.g. 'Trip to Goa'."),
+      starts_on: S("YYYY-MM-DD"),
+      ends_on: NS("YYYY-MM-DD, or null."),
+    }
+  ),
+];
+
+type ToolOut = { text: string; action?: ChatAction };
+
+async function draftWeek(admin: Admin, weekId: string) {
+  const { data } = await admin.from("weeks").select("id, week_number, status, checkin_questions, programs!inner ( client_id, clients!inner ( name ) )").eq("id", weekId).maybeSingle();
+  const w = data as unknown as { id: string; week_number: number; status: string; checkin_questions: unknown; programs: { client_id: string; clients: { name: string } } } | null;
+  if (!w) throw new Error("No week with that id.");
+  if (w.status !== "draft") throw new Error(`Week ${w.week_number} is live, and live weeks can't be changed from the chat. Chirag can edit it in the app.`);
+  return { ...w, clientId: w.programs.client_id, name: w.programs.clients.name, href: `/coach/clients/${w.programs.client_id}/weeks/${w.id}` };
+}
+
+async function runTool(admin: Admin, name: string, input: Record<string, unknown>): Promise<ToolOut> {
+  const today = new Date().toISOString().slice(0, 10);
+  switch (name) {
+    case "list_clients": {
+      const [{ data: clients }, plans, push] = await Promise.all([
+        admin.from("clients").select("id, name, status, current_week, phase, nutrition_phase, paid_till, auth_user_id").neq("status", "completed").order("name"),
+        planStatus(today).catch(() => []),
+        needsAPush(today).catch(() => []),
+      ]);
+      const plan = new Map(plans.map((p) => [p.client.id, p]));
+      const flags = new Map(push.map((f) => [f.clientId, [...f.signals, ...f.later]]));
+      const rows = ((clients ?? []) as { id: string; name: string; status: string; current_week: number | null; phase: string | null; nutrition_phase: string | null; paid_till: string | null; auth_user_id: string | null }[]).map((c) => {
+        const p = plan.get(c.id);
+        return {
+          id: c.id, name: c.name, status: c.status, week: c.current_week, phase: c.phase, nutrition: c.nutrition_phase, paid_till: c.paid_till, on_app: !!c.auth_user_id,
+          plan: p ? { state: p.state, draft_week: p.draft ? { id: p.draft.id, week: p.draft.week_number } : null, next_week_starts: p.due } : null,
+          flags: flags.get(c.id) ?? [],
+        };
+      });
+      return { text: JSON.stringify(rows) };
+    }
+    case "client_details": {
+      const clientId = String(input.client_id);
+      await syncCallNotes(admin, { clientId, days: 14 }).catch(() => null);
+      const { data: draft } = await admin.from("weeks").select("id, programs!inner ( client_id, is_active )").eq("programs.client_id", clientId).eq("programs.is_active", true).eq("status", "draft").order("week_number", { ascending: false }).limit(1).maybeSingle();
+      const ctx = await buildContext(admin, clientId, { weeksBack: 4, draftWeekId: (draft as { id: string } | null)?.id });
+      return { text: ctx.text };
+    }
+    case "roster_logging": {
+      const days = Math.min(28, Math.max(1, Number(input.days) || 7));
+      const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      const [{ data: clients }, { data: sets }, { data: weights }, { data: fb }] = await Promise.all([
+        admin.from("clients").select("id, name").eq("status", "active").order("name"),
+        admin.from("logged_sets").select("client_id, session_date").gte("session_date", since).limit(20000),
+        admin.from("weight_logs").select("client_id, log_date").gte("log_date", since),
+        admin.from("weekly_feedback").select("client_id, submitted_at").order("submitted_at", { ascending: false }).limit(500),
+      ]);
+      const rows = ((clients ?? []) as { id: string; name: string }[]).map((c) => {
+        const d = Array.from(new Set(((sets ?? []) as { client_id: string; session_date: string }[]).filter((s) => s.client_id === c.id).map((s) => s.session_date))).sort();
+        return {
+          name: c.name, id: c.id,
+          training_days_logged: d.length, last_training_log: d[d.length - 1] ?? null,
+          weigh_ins: ((weights ?? []) as { client_id: string }[]).filter((w) => w.client_id === c.id).length,
+          last_check_in: ((fb ?? []) as { client_id: string; submitted_at: string }[]).find((f) => f.client_id === c.id)?.submitted_at.slice(0, 10) ?? null,
+        };
+      });
+      return { text: JSON.stringify({ days, since, rows }) };
+    }
+    case "search_exercise_library": {
+      const q = String(input.query).replace(/[%_,()]/g, " ").trim();
+      const { data } = await admin.from("exercise_library").select("name, pattern, library_tab").or(`name.ilike.%${q}%,pattern.ilike.%${q}%`).order("name").limit(40);
+      return { text: JSON.stringify(data ?? []) };
+    }
+    case "update_draft_exercise": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: ex } = await admin.from("exercise_prescriptions").select("id, exercise_name, sessions!inner ( week_id, label )").eq("id", String(input.exercise_id)).maybeSingle();
+      const e = ex as unknown as { id: string; exercise_name: string; sessions: { week_id: string; label: string } } | null;
+      if (!e || e.sessions.week_id !== w.id) throw new Error("That exercise isn't in this draft.");
+      const patch: Record<string, unknown> = {};
+      if (input.exercise_name != null) {
+        patch.exercise_name = String(input.exercise_name).trim();
+        const { data: lib } = await admin.from("exercise_library").select("id, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
+        patch.exercise_library_id = lib?.id ?? null;
+        if (lib?.video_url) patch.video_link = lib.video_url;
+      }
+      if (input.sets != null) patch.prescribed_sets = Number(input.sets);
+      if (input.reps != null) patch.prescribed_reps = String(input.reps);
+      if (input.weight != null) patch.prescribed_weight = String(input.weight);
+      if (input.rest != null) patch.prescribed_rest = String(input.rest);
+      if (input.instructions != null) patch.instructions = String(input.instructions);
+      if (!Object.keys(patch).length) return { text: "Nothing to change." };
+      const { error } = await admin.from("exercise_prescriptions").update(patch).eq("id", e.id);
+      if (error) throw new Error(error.message);
+      return { text: `Updated ${e.exercise_name} in ${e.sessions.label} of ${w.name}'s draft Week ${w.week_number}.`, action: { label: `${w.name} W${w.week_number}: changed ${patch.exercise_name ? `${e.exercise_name} → ${patch.exercise_name}` : e.exercise_name}`, href: w.href } };
+    }
+    case "set_checkin_questions": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const have = asQuestions(w.checkin_questions);
+      const list = (input.questions as { id: string | null; text: string; kind: CheckinKind }[])
+        .filter((q) => q.text?.trim())
+        .slice(0, 6)
+        .map((q) => ({ id: q.id && have.some((h) => h.id === q.id) ? q.id : newQuestionId(), text: q.text.trim(), kind: q.kind }));
+      const { error } = await admin.from("weeks").update({ checkin_questions: list }).eq("id", w.id).eq("status", "draft");
+      if (error) throw new Error(error.message);
+      return { text: `${w.name}'s draft Week ${w.week_number} now has ${list.length} personal check-in question(s).`, action: { label: `${w.name} W${w.week_number}: check-in questions set (${list.length})`, href: w.href } };
+    }
+    case "set_new_this_week_note": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const note = input.note == null ? null : String(input.note).trim() || null;
+      const { error } = await admin.from("weeks").update({ client_note: note }).eq("id", w.id).eq("status", "draft");
+      if (error) throw new Error(error.message);
+      return { text: note ? "Note set." : "Note cleared.", action: { label: `${w.name} W${w.week_number}: "New this week" note ${note ? "set" : "cleared"}`, href: w.href } };
+    }
+    case "add_coach_note": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const { error } = await admin.from("coach_notes").insert({ client_id: clientId, kind: "note", body: String(input.body).trim(), source: "Ask AI" });
+      if (error) throw new Error(error.message);
+      return { text: "Note added.", action: { label: `${c.name}: coach note added`, href: `/coach/clients/${clientId}?tab=profile&view=notes` } };
+    }
+    case "add_life_event": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const ok = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
+      if (!ok(input.starts_on) || (input.ends_on != null && !ok(input.ends_on))) throw new Error("Dates must be YYYY-MM-DD.");
+      const { error } = await admin.from("life_events").insert({
+        client_id: clientId, kind: String(input.kind), label: String(input.label).slice(0, 80), starts_on: input.starts_on, ends_on: input.ends_on ?? null, status: "confirmed", source: "coach (Ask AI)",
+      });
+      if (error) throw new Error(error.message);
+      return { text: "Life event added.", action: { label: `${c.name}: life event "${input.label}"`, href: `/coach/clients/${clientId}?tab=profile&view=review` } };
+    }
+  }
+  throw new Error(`Unknown tool ${name}`);
+}
+
+export function costOf(u: Anthropic.Beta.BetaUsage) {
+  return (
+    ((u.input_tokens ?? 0) * PRICE.input +
+      (u.output_tokens ?? 0) * PRICE.output +
+      (u.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite +
+      (u.cache_read_input_tokens ?? 0) * PRICE.cacheRead) /
+    1e6
+  );
+}
+
+export async function spentThisMonth(admin: Admin) {
+  const start = new Date();
+  start.setUTCDate(1);
+  start.setUTCHours(0, 0, 0, 0);
+  const { data } = await admin.from("coach_ai_usage").select("cost_usd").gte("created_at", start.toISOString());
+  return ((data ?? []) as { cost_usd: number }[]).reduce((a, r) => a + Number(r.cost_usd), 0);
+}
+
+/** One turn: Chirag's message in, the AI's answer (after any lookups and draft changes) out. */
+export async function chatTurn(admin: Admin, opts: { chatId?: string | null; clientId?: string | null; text: string }) {
+  const cap = monthlyCap();
+  if ((await spentThisMonth(admin)) >= cap) throw new Error(`This month's Ask AI limit ($${cap}) is used up. It resets on the 1st, or raise COACH_AI_MONTHLY_USD on Vercel.`);
+
+  let chat: { id: string; messages: Anthropic.Beta.BetaMessageParam[]; display: DisplayEntry[]; cost_usd: number; client_id: string | null };
+  if (opts.chatId) {
+    const { data, error } = await admin.from("coach_ai_chats").select("id, messages, display, cost_usd, client_id").eq("id", opts.chatId).single();
+    if (error || !data) throw new Error("Chat not found.");
+    chat = data as typeof chat;
+  } else {
+    const { data, error } = await admin.from("coach_ai_chats").insert({ title: opts.text.trim().slice(0, 60), client_id: opts.clientId ?? null }).select("id, messages, display, cost_usd, client_id").single();
+    if (error || !data) throw new Error(error?.message ?? "Couldn't start the chat.");
+    chat = data as typeof chat;
+  }
+
+  const messages = [...chat.messages];
+  let intro = "";
+  if (!messages.length && chat.client_id) {
+    const { data: c } = await admin.from("clients").select("name").eq("id", chat.client_id).maybeSingle();
+    if (c) intro = `(Chirag opened this chat from ${c.name}'s page; client id ${chat.client_id}.)\n`;
+  }
+  messages.push({ role: "user", content: `[Today: ${new Date().toISOString().slice(0, 10)}]\n${intro}${opts.text.trim()}` });
+  const display: DisplayEntry[] = [...chat.display, { role: "user", text: opts.text.trim(), at: new Date().toISOString() }];
+  const actions: ChatAction[] = [];
+  let cost = 0;
+  let answer = "";
+
+  const save = async () => {
+    await admin.from("coach_ai_chats").update({ messages, display, cost_usd: Number(chat.cost_usd) + cost, updated_at: new Date().toISOString() }).eq("id", chat.id);
+  };
+
+  try {
+    for (let step = 0; step < MAX_STEPS; step++) {
+      if (step > 0 && (await spentThisMonth(admin)) >= cap) {
+        answer = `I stopped there: this month's Ask AI limit ($${cap}) is used up.`;
+        break;
+      }
+      const msg = await getClient()
+        .beta.messages.stream({
+          model: AI_MODEL,
+          max_tokens: 32000,
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          thinking: { type: "adaptive" },
+          output_config: { effort: "medium" },
+          cache_control: { type: "ephemeral" },
+          system: [
+            { type: "text", text: SYSTEM },
+            { type: "text", text: CHAT_RULES, cache_control: { type: "ephemeral" } },
+          ],
+          tools: TOOLS,
+          messages,
+        })
+        .finalMessage();
+      const c = costOf(msg.usage);
+      cost += c;
+      await admin.from("coach_ai_usage").insert({ chat_id: chat.id, usage: msg.usage as unknown as object, cost_usd: c });
+      messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
+
+      if (msg.stop_reason === "refusal") {
+        answer = "Claude declined to answer that one. Try asking another way.";
+        break;
+      }
+      if (msg.stop_reason === "pause_turn") continue;
+      const uses = msg.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+      if (msg.stop_reason !== "tool_use" || !uses.length) {
+        answer = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+        if (msg.stop_reason === "max_tokens") answer += "\n\n(The answer was cut off. Ask me to continue.)";
+        break;
+      }
+      const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      for (const u of uses) {
+        try {
+          const out = await runTool(admin, u.name, (u.input ?? {}) as Record<string, unknown>);
+          if (out.action) actions.push(out.action);
+          results.push({ type: "tool_result", tool_use_id: u.id, content: out.text });
+        } catch (e) {
+          results.push({ type: "tool_result", tool_use_id: u.id, is_error: true, content: (e as Error).message });
+        }
+      }
+      messages.push({ role: "user", content: results });
+      if (step === MAX_STEPS - 1) answer = "I've done a lot of lookups on this one and stopped. Ask me to continue if you need more.";
+    }
+  } catch (e) {
+    answer = `Something went wrong: ${e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : (e as Error).message}`;
+    // Keep the history valid: a trailing tool_use needs its results before the next turn
+    const last = messages[messages.length - 1];
+    if (last?.role === "assistant" && Array.isArray(last.content) && last.content.some((b) => (b as { type: string }).type === "tool_use")) {
+      messages.push({
+        role: "user",
+        content: (last.content as { type: string; id?: string }[]).filter((b) => b.type === "tool_use").map((b) => ({ type: "tool_result" as const, tool_use_id: b.id!, is_error: true, content: "Interrupted." })),
+      });
+    }
+  }
+
+  display.push({ role: "assistant", text: answer || "(No answer.)", actions: actions.length ? actions : undefined, at: new Date().toISOString() });
+  await save();
+  return { chatId: chat.id, answer, actions, cost };
+}

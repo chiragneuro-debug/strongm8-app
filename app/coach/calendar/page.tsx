@@ -1,7 +1,7 @@
 import { requireCoach } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { googleConfigured } from "@/lib/google";
+import { DOCS_SCOPE, googleConfigured } from "@/lib/google";
 import { CALL_TYPE_COLS, loadConfig, slotsFor, type CallType } from "@/lib/booking";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { BookingSettingsForm, CoachCancelButton, DisconnectButton } from "@/components/coach/calendar-forms";
@@ -30,7 +30,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
   const notice = searchParams.google ? NOTICES[searchParams.google] : null;
 
   const [{ data: conn }, { data: types }, { data: settings }, { data: bookings }] = await Promise.all([
-    admin ? admin.from("google_connections").select("email, connected_at, calendar_timezone").maybeSingle() : Promise.resolve({ data: null }),
+    admin ? admin.from("google_connections").select("email, connected_at, calendar_timezone, scope").maybeSingle() : Promise.resolve({ data: null }),
     sb.from("call_types").select(CALL_TYPE_COLS).order("sort_order"),
     sb.from("booking_settings").select("available_title, slot_step_minutes, max_days_ahead").maybeSingle(),
     sb
@@ -105,6 +105,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
                 {conn.calendar_timezone ? ` · calendar time zone ${conn.calendar_timezone}` : ""}
               </p>
               {check && <p className={check.ok ? "text-muted" : "font-medium text-[#9A5419]"}>{check.text}</p>}
+              {(conn as { scope?: string | null }).scope?.includes(DOCS_SCOPE) ? (
+                <p className="text-muted">✓ Meet call notes: the AI reads the &ldquo;Notes by Gemini&rdquo; on your call events before reviewing a draft or preparing a call.</p>
+              ) : (
+                <p className="font-medium text-[#9A5419]">Meet call notes are off. Tap Reconnect and allow &ldquo;See your Google Docs&rdquo;, so the AI can read the Gemini notes from your calls.</p>
+              )}
               <div className="flex gap-4">
                 <a href="/api/google/connect" className="font-medium text-navy">
                   Reconnect

@@ -3,6 +3,8 @@ import type { Admin } from "@/lib/supabase/admin";
 import { arr, nullableInt, nullableStr, obj, oneOf, runJson, str, type JsonSchema } from "./claude";
 import { buildContext, type ContextOpts } from "./context";
 import { SYSTEM } from "./rules";
+import { syncCallNotes } from "@/lib/call-notes";
+import { asQuestions, newQuestionId, type CheckinQuestion } from "@/lib/checkin";
 
 // The five kinds of draft. Each saves an ai_drafts row: 'running' while
 // Claude works, then 'proposed' (or 'failed' with the reason).
@@ -24,6 +26,16 @@ export type WeekReview = {
   life_events?: LifeEventSuggestion[];
   /** Set by the app, not the model: was last week complete when this ran? */
   basis?: { complete: boolean; note: string; lastWeekId: string | null };
+  /**
+   * Set by the app: the check-in changes it wrote straight into the draft
+   * (Chirag approves them with the week). Absent when Chirag had already
+   * edited the questions himself, so they stayed suggestions.
+   */
+  checkin_applied?: {
+    added: { id: string; text: string; reason: string }[];
+    dropped: { id: string; text: string; kind: CheckinQuestion["kind"]; reason: string }[];
+    result: CheckinQuestion[];
+  };
 };
 
 export type LifeEventSuggestion = { kind: string; label: string; starts_on: string; ends_on: string | null; source: string };
@@ -153,17 +165,55 @@ export async function reviewWeek(admin: Admin, weekId: string) {
   const clientId = (w.programs as unknown as { client_id: string }).client_id;
   const { data: prev } = await admin.from("weeks").select("id").eq("program_id", w.program_id).eq("status", "live").lt("week_number", w.week_number).order("week_number", { ascending: false }).limit(1).maybeSingle();
   const basis = await weekBasis(admin, clientId, prev?.id ?? null);
+  await syncCallNotes(admin, { clientId, days: 14 }).catch(() => null); // latest Meet notes first
   const res = await runDraft<WeekReview>(
     admin,
     { client_id: clientId, kind: "week_plan", week_id: weekId },
     { focusWeekId: prev?.id, weeksBack: 4, draftWeekId: weekId, library: true },
-    `Review DRAFT Week ${w.week_number} for Chirag. Compare it with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses).`,
+    `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses).`,
     WEEK_SCHEMA,
     "high",
     (data) => ({ ...data, basis })
   );
   await saveSuggestedEvents(admin, clientId, res.data.life_events);
+  await applyCheckin(admin, weekId, res.id, res.data);
   return res;
+}
+
+/**
+ * Writes the review's check-in changes straight into the draft: drops and adds.
+ * The draft is hidden from the client, so Chirag still approves them with the
+ * week. Skipped when he has changed the questions since the AI last set them,
+ * so a re-review never undoes his edits (the changes then stay suggestions).
+ */
+async function applyCheckin(admin: Admin, weekId: string, draftId: string, review: WeekReview) {
+  const changes = (review.checkin ?? []).filter((c) => c.action !== "keep");
+  if (!changes.length) return;
+  const [{ data: wk }, { data: earlier }] = await Promise.all([
+    admin.from("weeks").select("status, checkin_questions").eq("id", weekId).single(),
+    admin.from("ai_drafts").select("payload").eq("week_id", weekId).eq("kind", "week_plan").neq("id", draftId).order("created_at", { ascending: false }),
+  ]);
+  if (!wk || wk.status !== "draft") return;
+  const current = asQuestions(wk.checkin_questions);
+  const lastApplied = ((earlier ?? []) as { payload: WeekReview | null }[]).find((d) => d.payload?.checkin_applied)?.payload?.checkin_applied;
+  const same = (a: CheckinQuestion[], b: CheckinQuestion[]) => JSON.stringify(a.map((q) => [q.id, q.text.trim(), q.kind])) === JSON.stringify(b.map((q) => [q.id, q.text.trim(), q.kind]));
+  if (lastApplied && !same(current, lastApplied.result)) return; // Chirag has edited them since
+
+  const dropIds = new Set(changes.filter((c) => c.action === "drop" && c.id).map((c) => c.id!));
+  const dropped = current.filter((q) => dropIds.has(q.id)).map((q) => ({ id: q.id, text: q.text, kind: q.kind, reason: changes.find((c) => c.id === q.id)?.reason ?? "" }));
+  const kept = current.filter((q) => !dropIds.has(q.id));
+  const norm = (t: string) => t.trim().toLowerCase();
+  const added: { id: string; text: string; reason: string }[] = [];
+  const result = [...kept];
+  for (const c of changes.filter((x) => x.action === "add" && x.text.trim())) {
+    if (result.length >= 5 || result.some((q) => norm(q.text) === norm(c.text))) continue;
+    const q = { id: newQuestionId(), text: c.text.trim(), kind: c.kind };
+    result.push(q);
+    added.push({ id: q.id, text: q.text, reason: c.reason });
+  }
+  if (!added.length && !dropped.length) return;
+  await admin.from("weeks").update({ checkin_questions: result }).eq("id", weekId).eq("status", "draft");
+  await admin.from("ai_drafts").update({ payload: { ...review, checkin_applied: { added, dropped, result } } }).eq("id", draftId);
 }
 
 /** Is last week complete (week over, or client finished it, and check-in in)? */
@@ -195,11 +245,12 @@ export async function saveSuggestedEvents(admin: Admin, clientId: string, events
 /** Drafts the client-facing weekly progress note for one live week. */
 export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: string) {
   const { data: w } = await admin.from("weeks").select("week_number").eq("id", weekId).single();
+  await syncCallNotes(admin, { clientId, days: 14 }).catch(() => null);
   return runDraft<WeeklyNote>(
     admin,
     { client_id: clientId, kind: "weekly_summary", week_id: weekId },
     { focusWeekId: weekId, weeksBack: 4 },
-    `Write the client's weekly progress note for Week ${w?.week_number}. Cover how the week went (sessions, cardio, consistency), body weight trend against their goal, one or two specific wins from their logs, and what to focus on next week. Only mention plan changes that are already decided in the data (e.g. a published next week or Chirag's notes); never invent new prescriptions. Never mention coach notes, the health register wording or anything private Chirag wrote.`,
+    `Write the client's weekly progress note for Week ${w?.week_number}. Cover how the week went (sessions, cardio, consistency), body weight trend against their goal, one or two specific wins from their logs, and what to focus on next week. Only mention plan changes that are already decided in the data (e.g. a published next week or Chirag's notes); never invent new prescriptions. Never mention coach notes, call notes, the health register wording or anything private Chirag wrote; you may reflect decisions he told the client on a call.`,
     NOTE_SCHEMA,
     "medium"
   );
@@ -209,6 +260,7 @@ export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: st
 export async function draftCallPrep(admin: Admin, bookingId: string) {
   const { data: b } = await admin.from("bookings").select("id, client_id, call_type, starts_at").eq("id", bookingId).single();
   if (!b) throw new Error("Booking not found.");
+  await syncCallNotes(admin, { clientId: b.client_id, days: 21 }).catch(() => null);
   const res = await runDraft<CallPrep>(
     admin,
     { client_id: b.client_id, kind: "call_prep", booking_id: b.id },
@@ -223,6 +275,7 @@ export async function draftCallPrep(admin: Admin, bookingId: string) {
 
 /** The 4-weekly profile refresh: score the block, propose the next block's targets. */
 export async function draftProfileReview(admin: Admin, clientId: string) {
+  await syncCallNotes(admin, { clientId, days: 35 }).catch(() => null);
   return runDraft<ProfileReview>(
     admin,
     { client_id: clientId, kind: "profile" },

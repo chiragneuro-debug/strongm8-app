@@ -16,6 +16,7 @@ import WeekPicker from "@/components/progress/week-picker";
 import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 import { fillBlankWeights } from "@/lib/blank-weight";
+import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
 
 // Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
@@ -68,7 +69,10 @@ export default async function CoachClientPage({ params, searchParams }: { params
             {!client.auth_user_id && <span className="text-[#9A5419]">not signed in yet</span>}
           </p>
         </div>
-        <Link href={`/coach/inbox/${client.id}`} className="shrink-0 rounded-lg border-2 border-navy px-3 py-1.5 text-sm font-medium text-navy">Chat</Link>
+        <div className="flex shrink-0 gap-2">
+          <Link href={`/coach/ai?client=${client.id}`} className="rounded-lg bg-navy-tint px-3 py-1.5 text-sm font-medium text-navy">Ask AI</Link>
+          <Link href={`/coach/inbox/${client.id}`} className="rounded-lg border-2 border-navy px-3 py-1.5 text-sm font-medium text-navy">Chat</Link>
+        </div>
       </header>
       <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
         {!joining && <span>Week <b className="text-ink">{client.current_week ?? "–"}</b></span>}
@@ -220,13 +224,18 @@ async function ProfileTab({ client, part }: { client: NonNullable<Awaited<Return
     weekAvg: week.length > 1 ? Math.round((week.reduce((a, w) => a + inUnit(w), 0) / week.length) * 10) / 10 : null,
     start: firstW ? inUnit(firstW) : null,
   };
-  if (part === "notes")
+  if (part === "notes") {
+    const { data: calls } = await supabase.from("call_notes").select("id, call_title, call_at, body").eq("client_id", client.id).order("call_at", { ascending: false }).limit(10);
     return (
       <div className="grid gap-4 lg:grid-cols-2">
-        <HealthRegister clientId={client.id} items={(restrictions ?? []) as Restriction[]} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <HealthRegister clientId={client.id} items={(restrictions ?? []) as Restriction[]} />
+          <CallNotesCard notes={(calls ?? []) as CallNote[]} />
+        </div>
         <CoachNotes clientId={client.id} notes={(notes ?? []) as Note[]} />
       </div>
     );
+  }
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">

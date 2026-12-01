@@ -5,13 +5,16 @@ import { draftCallPrep } from "@/lib/ai/tasks";
 import { catchUpPublished, rereviewWhenComplete } from "@/lib/ai/auto";
 import { runWeeklyCycle } from "@/lib/cycle";
 import { askForFeedback } from "@/lib/app-feedback";
+import { syncCallNotes } from "@/lib/call-notes";
 
 // Hourly (vercel.json):
 //  - call prep for booked calls starting in the next 1-14 hours that don't
 //    have one yet, so it's ready the evening before a morning call
 //  - catch-up for weeks published in the last 2 days: weekly note and
 //    4-week review drafts that didn't get made when the week was published
-//  - drafts reviewed before last week was complete get reviewed again once it is
+//  - Google Meet call notes (Gemini Docs on Calendar events) from the last 3 days
+//  - drafts reviewed before last week was complete, or before new call notes,
+//    get reviewed again
 //  - the weekly cycle (lib/cycle.ts): "plan due tomorrow" reminders,
 //    payment holds, and next week's draft at the noon cut-off
 
@@ -31,9 +34,12 @@ export async function GET(req: Request) {
     aiConfigured() ? callPrep(admin) : Promise.resolve({ prepared: 0, errors: [] as string[] }),
     aiConfigured() ? catchUpPublished(admin) : Promise.resolve([] as string[]),
     askForFeedback(admin).catch((e) => ({ asked: 0, error: String(e) })),
-    aiConfigured() ? rereviewWhenComplete(admin).catch((e) => [String(e)]) : Promise.resolve([] as string[]),
+    // Meet notes first, so a re-review can use them
+    syncCallNotes(admin, { days: 3 })
+      .catch((e) => ({ status: "error", saved: 0, errors: [String(e).slice(0, 200)] }))
+      .then(async (callNotes) => ({ callNotes, rereviewed: aiConfigured() ? await rereviewWhenComplete(admin).catch((e) => [String(e)]) : [] })),
   ]);
-  return NextResponse.json({ cycle, ...prep, afterPublish: catchUp, appFeedback, rereviewed });
+  return NextResponse.json({ cycle, ...prep, afterPublish: catchUp, appFeedback, ...rereviewed });
 }
 
 async function callPrep(admin: NonNullable<ReturnType<typeof createAdminClient>>) {

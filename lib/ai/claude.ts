@@ -15,7 +15,7 @@ export class AiNotConfigured extends Error {
 export const aiConfigured = () => !!process.env.ANTHROPIC_API_KEY?.trim();
 
 let client: Anthropic | null = null;
-function getClient() {
+export function getClient() {
   if (!aiConfigured()) throw new AiNotConfigured();
   client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!.trim(), maxRetries: 2 });
   return client;

@@ -72,7 +72,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const weekIds = shown.map((w) => w.id);
   const since = shown[0]?.start_date ?? d(daysAgo(35));
 
-  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events] = await Promise.all([
+  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes] = await Promise.all([
     admin.from("health_restrictions").select("condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
     admin.from("goal_entries").select("description, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
@@ -93,10 +93,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     opts.library ? admin.from("exercise_library").select("name, pattern, library_tab").order("name") : Promise.resolve({ data: null }),
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
     admin.from("life_events").select("kind, label, starts_on, ends_on, status").eq("client_id", clientId).neq("status", "dismissed").gte("starts_on", d(daysAgo(180))).order("starts_on"),
+    admin.from("call_notes").select("call_title, call_at, body").eq("client_id", clientId).gte("call_at", daysAgo(35)).order("call_at", { ascending: false }).limit(3),
   ]);
 
-  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events"];
-  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events].forEach((r, i) => {
+  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events", "call notes"];
+  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes].forEach((r, i) => {
     const err = (r as { error?: { message: string } | null }).error;
     if (err) throw new Error(`Couldn't load ${names[i]}: ${err.message}`);
   });
@@ -252,6 +253,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   // --- Retest, calls
   const rt = retest.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
+  push("\n## Google Meet call notes (Gemini), newest first. Decisions Chirag made on a call take priority over your own suggestions.");
+  const cn = (callNotes.data ?? []) as { call_title: string | null; call_at: string; body: string }[];
+  if (cn.length) for (const n of cn) push(`### ${n.call_title ?? "Call"}, ${n.call_at.slice(0, 10)}\n${clean(n.body.slice(0, 6000))}`);
+  else push("- None in the last 5 weeks.");
+
   push("\n## Life events (last 6 months; take them into account, e.g. weight up in a festival week, missed sessions while ill)");
   const evs = (events.data ?? []) as { kind: string; label: string; starts_on: string; ends_on: string | null; status: string }[];
   if (evs.length) for (const e of evs) push(`- ${e.starts_on}${e.ends_on ? ` to ${e.ends_on}` : ""}: ${e.kind}, ${clean(e.label)}${e.status === "suggested" ? " (suggested, not yet confirmed by Chirag)" : ""}`);

@@ -297,16 +297,18 @@ export default function WeekEditor({
           title="Your check-in this week"
           summary={(() => {
             const n = w.checkin_questions.filter((q) => q.text.trim()).length;
-            const ai = !live && review?.checkin ? review.checkin.filter((c) => c.action !== "keep").length : 0;
+            const ai = !live && review?.checkin && !review.checkin_applied ? review.checkin.filter((c) => c.action !== "keep").length : 0;
+            const added = !live ? review?.checkin_applied?.added.filter((a) => w.checkin_questions.some((q) => q.id === a.id)).length ?? 0 : 0;
             return (
               <>
                 {n ? `${n} personal question${n === 1 ? "" : "s"}` : "No personal questions"}
+                {added > 0 && <span className="font-semibold text-navy"> · {added} added by AI</span>}
                 {ai > 0 && <span className="font-semibold text-navy"> · {ai} AI suggestion{ai === 1 ? "" : "s"}</span>}
               </>
             );
           })()}
         >
-          <CheckinEditor questions={w.checkin_questions} onChange={(q) => edit((d) => ({ ...d, checkin_questions: q }))} suggestions={live ? undefined : review?.checkin} />
+          <CheckinEditor questions={w.checkin_questions} onChange={(q) => edit((d) => ({ ...d, checkin_questions: q }))} suggestions={live ? undefined : review?.checkin} applied={live ? undefined : review?.checkin_applied} />
         </Fold>
 
         {/* Schedule */}

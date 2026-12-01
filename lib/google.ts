@@ -8,8 +8,11 @@ import type { Admin } from "@/lib/supabase/admin";
 // What the app does with it:
 //   reads events, to find "Available" blocks and anything that clashes
 //   creates, moves and deletes only the call events it booked itself
+//   reads the "Notes by Gemini" Docs attached to call events (read-only Docs
+//   access, added 2026-12-01: reconnect once to grant it)
 
 export const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+export const DOCS_SCOPE = "https://www.googleapis.com/auth/documents.readonly";
 const API = "https://www.googleapis.com/calendar/v3/calendars/primary";
 
 export function googleConfigured() {
@@ -25,7 +28,7 @@ export function authUrl(origin: string, state: string) {
     client_id: process.env.GOOGLE_CLIENT_ID!,
     redirect_uri: redirectUri(origin),
     response_type: "code",
-    scope: `${SCOPE} openid email`,
+    scope: `${SCOPE} ${DOCS_SCOPE} openid email`,
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
@@ -106,9 +109,42 @@ export type GEvent = {
   transparency?: string;
   start: { dateTime?: string; date?: string };
   end: { dateTime?: string; date?: string };
-  attendees?: { self?: boolean; responseStatus?: string }[];
+  attendees?: { self?: boolean; responseStatus?: string; email?: string }[];
   hangoutLink?: string;
+  attachments?: { fileUrl?: string; title?: string; mimeType?: string; fileId?: string }[];
 };
+
+/** True when the stored connection includes read-only Docs access (for Meet notes). */
+export async function docsAllowed(admin: Admin) {
+  const { data } = await admin.from("google_connections").select("scope").maybeSingle();
+  return !!data?.scope?.includes(DOCS_SCOPE);
+}
+
+type DocNode = { paragraph?: { elements?: { textRun?: { content?: string } }[] }; table?: { tableRows?: { tableCells?: { content?: DocNode[] }[] }[] } };
+function docText(nodes: DocNode[] = []): string {
+  let out = "";
+  for (const n of nodes) {
+    if (n.paragraph) out += (n.paragraph.elements ?? []).map((e) => e.textRun?.content ?? "").join("");
+    if (n.table) for (const r of n.table.tableRows ?? []) out += (r.tableCells ?? []).map((c) => docText(c.content).trim()).join(" | ") + "\n";
+  }
+  return out;
+}
+
+/** The plain text of a Google Doc, leaving out any "Transcript" tab (Gemini adds one; it's long). */
+export async function getDocText(admin: Admin, docId: string) {
+  const token = await accessToken(admin);
+  const res = await fetch(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(docId)}?includeTabsContent=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Google Docs ${res.status}: ${json.error?.message ?? "request failed"}`);
+  type Tab = { tabProperties?: { title?: string }; documentTab?: { body?: { content?: DocNode[] } }; childTabs?: Tab[] };
+  const flat = (tabs: Tab[] = []): Tab[] => tabs.flatMap((t) => [t, ...flat(t.childTabs)]);
+  const tabs = flat(json.tabs).filter((t) => !/transcript/i.test(t.tabProperties?.title ?? ""));
+  const text = tabs.length ? tabs.map((t) => docText(t.documentTab?.body?.content)).join("\n") : docText(json.body?.content);
+  return { title: (json.title as string) ?? "", text: text.replace(/\n{3,}/g, "\n\n").trim() };
+}
 
 export async function listEvents(admin: Admin, timeMin: Date, timeMax: Date) {
   const events: GEvent[] = [];
