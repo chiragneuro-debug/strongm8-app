@@ -19,7 +19,7 @@ export function brandIcon(size: number) {
           letterSpacing: -size * 0.02,
         }}
       >
-        S<span style={{ color: "#E08A3C" }}>8</span>
+        M<span style={{ color: "#E08A3C" }}>8</span>
       </div>
     ),
     { width: size, height: size }
