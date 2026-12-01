@@ -1,10 +1,13 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { niceDate } from "@/lib/dates";
 
 // "Needs a push": rule-based signals for active clients, worked out fresh
-// each time the coach opens the Clients page. No AI involved.
+// each time the coach opens Today. No AI involved.
+// `signals` need Chirag this week; `later` (retests) can wait and only show on
+// the client's own page.
 
-export type PushFlag = { clientId: string; name: string; signals: string[] };
+export type PushFlag = { clientId: string; name: string; signals: string[]; later: string[] };
 
 const day = (iso: string) => iso.slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -66,16 +69,17 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     const missed = bk.filter((b) => (b.status === "no_show" || b.status === "cancelled") && b.starts_at < new Date().toISOString());
     const lastMissed = missed[missed.length - 1];
     if (lastMissed && !bk.some((b) => b.status === "booked" && b.starts_at > lastMissed.starts_at))
-      signals.push(`${lastMissed.status === "no_show" ? "Missed" : "Cancelled"} call on ${day(lastMissed.starts_at)}, nothing rebooked`);
+      signals.push(`${lastMissed.status === "no_show" ? "Missed" : "Cancelled"} call on ${niceDate(day(lastMissed.starts_at))}, nothing rebooked`);
     // 4. Plan on hold: unpaid for 2+ weeks
     const paid = (paidTill.data ?? []).find((p) => p.id === c.id);
     if (paid?.paid_till && paid.paid_till <= new Date(Date.parse(today) - 14 * 86400000).toISOString().slice(0, 10) && subbed.has(c.id))
-      signals.push(`Unpaid since ${paid.paid_till}: next week's plan on hold`);
+      signals.push(`Unpaid since ${niceDate(paid.paid_till)}: next week's plan on hold`);
     // 5. Retest overdue
     const rt = ((retests.data ?? []) as { client_id: string; retest_due_on: string | null }[]).find((r) => r.client_id === c.id);
-    if (rt?.retest_due_on && rt.retest_due_on < today) signals.push(`Fitness retest overdue since ${rt.retest_due_on}`);
+    const later: string[] = [];
+    if (rt?.retest_due_on && rt.retest_due_on < today) later.push(`Fitness retest due since ${niceDate(rt.retest_due_on)}`);
 
-    if (signals.length) out.push({ clientId: c.id, name: c.name, signals });
+    if (signals.length || later.length) out.push({ clientId: c.id, name: c.name, signals, later });
   }
   // Onboarding: no step forward for a week (the Dhruv Khanna case)
   const { data: joining } = await sb
@@ -90,7 +94,7 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     const o = Array.isArray(c.onboarding) ? c.onboarding[0] : c.onboarding;
     const since = o?.updated_at ?? c.created_at;
     const days = daysBetween(since.slice(0, 10), today);
-    if (days >= 7) out.push({ clientId: c.id, name: c.name, signals: [`Onboarding stalled ${days} days: ${STAGE[c.status]}`] });
+    if (days >= 7) out.push({ clientId: c.id, name: c.name, signals: [`Onboarding stalled ${days} days: ${STAGE[c.status]}`], later: [] });
   }
   return out.sort((a, b) => b.signals.length - a.signals.length || a.name.localeCompare(b.name));
 }

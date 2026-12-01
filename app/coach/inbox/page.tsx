@@ -3,6 +3,7 @@ import { requireCoach } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import PushSetup from "@/components/push-setup";
+import NewChat from "@/components/coach/new-chat";
 
 export const dynamic = "force-dynamic";
 
@@ -49,14 +50,11 @@ export default async function InboxPage() {
     <>
       <PageHeader title="Inbox" />
       <div className="flex flex-col gap-4">
-        <Card>
-          <SectionTitle>Notifications on this device</SectionTitle>
-          <PushSetup />
-        </Card>
+        <PushSetup compact />
 
-
+        {!!videos?.length && (
         <Card>
-          <SectionTitle aside={<Pill tone={videos?.length ? "amber" : "muted"}>{videos?.length ?? 0}</Pill>}>Form videos to review</SectionTitle>
+          <SectionTitle aside={<Pill tone="amber">{videos.length}</Pill>}>Form videos to review</SectionTitle>
           {videos?.length ? (
             <ul className="divide-y divide-line">
               {(videos as unknown as V[]).map((v) => (
@@ -74,10 +72,9 @@ export default async function InboxPage() {
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm text-muted">All caught up.</p>
-          )}
+          ) : null}
         </Card>
+        )}
 
         <Card>
           <SectionTitle>Conversations</SectionTitle>
@@ -106,20 +103,7 @@ export default async function InboxPage() {
           )}
         </Card>
 
-        {noThread.length > 0 && (
-          <Card>
-            <SectionTitle>Start a conversation</SectionTitle>
-            <ul className="flex flex-wrap gap-2">
-              {noThread.map((c) => (
-                <li key={c.id}>
-                  <Link href={`/coach/inbox/${c.id}`} className="inline-block rounded-full border border-line px-3 py-1 text-sm text-navy">
-                    {c.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
+        {noThread.length > 0 && <NewChat clients={noThread} />}
       </div>
     </>
   );

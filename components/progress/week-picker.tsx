@@ -4,7 +4,7 @@ import Link from "next/link";
 export default function WeekPicker({ weeks, selected, href }: { weeks: number[]; selected: number; href: (n: number) => string }) {
   const recent = [...weeks].sort((a, b) => b - a).slice(0, 12);
   return (
-    <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
+    <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 no-scrollbar">
       {recent.map((n) => (
         <Link
           key={n}

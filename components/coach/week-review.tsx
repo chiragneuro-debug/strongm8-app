@@ -2,6 +2,7 @@ import type { FullWeek, WeekLogs } from "@/lib/coach";
 import { fmtSet } from "@/lib/logging";
 import { prescriptionLine } from "@/lib/program";
 import { Card, SectionTitle } from "@/components/ui";
+import Fold from "@/components/fold";
 
 const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
 
@@ -30,13 +31,13 @@ export default function WeekReview({
   return (
     <div className="flex flex-col gap-4">
       {/* Summary strip */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2 md:grid-cols-4 md:gap-3">
         {week.sessions.map((s) => {
           const d = sessionDone(s);
           return (
-            <Card key={s.id} className="p-3">
+            <Card key={s.id} className="hidden p-2.5 md:block md:p-3">
               <p className="text-xs text-muted">{s.label}</p>
-              <p className={`text-lg font-bold ${d.logged === 0 && !logs.markedComplete.includes(s.id) ? "text-[#9A5419]" : "text-ink"}`}>
+              <p className={`text-base font-bold md:text-lg ${d.logged === 0 && !logs.markedComplete.includes(s.id) ? "text-[#9A5419]" : "text-ink"}`}>
                 {d.logged}/{d.total} sets
               </p>
               {logs.markedComplete.includes(s.id) && d.logged < d.total && (
@@ -45,76 +46,83 @@ export default function WeekReview({
             </Card>
           );
         })}
-        <Card className="p-3">
+        {(() => {
+          const all = week.sessions.map(sessionDone);
+          const logged = all.reduce((n, d) => n + d.logged, 0);
+          const total = all.reduce((n, d) => n + d.total, 0);
+          const started = week.sessions.filter((s, i) => all[i].logged > 0 || logs.markedComplete.includes(s.id)).length;
+          return (
+            <Card className="p-2.5 md:hidden">
+              <p className="text-xs text-muted">Sessions</p>
+              <p className={`text-base font-bold ${started < week.sessions.length ? "text-[#9A5419]" : "text-ink"}`}>{started}/{week.sessions.length}</p>
+              <p className="text-xs text-muted">{logged}/{total} sets</p>
+            </Card>
+          );
+        })()}
+        <Card className="p-2.5 md:p-3">
           <p className="text-xs text-muted">Cardio</p>
-          <p className="text-lg font-bold text-ink">
+          <p className="text-base font-bold md:text-lg text-ink">
             {new Set(logs.cardio.map((c) => c.cardio_prescription_id)).size}/{week.cardio.length} done
             {logs.unplannedCardio.length > 0 && <span className="block text-xs font-normal text-muted">+{logs.unplannedCardio.length} not in plan</span>}
           </p>
         </Card>
-        <Card className="p-3">
+        <Card className="p-2.5 md:p-3">
           <p className="text-xs text-muted">Mobility</p>
-          <p className="text-lg font-bold text-ink">{logs.mobility.length} days</p>
+          <p className="text-base font-bold md:text-lg text-ink">{logs.mobility.length} days</p>
         </Card>
-        <Card className="p-3">
+        <Card className="p-2.5 md:p-3">
           <p className="text-xs text-muted">Weigh-ins</p>
-          <p className={`text-lg font-bold ${logs.weights.length < 3 ? "text-[#9A5419]" : "text-ink"}`}>{logs.weights.length}/7</p>
+          <p className={`text-base font-bold md:text-lg ${logs.weights.length < 3 ? "text-[#9A5419]" : "text-ink"}`}>{logs.weights.length}/7</p>
         </Card>
-        <Card className="p-3">
-          <p className="text-xs text-muted">Calories logged</p>
-          <p className="text-lg font-bold text-ink">{logs.nutrition.filter((n) => n.calories != null).length}/7 days</p>
+        <Card className="p-2.5 md:p-3">
+          <p className="text-xs text-muted">Calories</p>
+          <p className="text-base font-bold md:text-lg text-ink">{logs.nutrition.filter((n) => n.calories != null).length}/7 days</p>
         </Card>
       </div>
 
       {week.sessions.map((s) => (
-        <Card key={s.id} className="overflow-hidden p-0">
-          <div className="border-b border-line px-4 py-3">
-            <p className="font-bold text-ink">
-              {s.label}
-              {logs.markedComplete.includes(s.id) && <span className="ml-2 text-xs font-medium text-[#9A5419]">Marked complete by client</span>}
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left text-sm">
-              <thead className="bg-paper text-xs uppercase tracking-wider text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-semibold">Exercise</th>
-                  <th className="px-4 py-2 font-semibold">Prescribed</th>
-                  <th className="px-4 py-2 font-semibold">Logged (reps × weight · RIR)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {s.exercise_prescriptions.map((e) => {
-                  const sets = setsFor(e.id);
-                  const notes = sets.filter((x) => x.notes).map((x) => `S${x.set_number}: ${x.notes}`);
-                  return (
-                    <tr key={e.id} className="align-top">
-                      <td className="px-4 py-2.5">
-                        <p className="font-medium text-ink">{e.exercise_name || <span className="text-muted">(no exercise)</span>}</p>
-                        {e.added_by_client && <p className="text-xs font-semibold text-[#9A5419]">Added by client</p>}
-                        <p className="text-xs text-muted">{e.pattern}</p>
-                      </td>
-                      <td className="px-4 py-2.5 text-ink/80">{prescriptionLine(e)}</td>
-                      <td className="px-4 py-2.5">
-                        {sets.length === 0 ? (
-                          <span className="text-muted">Not logged</span>
-                        ) : (
-                          <>
-                            <p className="text-ink">
-                              {sets.map((x) => `${fmtSet(x)}${x.rir_logged != null ? ` @${x.rir_logged}` : ""}`).join("  ·  ")}
-                            </p>
-                            <p className="text-xs text-muted">{day(sets[0].session_date)}</p>
-                            {notes.length > 0 && <p className="mt-1 text-xs text-[#9A5419]">{notes.join(" · ")}</p>}
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <Fold
+          key={s.id}
+          flush
+          desktopOpen
+          title={s.label}
+          summary={(() => {
+            const d = sessionDone(s);
+            return `${d.logged}/${d.total} sets logged${logs.markedComplete.includes(s.id) ? " · marked complete by client" : ""}`;
+          })()}
+        >
+          <ul className="divide-y divide-line">
+            {s.exercise_prescriptions.map((e) => {
+              const sets = setsFor(e.id);
+              const notes = sets.filter((x) => x.notes).map((x) => `S${x.set_number}: ${x.notes}`);
+              return (
+                <li key={e.id} className="grid gap-x-4 gap-y-0.5 px-4 py-2.5 text-sm md:grid-cols-[1.2fr_1fr_1.4fr]">
+                  <div>
+                    <p className="font-medium text-ink">
+                      {e.exercise_name || <span className="text-muted">(no exercise)</span>}
+                      <span className="ml-1.5 text-xs font-normal text-muted">{e.pattern}</span>
+                    </p>
+                    {e.added_by_client && <p className="text-xs font-semibold text-[#9A5419]">Added by client</p>}
+                  </div>
+                  <p className="text-ink/70">{prescriptionLine(e)}</p>
+                  <div>
+                    {sets.length === 0 ? (
+                      <span className="text-muted">Not logged</span>
+                    ) : (
+                      <>
+                        <p className="font-medium text-ink">
+                          {sets.map((x) => `${fmtSet(x)}${x.rir_logged != null ? ` @${x.rir_logged}` : ""}`).join("  ·  ")}
+                        </p>
+                        <p className="text-xs text-muted">{day(sets[0].session_date)}</p>
+                        {notes.length > 0 && <p className="mt-1 text-xs text-[#9A5419]">{notes.join(" · ")}</p>}
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Fold>
       ))}
 
       <div className="grid gap-4 md:grid-cols-2">

@@ -252,6 +252,9 @@ def parse_week_tab(title, g, client_unit):
             if not any(cells):
                 continue
             first = cells[0] if cells else ""
+            # The feedback table can start in any column (not only the first)
+            if any(norm(x) == "weekly feedback" for x in cells):
+                break
             if norm(first).startswith("perform static stretching") or norm(first).startswith("exercise schedule") or norm(first) == "weekly feedback":
                 cooldown = first if norm(first).startswith("perform static") else cooldown
                 if not norm(first).startswith("perform static"):

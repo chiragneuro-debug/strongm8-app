@@ -31,8 +31,11 @@ export default async function CallPrepCard({ clientId }: { clientId: string }) {
         Call prep · {LABEL[b.call_type] ?? b.call_type} · {at}
       </SectionTitle>
       {p ? (
-        <details open className="group">
-          <summary className="cursor-pointer list-none text-sm font-semibold text-ink">{p.headline}</summary>
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-start justify-between gap-2 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+            <span>{p.headline}</span>
+            <span className="shrink-0 text-xs font-medium text-navy group-open:hidden">Open prep</span>
+          </summary>
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             {([
               ["Since the last call", p.since_last_call],

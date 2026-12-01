@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, Pill } from "@/components/ui";
+import { niceDate } from "@/lib/dates";
 
 const WEEK_STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = {
   live: { label: "Live", tone: "navy" },
@@ -31,11 +32,11 @@ export default function WeeksList({ clientId, weeks, hasProgram }: { clientId: s
                 </span>
                 <span className="hidden text-ink md:block">{w.phase_label ?? "–"}</span>
                 <span className="hidden text-muted md:block">{w.template_week ? `${w.template_week} of 4` : "–"}</span>
-                <span className="hidden text-muted md:block">{w.start_date ?? "–"}</span>
+                <span className="hidden text-muted md:block">{niceDate(w.start_date)}</span>
                 <span className="justify-self-end md:justify-self-start"><Pill tone={s.tone}>{s.label}</Pill></span>
                 <span className="text-xs text-muted md:hidden">
                   {w.template_week ? `Block week ${w.template_week} of 4 · ` : ""}
-                  {w.start_date ? `Starts ${w.start_date}` : "No start date"}
+                  {w.start_date ? `Starts ${niceDate(w.start_date)}` : "No start date"}
                 </span>
                 <span className="justify-self-end font-medium text-navy md:text-right">
                   {w.status === "live" ? "View / edit" : "Edit & approve"} →

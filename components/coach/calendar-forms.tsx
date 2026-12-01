@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { cancelCall, disconnectGoogle, saveBookingSettings } from "@/app/actions/booking";
 import type { CallType, BookingSettings } from "@/lib/booking";
-import { Card, SectionTitle } from "@/components/ui";
+import Fold from "@/components/fold";
 
 export function DisconnectButton() {
   const router = useRouter();
@@ -68,8 +68,7 @@ export function BookingSettingsForm({ types: initialTypes, settings: initialSett
   }
 
   return (
-    <Card>
-      <SectionTitle>Booking rules</SectionTitle>
+    <Fold title="Booking rules" summary="Call lengths, gaps, notice and who can book">
       <div className="flex flex-col gap-3 text-sm">
         {types.map((t) => (
           <div key={t.code} className="rounded-xl bg-paper p-3">
@@ -115,6 +114,6 @@ export function BookingSettingsForm({ types: initialTypes, settings: initialSett
           {status && <span className="text-xs text-muted">{status}</span>}
         </div>
       </div>
-    </Card>
+    </Fold>
   );
 }

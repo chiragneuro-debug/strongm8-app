@@ -40,3 +40,15 @@ export const CalendarIcon = PlanIcon;
 export const PaymentsIcon = ({ className }: P) => (
   <svg {...base} className={className}><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h3" /></svg>
 );
+export const HomeIcon = ({ className }: P) => (
+  <svg {...base} className={className}><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" /></svg>
+);
+export const MoreIcon = ({ className }: P) => (
+  <svg {...base} className={className}><circle cx="5.5" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="18.5" cy="12" r="1.3" /></svg>
+);
+export const WaitlistIcon = ({ className }: P) => (
+  <svg {...base} className={className}><circle cx="10" cy="8" r="3.5" /><path d="M3.5 20c1-3.5 3.5-5.5 6.5-5.5 1.6 0 3 .5 4.1 1.4M18 14v6M15 17h6" /></svg>
+);
+export const FeedbackIcon = ({ className }: P) => (
+  <svg {...base} className={className}><path d="M12 4l2.3 4.8 5.2.7-3.8 3.6.9 5.2L12 15.8l-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" /></svg>
+);

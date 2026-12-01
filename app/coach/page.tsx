@@ -1,165 +1,237 @@
 import Link from "next/link";
-import { STATUS_LABEL, isOnboarding } from "@/lib/status";
+import type { ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
+import { isOnboarding } from "@/lib/status";
 import { needsAPush } from "@/lib/flags";
+import { planStatus } from "@/lib/plan-status";
+import { dayLabel, niceDate, niceTime, relDay } from "@/lib/dates";
+import { Pill } from "@/components/ui";
 
-const STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = Object.fromEntries(
-  Object.entries(STATUS_LABEL).map(([k, label]) => [k, { label, tone: k === "active" ? "navy" : isOnboarding(k) ? "amber" : "muted" }])
-);
-const ORDER = ["active", "post_assessment", "in_assessment", "pre_assessment", "onboarded", "waitlisted", "paused", "completed", "cancelled"];
+export const dynamic = "force-dynamic";
+
 const CAPACITY = 40;
+const IST = "Asia/Kolkata";
+const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(new Date(iso));
 
-type Row = {
-  id: string;
-  name: string;
-  email: string | null;
-  status: string;
-  phase: string | null;
-  nutrition_phase: string | null;
-  current_week: number | null;
-  paid_till: string | null;
-  auth_user_id: string | null;
-};
-
-function fmtDate(d: string | null) {
-  if (!d) return "—";
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(d));
+// One line in a Today section: who, what, and a tap target
+function Item({ href, name, text, right, tone }: { href: string; name: string; text: ReactNode; right?: ReactNode; tone?: "amber" }) {
+  return (
+    <li>
+      <Link href={href} className="flex items-center justify-between gap-3 px-4 py-3 active:bg-paper">
+        <div className="min-w-0">
+          <p className="font-semibold text-ink">{name}</p>
+          <p className={`text-sm ${tone === "amber" ? "text-[#9A5419]" : "text-muted"}`}>{text}</p>
+        </div>
+        <span className="flex shrink-0 items-center gap-2 text-sm text-muted">
+          {right}
+          <span aria-hidden>›</span>
+        </span>
+      </Link>
+    </li>
+  );
 }
 
-export default async function CoachClientsPage() {
-  const supabase = createClient();
-  const { data } = await supabase
-    .from("clients")
-    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id")
-    .order("name");
-  const clients = ((data ?? []) as Row[]).sort(
-    (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name)
+function Section({ title, count, children, more }: { title: string; count?: number; children: ReactNode; more?: { href: string; label: string } }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-line bg-white">
+      <div className="flex items-baseline justify-between gap-2 px-4 pb-1 pt-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+          {title}
+          {count ? <span className="ml-1.5 rounded-full bg-amber px-1.5 text-[11px] font-bold text-white">{count}</span> : null}
+        </h2>
+        {more && <Link href={more.href} className="text-xs font-medium text-navy">{more.label}</Link>}
+      </div>
+      <ul className="divide-y divide-line">{children}</ul>
+    </section>
   );
-  const active = clients.filter((c) => c.status === "active").length;
-  const joining = clients.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
-  const today = new Date().toISOString().slice(0, 10);
-  const [push, { data: drafts }, { count: appFeedback }] = await Promise.all([
+}
+
+/** Today: only what needs Chirag now. Everything else lives one tap away. */
+export default async function TodayPage() {
+  const sb = createClient();
+  const today = istDay(new Date().toISOString());
+  const nowIso = new Date().toISOString();
+
+  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }] = await Promise.all([
+    planStatus(today),
     needsAPush(today),
-    supabase
+    sb
       .from("ai_drafts")
-      .select("id, kind, client_id, week_id, created_at, clients ( name ), weeks ( week_number, status )")
+      .select("id, kind, client_id, created_at, clients ( name ), weeks ( week_number )")
       .eq("status", "proposed")
-      .in("kind", ["weekly_summary", "profile", "week_plan"])
-      .order("created_at", { ascending: false })
-      .limit(50),
-    supabase.from("app_feedback").select("id", { count: "exact", head: true }),
+      .in("kind", ["weekly_summary", "profile"])
+      .order("created_at")
+      .limit(30),
+    sb
+      .from("bookings")
+      .select("id, client_id, call_type, starts_at, ends_at, meet_link, clients ( name )")
+      .eq("status", "booked")
+      .gt("ends_at", nowIso)
+      .order("starts_at")
+      .limit(20),
+    sb
+      .from("clients")
+      .select("id, name, status, onboarding ( parq_flagged, parq_cleared_at, plan_ready_at, onboarding_call_done_at, assessment_call_done_at )")
+      .in("status", ["onboarded", "pre_assessment", "in_assessment", "post_assessment"])
+      .order("name"),
+    sb.from("waitlist_leads").select("id, name, created_at").eq("status", "new").order("created_at").limit(50),
+    sb.from("coach_threads").select("client_id, name, last_body, last_has_media, last_at, unread").gt("unread", 0).order("last_at", { ascending: false }),
+    sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").is("reviewed_at", null),
+    sb.from("clients").select("status"),
   ]);
-  type DraftRow = { id: string; kind: string; client_id: string; week_id: string | null; created_at: string; clients: { name: string } | null; weeks: { week_number: number; status: string } | null };
-  // Week plans only while the week is still an unpublished draft
-  const toReview = ((drafts ?? []) as unknown as DraftRow[]).filter((d) => d.kind !== "week_plan" || (d.weeks && d.weeks.status !== "live"));
+
+  // Calls: today's, or the next one if today is free
+  type B = { id: string; client_id: string; call_type: string; starts_at: string; meet_link: string | null; clients: { name: string } | null };
+  const calls = (bookings ?? []) as unknown as B[];
+  const todays = calls.filter((b) => istDay(b.starts_at) === today);
+  const next = todays.length ? null : calls[0] ?? null;
+  const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call" };
+
+  // Plans: drafts to approve (soonest plan day first), then weeks nobody has built
+  const toApprove = plans.filter((p) => p.state === "draft").sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
+  const toBuild = plans.filter((p) => p.state === "build");
+
+  type N = { id: string; kind: string; client_id: string; clients: { name: string } | null; weeks: { week_number: number } | null };
+  const noteList = (notes ?? []) as unknown as N[];
+
+  // Onboarding: the steps waiting on Chirag
+  type J = { id: string; name: string; status: string; onboarding: Record<string, unknown> | Record<string, unknown>[] | null };
+  const onbCalls = new Map(calls.filter((b) => b.call_type === "onboarding" || b.call_type === "assessment").map((b) => [`${b.client_id}:${b.call_type}`, b]));
+  const yourMove = ((joining ?? []) as unknown as J[]).flatMap((c) => {
+    const o = (Array.isArray(c.onboarding) ? c.onboarding[0] : c.onboarding) ?? {};
+    const booked = (t: string) => onbCalls.get(`${c.id}:${t}`);
+    if (c.status === "onboarded") {
+      const b = booked("onboarding");
+      return [{ c, text: b ? `Onboarding call ${relDay(istDay(b.starts_at), today)}, then mark it done` : "Waiting for them to book the onboarding call", you: !b || istDay(b.starts_at) <= today }];
+    }
+    if (c.status === "pre_assessment" && o.parq_flagged && !o.parq_cleared_at) return [{ c, text: "Health answers have a YES: review and clear", you: true }];
+    if (c.status === "in_assessment") {
+      const b = booked("assessment");
+      return [{ c, text: b ? `Assessment call ${relDay(istDay(b.starts_at), today)}, then mark it done` : "Assessments done: waiting for them to book the call", you: !b || istDay(b.starts_at) <= today }];
+    }
+    if (c.status === "post_assessment" && !o.plan_ready_at) return [{ c, text: "Build their Week 1, then mark the plan ready", you: true }];
+    return [];
+  });
+
+  const urgent = push.filter((f) => f.signals.length);
+  const status = (counts ?? []) as { status: string }[];
+  const active = status.filter((c) => c.status === "active").length;
+  const onboardingCount = status.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
+  const unread = (threads ?? []) as { client_id: string; name: string; last_body: string | null; last_has_media: boolean; unread: number }[];
+  const newLeads = (leads ?? []) as { id: string; name: string; created_at: string }[];
+  const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length;
 
   return (
     <>
-      <PageHeader
-        title="Clients"
-        aside={
-          <div className="flex items-center gap-4 pt-1">
-            <p className="text-right text-sm text-muted">
-              <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
-              {joining > 0 && <span className="block text-xs">+ {joining} onboarding</span>}
-            </p>
-            <Link href="/coach/clients/new" className="rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white">
-              Add client
-            </Link>
-          </div>
-        }
-      />
+      <header className="mb-5 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted">{niceDate(today)}</p>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Today</h1>
+        </div>
+        <Link href="/coach/clients" className="text-right text-sm text-muted">
+          <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
+          {onboardingCount > 0 && <span className="block text-xs">+ {onboardingCount} onboarding</span>}
+        </Link>
+      </header>
 
-      <Link href="/coach/app-feedback" className="mb-4 flex items-center justify-between rounded-2xl border border-amber/50 bg-amber-tint px-4 py-3 text-sm">
-        <span><b className="text-ink">App feedback (beta)</b> <span className="text-ink/80">· {appFeedback ?? 0} response{appFeedback === 1 ? "" : "s"}</span></span>
-        <span className="font-medium text-navy">Open →</span>
-      </Link>
+      <div className="flex flex-col gap-4">
+        {nothing && <p className="rounded-2xl bg-navy-tint px-4 py-3 text-sm text-navy">You&apos;re all caught up.</p>}
 
-      {toReview.length > 0 && (
-        <Card className="mb-4">
-          <SectionTitle aside={<span className="text-xs text-muted">Drafted by AI, not yet published</span>}>Drafts to review</SectionTitle>
-          <ul className="divide-y divide-line">
-            {toReview.map((d) => (
-              <li key={d.id} className="py-2">
-                <Link
-                  href={
-                    d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}`
-                    : d.kind === "week_plan" ? `/coach/clients/${d.client_id}/weeks/${d.week_id}`
-                    : `/coach/clients/${d.client_id}?tab=athlete`
-                  }
-                  className="font-semibold text-navy hover:underline"
-                >
-                  {d.clients?.name}
+        {(todays.length > 0 || next) && (
+          <Section title={todays.length ? "Calls today" : "Next call"} more={{ href: "/coach/calendar", label: "Calendar" }}>
+            {(todays.length ? todays : [next!]).map((b) => (
+              <li key={b.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <Link href={`/coach/clients/${b.client_id}#call-prep`} className="min-w-0">
+                  <p className="font-semibold text-ink">{b.clients?.name}</p>
+                  <p className="text-sm text-muted">
+                    {todays.length ? "" : `${relDay(istDay(b.starts_at), today)}, `}
+                    {niceTime(b.starts_at)} · {CALL[b.call_type] ?? b.call_type}
+                  </p>
                 </Link>
-                <span className="text-sm text-ink"> · {d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note` : d.kind === "week_plan" ? `Week ${d.weeks?.week_number} plan (AI-reviewed draft)` : "4-week review"}</span>
+                {b.meet_link && todays.length > 0 && (
+                  <a href={b.meet_link} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white">
+                    Join
+                  </a>
+                )}
               </li>
             ))}
-          </ul>
-        </Card>
-      )}
+          </Section>
+        )}
 
-      {push.length > 0 && (
-        <Card className="mb-4">
-          <SectionTitle aside={<span className="text-xs text-muted">Worked out from their logs, check-ins and calls</span>}>Needs a push</SectionTitle>
-          <ul className="divide-y divide-line">
-            {push.map((f) => (
-              <li key={f.clientId} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
-                <Link href={`/coach/clients/${f.clientId}`} className="w-44 shrink-0 font-semibold text-navy hover:underline">{f.name}</Link>
-                <span className="text-sm text-ink">{f.signals.join(" · ")}</span>
-              </li>
+        {(toApprove.length > 0 || toBuild.length > 0) && (
+          <Section title="Plans to approve" count={toApprove.length + toBuild.length} more={{ href: "/coach/programs", label: "All plans" }}>
+            {toApprove.map((p) => {
+              const late = p.due !== null && p.due <= today;
+              return (
+                <Item
+                  key={p.client.id}
+                  href={`/coach/clients/${p.client.id}/weeks/${p.draft!.id}`}
+                  name={p.client.name}
+                  tone={late ? "amber" : undefined}
+                  text={<>Week {p.draft!.week_number} · {p.due ? <>starts {dayLabel(p.due, today)}</> : "no start date"}{p.draft!.aiReviewed ? "" : " · not AI-reviewed"}</>}
+                />
+              );
+            })}
+            {toBuild.map((p) => (
+              <Item
+                key={p.client.id}
+                href={`/coach/clients/${p.client.id}?tab=program`}
+                name={p.client.name}
+                tone="amber"
+                text={`Week ${(p.live?.week_number ?? p.client.current_week ?? 0) + 1} to build${p.due ? ` · due ${relDay(p.due, today)}` : ""}${p.client.signedIn ? "" : " · no AI draft (not signed in)"}`}
+              />
             ))}
-          </ul>
-        </Card>
-      )}
+          </Section>
+        )}
 
-      {clients.length === 0 ? (
-        <Card className="text-center text-sm text-muted">No clients yet. They&apos;re imported in Phase 3.</Card>
-      ) : (
-        <Card className="overflow-hidden p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="border-b border-line bg-paper text-xs uppercase tracking-wider text-muted">
-                <tr>
-                  <th className="px-4 py-2 font-semibold">Client</th>
-                  <th className="px-4 py-2 font-semibold">Status</th>
-                  <th className="px-4 py-2 font-semibold">Week</th>
-                  <th className="px-4 py-2 font-semibold">Phase</th>
-                  <th className="px-4 py-2 font-semibold">Nutrition</th>
-                  <th className="px-4 py-2 font-semibold">Paid till</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {clients.map((c) => {
-                  const s = STATUS[c.status] ?? { label: c.status, tone: "muted" as const };
-                  const overdue = c.paid_till !== null && c.paid_till < today;
-                  return (
-                    <tr key={c.id}>
-                      <td className="px-4 py-3">
-                        <Link href={`/coach/clients/${c.id}`} className="font-semibold text-navy hover:underline">
-                          {c.name}
-                        </Link>
-                        <p className="text-xs text-muted">
-                          {c.email ?? "no email"}
-                          {!c.auth_user_id && c.email ? " · not signed in yet" : ""}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3"><Pill tone={s.tone}>{s.label}</Pill></td>
-                      <td className="px-4 py-3 text-ink">{c.current_week ?? "—"}</td>
-                      <td className="px-4 py-3 text-ink">{c.phase ?? "—"}</td>
-                      <td className="px-4 py-3 text-ink">{c.nutrition_phase ?? "—"}</td>
-                      <td className={`px-4 py-3 ${overdue ? "font-semibold text-[#9A5419]" : "text-ink"}`}>
-                        {fmtDate(c.paid_till)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+        {noteList.length > 0 && (
+          <Section title="Notes to send" count={noteList.length}>
+            {noteList.map((d) => (
+              <Item
+                key={d.id}
+                href={d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}` : `/coach/clients/${d.client_id}?tab=profile&view=review`}
+                name={d.clients?.name ?? ""}
+                text={d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note, drafted by AI` : "4-week review, drafted by AI"}
+              />
+            ))}
+          </Section>
+        )}
 
+        {(unread.length > 0 || !!videos) && (
+          <Section title="Messages" count={unread.reduce((n, t) => n + t.unread, 0) + (videos ?? 0)} more={{ href: "/coach/inbox", label: "Inbox" }}>
+            {!!videos && <Item href="/coach/inbox" name={`${videos} form video${videos === 1 ? "" : "s"} to review`} text="Tap to watch and reply" />}
+            {unread.map((t) => (
+              <Item key={t.client_id} href={`/coach/inbox/${t.client_id}`} name={t.name} text={<span className="line-clamp-1">{t.last_body ?? (t.last_has_media ? "Photo or video" : "")}</span>} right={<Pill tone="amber">{t.unread}</Pill>} />
+            ))}
+          </Section>
+        )}
+
+        {yourMove.length > 0 && (
+          <Section title="Onboarding" count={yourMove.filter((y) => y.you).length}>
+            {yourMove.map(({ c, text, you }) => (
+              <Item key={c.id} href={`/coach/clients/${c.id}?tab=onboarding`} name={c.name} text={text} tone={you ? "amber" : undefined} right={you ? <Pill tone="amber">Your move</Pill> : undefined} />
+            ))}
+          </Section>
+        )}
+
+        {urgent.length > 0 && (
+          <Section title="Needs a push" count={urgent.length}>
+            {urgent.map((f) => (
+              <Item key={f.clientId} href={`/coach/clients/${f.clientId}`} name={f.name} text={f.signals.join(" · ")} />
+            ))}
+          </Section>
+        )}
+
+        {newLeads.length > 0 && (
+          <Section title="Waitlist">
+            <Item
+              href="/coach/waitlist"
+              name={`${newLeads.length} waiting`}
+              text={`Oldest: ${newLeads[0].name}, signed up ${relDay(istDay(newLeads[0].created_at), today)}`}
+            />
+          </Section>
+        )}
+      </div>
     </>
   );
 }

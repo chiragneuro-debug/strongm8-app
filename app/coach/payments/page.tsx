@@ -6,6 +6,7 @@ import { billingState, isOverdue, mainSubscription, SUB_COLS, type BillingState,
 import type { Admin } from "@/lib/supabase/admin";
 import { fmtDay, fmtMoney, METHOD } from "@/lib/money";
 import { todayIn } from "@/lib/program";
+import Fold from "@/components/fold";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { PriceForm, SyncPanel } from "@/components/coach/payments-forms";
 
@@ -52,7 +53,6 @@ export default async function PaymentsPage() {
           </Card>
         )}
 
-        <SyncPanel clients={cs.map((c) => ({ id: c.id, name: c.name }))} />
 
         <div className="grid gap-4 md:grid-cols-2">
           <Card>
@@ -76,11 +76,10 @@ export default async function PaymentsPage() {
             )}
           </Card>
 
+          {(approvals.length > 0 || scheduled.length > 0) && (
           <Card>
             <SectionTitle>New price</SectionTitle>
-            {approvals.length === 0 && scheduled.length === 0 ? (
-              <p className="text-sm text-muted">No price change in the next 3 weeks.</p>
-            ) : (
+            {(
               <ul className="flex flex-col gap-2 text-sm">
                 {approvals.map((c) => {
                   const a = states.get(c.id)!.approval!;
@@ -100,12 +99,30 @@ export default async function PaymentsPage() {
               </ul>
             )}
           </Card>
+          )}
         </div>
 
-        <Card className="overflow-hidden p-0">
-          <div className="px-4 pt-4">
-            <SectionTitle aside={unlinked.length ? <span className="text-xs text-[#9A5419]">{unlinked.length} not linked</span> : undefined}>Clients</SectionTitle>
-          </div>
+
+
+        <Card>
+          <SectionTitle>Recent payments</SectionTitle>
+          {(payments ?? []).length === 0 ? (
+            <p className="text-sm text-muted">Payments appear here as Razorpay reports them.</p>
+          ) : (
+            <ul className="flex flex-col gap-2.5 text-sm">
+              {(payments ?? []).map((p) => (
+                <li key={p.id} className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block font-medium text-ink">{name.get(p.client_id) ?? "Client"}</span>
+                    <span className="block text-xs text-muted">{[p.method ? METHOD[p.method] ?? p.method : null, p.paid_at ? fmtDay(p.paid_at.slice(0, 10)) : null].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 font-semibold text-ink">{fmtMoney(p.amount_minor, p.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Fold flush desktopOpen title="Every client's subscription" summary={`${cs.length} clients${unlinked.length ? ` · ${unlinked.length} not linked` : ""}`}>
           <ul className="divide-y divide-line">
             {cs.map((c) => {
               const m = mainSubscription(rows.filter((s) => s.client_id === c.id));
@@ -128,10 +145,11 @@ export default async function PaymentsPage() {
               );
             })}
           </ul>
-        </Card>
-
-        <Card>
-          <SectionTitle>Weekly prices</SectionTitle>
+        </Fold>
+        <Fold title="Prices and Razorpay sync" summary="Set a new weekly price, or pull in subscriptions from Razorpay">
+          <div className="flex flex-col gap-5">
+        <SyncPanel clients={cs.map((c) => ({ id: c.id, name: c.name }))} />
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Weekly prices</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted">
@@ -155,25 +173,9 @@ export default async function PaymentsPage() {
           </div>
           <p className="mt-2 text-xs text-muted">Each client moves to a new price at their first renewal on or after its date.</p>
           <PriceForm currencies={currencies} />
-        </Card>
-
-        <Card>
-          <SectionTitle>Recent payments</SectionTitle>
-          {(payments ?? []).length === 0 ? (
-            <p className="text-sm text-muted">Payments appear here as Razorpay reports them.</p>
-          ) : (
-            <ul className="flex flex-col gap-1.5 text-sm">
-              {(payments ?? []).map((p) => (
-                <li key={p.id} className="flex justify-between gap-3">
-                  <span className="text-ink">{name.get(p.client_id) ?? "Client"}</span>
-                  <span className="text-muted">
-                    {fmtMoney(p.amount_minor, p.currency)} · {p.method ? METHOD[p.method] ?? p.method : ""} · {p.paid_at ? fmtDay(p.paid_at.slice(0, 10)) : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        
+          </div>
+        </Fold>
       </div>
     </>
   );

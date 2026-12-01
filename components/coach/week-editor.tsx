@@ -6,6 +6,8 @@ import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, t
 import { notifyWeekLive } from "@/app/actions/chat";
 import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
+import Fold from "@/components/fold";
+import { niceDate } from "@/lib/dates";
 import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
@@ -145,6 +147,26 @@ export default function WeekEditor({
     edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, exercises: s.exercises.filter((_, j) => j !== xi) } : s)) }));
   }
 
+  // One-line summaries for the folded cards
+  const aiCount = (list: { id: string }[] | undefined, ids: string[]) => {
+    if (live || !list) return null;
+    const n = list.filter((x) => ids.includes(x.id) && !aiDone[x.id]).length;
+    return n ? `${n} AI suggestion${n === 1 ? "" : "s"}` : null;
+  };
+  const sessionSummary = (si: number) => {
+    const ex = w.sessions[si].exercises;
+    const missing = ex.filter((e) => !e.exercise_name.trim()).length;
+    const progressed = (preview.sessions[si]?.exercises ?? []).filter((e) => e.progressed_fields?.length).length;
+    return (
+      <>
+        {ex.length} exercise{ex.length === 1 ? "" : "s"}
+        {progressed > 0 && <span className="text-done"> · {progressed} progressed</span>}
+        {(() => { const a = aiCount(review?.exercises, ex.map((e) => e.id)); return a ? <span className="font-semibold text-navy"> · {a}</span> : null; })()}
+        {missing > 0 && <span className="font-semibold text-[#9A5419]"> · {missing} not chosen</span>}
+      </>
+    );
+  };
+
   return (
     <div className="pb-48 md:pb-24">
       <header className="mb-4 mt-2 flex flex-wrap items-start justify-between gap-3">
@@ -193,12 +215,14 @@ export default function WeekEditor({
             <p className="text-sm text-muted">Claude is reviewing this draft. Refresh the page in a minute or two.</p>
           ) : review ? (
             <div className="flex flex-col gap-3">
-              <p className="whitespace-pre-line text-sm text-ink">{review.overall}</p>
+              <ReadMore text={review.overall} />
               {review.flags.length > 0 && (
-                <div className="rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9A5419]">Check these</p>
-                  <Bullets items={review.flags} />
-                </div>
+                <details className="group rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
+                  <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wide text-[#9A5419] [&::-webkit-details-marker]:hidden">
+                    Check these ({review.flags.length}) <span className="font-normal normal-case group-open:hidden">· tap to open</span>
+                  </summary>
+                  <div className="mt-1"><Bullets items={review.flags} /></div>
+                </details>
               )}
               {review.client_note && (
                 <div className="rounded-lg bg-paper px-3 py-2 text-sm">
@@ -216,8 +240,11 @@ export default function WeekEditor({
 
       <div className="flex flex-col gap-4">
         {/* Week details */}
-        <Card>
-          <SectionTitle>Week details</SectionTitle>
+        <Fold
+          desktopOpen
+          title="Week details"
+          summary={[w.phase_label, w.start_date ? `starts ${niceDate(w.start_date)}` : "no start date", w.client_note ? "has a “New this week” note" : null, `${w.important_instructions.length} instruction${w.important_instructions.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+        >
           <div className="grid gap-3 md:grid-cols-3">
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Training phase (shown to client)
@@ -256,11 +283,14 @@ export default function WeekEditor({
           <button onClick={() => edit((d) => ({ ...d, important_instructions: [...d.important_instructions, ""] }))} className="mt-2 text-sm font-medium text-navy">
             + Add instruction
           </button>
-        </Card>
+        </Fold>
 
         {/* Schedule */}
-        <Card>
-          <SectionTitle>Schedule</SectionTitle>
+        <Fold
+          desktopOpen
+          title="Schedule"
+          summary={w.schedule.map((d) => `D${d.day_number} ${[w.sessions.find((s) => s.id === d.session_id)?.label.replace(/^Session\s*/i, "S"), d.mobility_set ? `M${d.mobility_set}` : null].filter(Boolean).join("+") || "rest"}`).join(" · ")}
+        >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
             {w.schedule.map((d, i) => (
               <div key={d.day_number} className="grid grid-cols-[3.25rem_1fr_1fr] items-center gap-2 rounded-lg bg-paper p-2 sm:block">
@@ -290,11 +320,17 @@ export default function WeekEditor({
               </div>
             ))}
           </div>
-        </Card>
+        </Fold>
 
         {/* Sessions */}
         {w.sessions.map((s, si) => (
-          <Card key={s.id} className="p-0">
+          <Fold
+            key={s.id}
+            flush
+            desktopOpen
+            title={s.label || `Session ${si + 1}`}
+            summary={sessionSummary(si)}
+          >
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
               <div className="w-40">
                 <input className={`${inp} font-bold`} value={s.label} onChange={(e) => editSession(si, { label: e.target.value })} aria-label="Session name" />
@@ -409,7 +445,7 @@ export default function WeekEditor({
                 <input className={inp} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
               </div>
             </div>
-          </Card>
+          </Fold>
         ))}
         <button
           onClick={() =>
@@ -424,8 +460,11 @@ export default function WeekEditor({
         </button>
 
         {/* Cardio */}
-        <Card>
-          <SectionTitle>Cardio</SectionTitle>
+        <Fold
+          desktopOpen
+          title="Cardio"
+          summary={[w.cardio.length ? w.cardio.map((c) => [c.day_number ? `D${c.day_number}` : null, c.mode].filter(Boolean).join(" ")).join(" · ") : "None", aiCount(review?.cardio, w.cardio.map((c) => c.id))].filter(Boolean).join(" · ")}
+        >
           <div className="flex flex-col gap-2">
             {w.cardio.map((c, i) => {
               const p = new Set(preview.cardio[i]?.progressed_fields ?? []);
@@ -469,13 +508,17 @@ export default function WeekEditor({
           >
             + Add cardio
           </button>
-        </Card>
+        </Fold>
 
         {/* Mobility */}
         <div className="grid gap-4 md:grid-cols-2">
           {(["A", "B"] as const).map((set) => (
-            <Card key={set}>
-              <SectionTitle>Mobility · Set {set}</SectionTitle>
+            <Fold
+              key={set}
+              desktopOpen
+              title={`Mobility · Set ${set}`}
+              summary={[`${w.mobility.filter((m) => m.set_label === set).length} drills`, aiCount(review?.mobility, w.mobility.filter((m) => m.set_label === set).map((m) => m.id))].filter(Boolean).join(" · ")}
+            >
               <div className="flex flex-col gap-1.5">
                 {w.mobility.map((m, i) => {
                   if (m.set_label !== set) return null;
@@ -528,7 +571,7 @@ export default function WeekEditor({
               >
                 + Add drill
               </button>
-            </Card>
+            </Fold>
           ))}
         </div>
 
@@ -622,5 +665,21 @@ function Field({ label, className = "", children }: { label: string; className?:
       <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</span>
       {children}
     </label>
+  );
+}
+
+// Long AI text: the first three lines, tap for the rest
+function ReadMore({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 220;
+  return (
+    <div>
+      <p className={`whitespace-pre-line text-sm text-ink ${open || !long ? "" : "line-clamp-3"}`}>{text}</p>
+      {long && (
+        <button onClick={() => setOpen(!open)} className="mt-0.5 text-xs font-semibold text-navy">
+          {open ? "Show less" : "Read more"}
+        </button>
+      )}
+    </div>
   );
 }

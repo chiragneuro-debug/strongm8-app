@@ -1,5 +1,7 @@
 "use client";
 
+import { niceDate } from "@/lib/dates";
+
 import { useState } from "react";
 import { STATUSES, STATUS_LABEL } from "@/lib/status";
 import { useRouter } from "next/navigation";
@@ -467,7 +469,7 @@ export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[
       <ul className="flex flex-col gap-2 text-sm">
         {rest.map((n) => (
           <li key={n.id} className="flex gap-3">
-            <span className="w-20 shrink-0 text-xs text-muted">{n.note_date}</span>
+            <span className="w-20 shrink-0 text-xs text-muted">{niceDate(n.note_date, { weekday: false })}</span>
             <span className="text-ink">
               {n.kind !== "timeline" && <span className="mr-1 text-xs font-semibold uppercase text-muted">{n.kind}</span>}
               {n.body}

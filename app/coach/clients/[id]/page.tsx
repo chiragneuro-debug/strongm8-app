@@ -12,59 +12,90 @@ import WeeksList from "@/components/coach/weeks-list";
 import MediaTab from "@/components/coach/media-tab";
 import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-tabs";
 import CallPrepCard from "@/components/coach/call-prep";
+import WeekPicker from "@/components/progress/week-picker";
+import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
+// Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
   ["onboarding", "Onboarding"],
   ["week", "This week"],
   ["program", "Program"],
-  ["progress", "Weekly progress"],
-  ["athlete", "Profile"],
-  ["analysis", "Analysis"],
-  ["media", "Videos & photos"],
-  ["profile", "Notes & details"],
+  ["progress", "Progress"],
+  ["profile", "Profile"],
 ] as const;
+const VIEWS: Record<string, [string, string][]> = {
+  progress: [["notes", "Weekly notes"], ["analysis", "Analysis"], ["media", "Videos & photos"]],
+  profile: [["review", "4-week review"], ["notes", "Health & notes"], ["details", "Details"], ["onboarding", "Onboarding"]],
+};
+// Older links (notifications already sent) still land in the right place
+const OLD: Record<string, [string, string]> = {
+  athlete: ["profile", "review"], analysis: ["progress", "analysis"], media: ["progress", "media"],
+};
 
 const STATUS = STATUS_LABEL;
 
-export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string } }) {
+export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string; view?: string } }) {
   const client = await getCoachClient(params.id);
   if (!client) notFound();
-  const tab = TABS.some(([k]) => k === searchParams.tab) ? searchParams.tab! : isOnboarding(client.status) ? "onboarding" : "week";
-  const { program, weeks } = await getProgram(client.id);
+  const joining = isOnboarding(client.status);
+  // Old "Notes & details" tab: profile with the notes view
+  const old = searchParams.tab === "profile" && !searchParams.view ? ["profile", "notes"] : OLD[searchParams.tab ?? ""];
+  const asked = old?.[0] ?? searchParams.tab;
+  const tab = TABS.some(([k]) => k === asked) && (asked !== "onboarding" || joining) ? asked! : joining ? "onboarding" : "week";
+  const views = (VIEWS[tab] ?? []).filter(([k]) => k !== "onboarding" || !joining);
+  const view = views.find(([k]) => k === (old?.[1] ?? searchParams.view))?.[0] ?? views[0]?.[0];
+  const sb = createClient();
+  const [{ program, weeks }, { data: retest }] = await Promise.all([
+    getProgram(client.id),
+    sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", client.id).maybeSingle(),
+  ]);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
+  const today = new Date().toISOString().slice(0, 10);
+  const overdue = !!client.paid_till && client.paid_till < today;
+  const retestDue = (retest as { retest_due_on: string | null } | null)?.retest_due_on ?? null;
 
   return (
     <>
-      <Link href="/coach" className="text-sm font-medium text-navy">← Clients</Link>
-      <PageHeader
-        title={client.name}
-        eyebrow={[client.email ?? "no email", !client.auth_user_id ? "not signed in yet" : null].filter(Boolean).join(" · ")}
-        aside={
-          <div className="flex flex-col items-end gap-1.5">
-            <Pill tone={client.status === "active" ? "navy" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
-            <Link href={`/coach/inbox/${client.id}`} className="text-sm font-medium text-navy">Chat →</Link>
-          </div>
-        }
-      />
-      <div className="-mt-2 mb-4 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
-        <span>Week <b className="text-ink">{client.current_week ?? "–"}</b></span>
-        <span>Phase <b className="text-ink">{client.phase ?? "–"}</b></span>
-        <span>{client.training_status ?? "Level –"}</span>
-        <span>Nutrition <b className="text-ink">{client.nutrition_phase ?? "–"}</b></span>
-        <span>Paid till <b className="text-ink">{client.paid_till ?? "–"}</b></span>
-        {drafts.length > 0 && (
-          <Link href={`/coach/clients/${client.id}/weeks/${drafts[drafts.length - 1].id}`} className="font-semibold text-[#9A5419]">
-            Draft Week {drafts[drafts.length - 1].week_number} waiting →
-          </Link>
-        )}
+      <Link href="/coach/clients" className="text-sm font-medium text-navy">← Clients</Link>
+      <header className="mb-3 mt-2 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight text-ink">{client.name}</h1>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+            <Pill tone={client.status === "active" ? "navy" : joining ? "amber" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
+            {!client.auth_user_id && <span className="text-[#9A5419]">not signed in yet</span>}
+          </p>
+        </div>
+        <Link href={`/coach/inbox/${client.id}`} className="shrink-0 rounded-lg border-2 border-navy px-3 py-1.5 text-sm font-medium text-navy">Chat</Link>
+      </header>
+      <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+        {!joining && <span>Week <b className="text-ink">{client.current_week ?? "–"}</b></span>}
+        {client.phase && <span><b className="font-medium text-ink">{client.phase}</b></span>}
+        {client.nutrition_phase && <span>{client.nutrition_phase}</span>}
+        {client.paid_till && <span className={overdue ? "font-semibold text-[#9A5419]" : ""}>Paid till {niceDate(client.paid_till, { weekday: false })}</span>}
       </div>
+      {(drafts.length > 0 || (retestDue && retestDue < today)) && (
+        <div className="mb-4 flex flex-col gap-2">
+          {drafts.length > 0 && (
+            <Link href={`/coach/clients/${client.id}/weeks/${drafts[drafts.length - 1].id}`} className="flex items-center justify-between rounded-xl bg-amber-tint px-4 py-2.5 text-sm">
+              <span className="text-ink">
+                <b>Draft Week {drafts[drafts.length - 1].week_number}</b> waiting
+                {drafts[drafts.length - 1].start_date ? ` · starts ${relDay(drafts[drafts.length - 1].start_date)}` : ""}
+              </span>
+              <span className="font-semibold text-navy">Review ›</span>
+            </Link>
+          )}
+          {retestDue && retestDue < today && (
+            <p className="rounded-xl bg-paper px-4 py-2 text-sm text-muted">Fitness retest due since {niceDate(retestDue, { weekday: false })} (every 3 months). Ask on your next call.</p>
+          )}
+        </div>
+      )}
 
       <CallPrepCard clientId={client.id} />
 
-      <nav className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map(([k, label]) => (
+      <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line no-scrollbar">
+        {TABS.filter(([k]) => k !== "onboarding" || joining).map(([k, label]) => (
           <Link
             key={k}
             href={`/coach/clients/${client.id}?tab=${k}`}
@@ -75,16 +106,32 @@ export default async function CoachClientPage({ params, searchParams }: { params
         ))}
       </nav>
 
+      {views.length > 1 && (
+        <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 no-scrollbar">
+          {views.map(([k, label]) => (
+            <Link
+              key={k}
+              href={`/coach/clients/${client.id}?tab=${tab}&view=${k}`}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-sm ${view === k ? "bg-navy-tint font-semibold text-navy" : "text-muted"}`}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+      )}
+
       {tab === "onboarding" && <OnboardingTab clientId={client.id} status={client.status} level={client.training_status} />}
       {tab === "week" && <WeekTab clientId={client.id} liveWeeks={liveWeeks} selected={searchParams.week} />}
       {tab === "program" && (
         <ProgramTab clientId={client.id} program={program} weeks={weeks} level={client.training_status} paidTill={client.paid_till} />
       )}
-      {tab === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
-      {tab === "media" && <MediaTab clientId={client.id} />}
-      {tab === "progress" && <CoachProgressTab clientId={client.id} week={searchParams.week} />}
-      {tab === "athlete" && <CoachProfileTab clientId={client.id} />}
-      {tab === "profile" && <ProfileTab client={client} />}
+      {tab === "progress" && view === "notes" && <CoachProgressTab clientId={client.id} week={searchParams.week} />}
+      {tab === "progress" && view === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
+      {tab === "progress" && view === "media" && <MediaTab clientId={client.id} />}
+      {tab === "profile" && view === "review" && <CoachProfileTab clientId={client.id} />}
+      {tab === "profile" && view === "notes" && <ProfileTab client={client} part="notes" />}
+      {tab === "profile" && view === "details" && <ProfileTab client={client} part="details" />}
+      {tab === "profile" && view === "onboarding" && <OnboardingTab clientId={client.id} status={client.status} level={client.training_status} />}
     </>
   );
 }
@@ -97,20 +144,15 @@ async function WeekTab({ clientId, liveWeeks, selected }: { clientId: string; li
   const [logs, targets] = await Promise.all([getWeekLogs(clientId, week), getTargets(clientId)]);
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-        {liveWeeks.slice(-8).map((w) => (
-          <Link
-            key={w.id}
-            href={`/coach/clients/${clientId}?tab=week&week=${w.id}`}
-            className={`rounded-full px-3 py-1 ${w.id === current.id ? "bg-navy text-white" : "bg-white text-muted ring-1 ring-line"}`}
-          >
-            Week {w.week_number}
-          </Link>
-        ))}
-        <span className="ml-auto text-muted">
-          {week.start_date ? `Started ${week.start_date}` : "No start date"} · {week.phase_label}
-        </span>
-      </div>
+      <WeekPicker
+        weeks={liveWeeks.map((w) => w.week_number)}
+        selected={current.week_number}
+        href={(n) => `/coach/clients/${clientId}?tab=week&week=${liveWeeks.find((w) => w.week_number === n)?.id ?? ""}`}
+      />
+      <p className="-mt-2 mb-3 text-sm text-muted">
+        Week {week.week_number} · {week.start_date ? `${niceDate(week.start_date)} to ${niceDate(new Date(Date.parse(week.start_date + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10))}` : "no start date"}
+        {week.phase_label ? ` · ${week.phase_label}` : ""}
+      </p>
       <WeekReview week={week} logs={logs} targets={targets} />
     </>
   );
@@ -138,6 +180,7 @@ async function ProgramTab({
   const unpaidSince = (subs ?? 0) > 0 && paidTill && paidTill <= twoWeeksAgo ? paidTill : null;
   return (
     <div className="flex flex-col gap-4">
+      <WeeksList clientId={clientId} weeks={weeks} hasProgram={!!program} />
       <ProgramActions
         clientId={clientId}
         latestWeek={latest ? { id: latest.id, week_number: latest.week_number, template_week: latest.template_week } : null}
@@ -145,7 +188,6 @@ async function ProgramTab({
         suggestedLevel={level?.toLowerCase() ?? null}
         unpaidSince={unpaidSince}
       />
-      <WeeksList clientId={clientId} weeks={weeks} hasProgram={!!program} />
     </div>
   );
 }
@@ -156,7 +198,7 @@ async function AnalysisTab({ clientId, weeks }: { clientId: string; weeks: { id:
   return <Analysis weeks={weeks} sessions={sessions} sets={sets} />;
 }
 
-async function ProfileTab({ client }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>> }) {
+async function ProfileTab({ client, part }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>>; part: "notes" | "details" }) {
   const supabase = createClient();
   const [{ data: restrictions }, { data: notes }, targets, { data: recentW }, { data: firstW }] = await Promise.all([
     supabase.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed, client_label, client_explanation, show_to_client").eq("client_id", client.id).order("created_at"),
@@ -174,12 +216,15 @@ async function ProfileTab({ client }: { client: NonNullable<Awaited<ReturnType<t
     weekAvg: week.length > 1 ? Math.round((week.reduce((a, w) => a + inUnit(w), 0) / week.length) * 10) / 10 : null,
     start: firstW ? inUnit(firstW) : null,
   };
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="flex flex-col gap-4">
+  if (part === "notes")
+    return (
+      <div className="grid gap-4 lg:grid-cols-2">
         <HealthRegister clientId={client.id} items={(restrictions ?? []) as Restriction[]} />
         <CoachNotes clientId={client.id} notes={(notes ?? []) as Note[]} />
       </div>
+    );
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
       <div className="flex flex-col gap-4">
         <TargetsForm clientId={client.id} current={targets} />
         <ClientDetailsForm

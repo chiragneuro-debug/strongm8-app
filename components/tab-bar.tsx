@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChatIcon, ClientsIcon, InboxIcon, MeIcon, PlanIcon, ProgramsIcon, ProgressIcon, TodayIcon, CalendarIcon, PaymentsIcon,
+  HomeIcon, MoreIcon, WaitlistIcon, FeedbackIcon,
 } from "./icons";
 
 const ICONS = {
@@ -17,13 +18,17 @@ const ICONS = {
   inbox: InboxIcon,
   calendar: CalendarIcon,
   payments: PaymentsIcon,
-  waitlist: ClientsIcon,
+  waitlist: WaitlistIcon,
+  home: HomeIcon,
+  more: MoreIcon,
+  feedback: FeedbackIcon,
 };
 
-export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean; badge?: number };
+export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean; badge?: number; also?: string[] };
 
 function isActive(pathname: string, tab: Tab) {
-  return tab.exact ? pathname === tab.href : pathname === tab.href || pathname.startsWith(tab.href + "/");
+  const match = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  return tab.exact ? pathname === tab.href : match(tab.href) || (tab.also ?? []).some(match);
 }
 
 // Fixed bottom tab bar (phone). Pass `wide` to also show as a top bar on desktop.

@@ -66,33 +66,6 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
       <div className="flex flex-col gap-4">
         {notice && <p className={`rounded-xl px-4 py-3 text-sm ${notice.ok ? "bg-navy-tint text-navy" : "bg-amber-tint text-[#9A5419]"}`}>{notice.text}</p>}
 
-        <Card>
-          <SectionTitle>Google Calendar</SectionTitle>
-          {!googleConfigured() ? (
-            <p className="text-sm text-muted">Not set up yet: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on Vercel (SETUP.md, Phase 5).</p>
-          ) : conn ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <p className="text-ink">
-                ✓ Connected as <span className="font-semibold">{conn.email}</span>
-                {conn.calendar_timezone ? ` · calendar time zone ${conn.calendar_timezone}` : ""}
-              </p>
-              {check && <p className={check.ok ? "text-muted" : "font-medium text-[#9A5419]"}>{check.text}</p>}
-              <div className="flex gap-4">
-                <a href="/api/google/connect" className="font-medium text-navy">
-                  Reconnect
-                </a>
-                <DisconnectButton />
-              </div>
-            </div>
-          ) : (
-            <div className="text-sm">
-              <p className="text-ink">Connect chirag@strongm8.com so clients can book inside your “Available” events.</p>
-              <a href="/api/google/connect" className="mt-2 inline-block rounded-lg bg-navy px-4 py-2 font-medium text-white">
-                Connect Google Calendar
-              </a>
-            </div>
-          )}
-        </Card>
 
         <Card>
           <SectionTitle aside={<Pill tone="muted">{bookings?.length ?? 0}</Pill>}>Upcoming calls</SectionTitle>
@@ -119,6 +92,33 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
             </ul>
           ) : (
             <p className="text-sm text-muted">No calls booked in the app yet. Calls you put on the calendar yourself don&apos;t show here.</p>
+          )}
+        </Card>
+        <Card>
+          <SectionTitle>Google Calendar</SectionTitle>
+          {!googleConfigured() ? (
+            <p className="text-sm text-muted">Not set up yet: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on Vercel (SETUP.md, Phase 5).</p>
+          ) : conn ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <p className="text-ink">
+                ✓ Connected as <span className="font-semibold">{conn.email}</span>
+                {conn.calendar_timezone ? ` · calendar time zone ${conn.calendar_timezone}` : ""}
+              </p>
+              {check && <p className={check.ok ? "text-muted" : "font-medium text-[#9A5419]"}>{check.text}</p>}
+              <div className="flex gap-4">
+                <a href="/api/google/connect" className="font-medium text-navy">
+                  Reconnect
+                </a>
+                <DisconnectButton />
+              </div>
+            </div>
+          ) : (
+            <div className="text-sm">
+              <p className="text-ink">Connect chirag@strongm8.com so clients can book inside your “Available” events.</p>
+              <a href="/api/google/connect" className="mt-2 inline-block rounded-lg bg-navy px-4 py-2 font-medium text-white">
+                Connect Google Calendar
+              </a>
+            </div>
           )}
         </Card>
 
