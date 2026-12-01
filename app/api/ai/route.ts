@@ -9,6 +9,7 @@ import { afterWeekPublished } from "@/lib/ai/auto";
 // so it can take a few minutes. The draft is saved in ai_drafts either way.
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const maxDuration = 300;
 
 type Body =

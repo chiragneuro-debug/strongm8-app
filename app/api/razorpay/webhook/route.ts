@@ -10,6 +10,7 @@ import { coachUserIds, notifyUser } from "@/lib/notify";
 // Checked with the webhook secret; each event is handled once.
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 type Body = {
   event: string;

@@ -13,6 +13,7 @@ import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, s
 // Vercel sends CRON_SECRET as a Bearer token; anything else is refused.
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 function localParts(tz: string, at = new Date()) {

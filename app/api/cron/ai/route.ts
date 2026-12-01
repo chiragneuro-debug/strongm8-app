@@ -11,6 +11,7 @@ import { catchUpPublished } from "@/lib/ai/auto";
 //    4-week review drafts that didn't get made when the week was published
 
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
