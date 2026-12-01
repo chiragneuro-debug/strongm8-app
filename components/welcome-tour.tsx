@@ -232,8 +232,37 @@ function steps(first: string): Step[] {
     },
     {
       tab: "me",
+      title: "Book your calls here",
+      body: (
+        <>
+          Book, move or cancel your calls with Chirag in the app: <b>Me → Calls with Chirag</b> shows the free times, and a Google Meet link is added for you.
+          Your next call shows on Today, with a <b>Join Google Meet</b> button.
+        </>
+      ),
+      visual: (
+        <Phone>
+          <MiniCard>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Next call</span>
+            <br />
+            <b>Weekly follow-up · Tue 8 Dec, 7:30 pm</b>
+            <br />
+            <MiniButton>Join Google Meet</MiniButton>
+          </MiniCard>
+          <MiniCard className="mt-1.5">
+            <b>Pick a time</b>
+            <div className="mt-1.5 grid grid-cols-3 gap-1 text-center text-[10px]">
+              {["Mon 6:00 pm", "Tue 7:30 pm", "Wed 8:00 am"].map((x, k) => (
+                <span key={x} className={`rounded-md px-1 py-1 ${k === 1 ? "bg-navy text-white" : "border border-line text-ink"}`}>{x}</span>
+              ))}
+            </div>
+          </MiniCard>
+        </Phone>
+      ),
+    },
+    {
+      tab: "me",
       title: "Me",
-      body: <>Your membership and payments, booking calls with Chirag, and notifications. Turn notifications on so you don&apos;t miss a new plan or a reply.</>,
+      body: <>Your membership and payments, your calls, physique photos and notifications. Turn notifications on so you don&apos;t miss a new plan, a reply or a call.</>,
       visual: (
         <Phone>
           {[["Membership", "₹1,000 a week · UPI Autopay"], ["Calls", "Book your next call"], ["Notifications", "New plan, messages, reminders"]].map(([a, b]) => (
