@@ -76,7 +76,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
 
       {tab === "week" && <WeekTab clientId={client.id} liveWeeks={liveWeeks} selected={searchParams.week} />}
       {tab === "program" && (
-        <ProgramTab clientId={client.id} program={program} weeks={weeks} level={client.training_status} />
+        <ProgramTab clientId={client.id} program={program} weeks={weeks} level={client.training_status} paidTill={client.paid_till} />
       )}
       {tab === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
       {tab === "media" && <MediaTab clientId={client.id} />}
@@ -119,8 +119,10 @@ async function ProgramTab({
   program,
   weeks,
   level,
+  paidTill,
 }: {
   clientId: string;
+  paidTill: string | null;
   program: { id: string; current_phase: string | null; days_per_week: number | null } | null;
   weeks: { id: string; week_number: number; status: string; phase_label: string | null; start_date: string | null; template_week: number | null }[];
   level: string | null;
@@ -128,6 +130,10 @@ async function ProgramTab({
   const supabase = createClient();
   const { data: templates } = await supabase.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase");
   const latest = weeks[weeks.length - 1];
+  // Unpaid for 2+ weeks (with a subscription on file): the automatic draft is on hold
+  const { count: subs } = await supabase.from("subscriptions").select("id", { count: "exact", head: true }).eq("client_id", clientId);
+  const twoWeeksAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  const unpaidSince = (subs ?? 0) > 0 && paidTill && paidTill <= twoWeeksAgo ? paidTill : null;
   return (
     <div className="flex flex-col gap-4">
       <ProgramActions
@@ -135,6 +141,7 @@ async function ProgramTab({
         latestWeek={latest ? { id: latest.id, week_number: latest.week_number, template_week: latest.template_week } : null}
         templates={templates ?? []}
         suggestedLevel={level?.toLowerCase() ?? null}
+        unpaidSince={unpaidSince}
       />
       <WeeksList clientId={clientId} weeks={weeks} hasProgram={!!program} />
     </div>

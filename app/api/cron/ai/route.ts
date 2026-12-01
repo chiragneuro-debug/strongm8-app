@@ -3,12 +3,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep } from "@/lib/ai/tasks";
 import { catchUpPublished } from "@/lib/ai/auto";
+import { runWeeklyCycle } from "@/lib/cycle";
 
 // Hourly (vercel.json):
 //  - call prep for booked calls starting in the next 1-14 hours that don't
 //    have one yet, so it's ready the evening before a morning call
 //  - catch-up for weeks published in the last 2 days: weekly note and
 //    4-week review drafts that didn't get made when the week was published
+//  - the weekly cycle (lib/cycle.ts): "plan due tomorrow" reminders,
+//    payment holds, and next week's draft at the noon cut-off
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -17,12 +20,16 @@ export const maxDuration = 300;
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!aiConfigured()) return NextResponse.json({ skipped: "ANTHROPIC_API_KEY missing" });
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY missing" }, { status: 500 });
 
-  const [prep, catchUp] = await Promise.all([callPrep(admin), catchUpPublished(admin)]);
-  return NextResponse.json({ ...prep, afterPublish: catchUp });
+  // The cycle runs even without the AI key (drafts just come without the review)
+  const [cycle, prep, catchUp] = await Promise.all([
+    runWeeklyCycle(admin),
+    aiConfigured() ? callPrep(admin) : Promise.resolve({ prepared: 0, errors: [] as string[] }),
+    aiConfigured() ? catchUpPublished(admin) : Promise.resolve([] as string[]),
+  ]);
+  return NextResponse.json({ cycle, ...prep, afterPublish: catchUp });
 }
 
 async function callPrep(admin: NonNullable<ReturnType<typeof createAdminClient>>) {

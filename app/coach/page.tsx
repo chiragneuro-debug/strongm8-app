@@ -46,14 +46,15 @@ export default async function CoachClientsPage() {
     needsAPush(today),
     supabase
       .from("ai_drafts")
-      .select("id, kind, client_id, created_at, clients ( name ), weeks ( week_number )")
+      .select("id, kind, client_id, week_id, created_at, clients ( name ), weeks ( week_number, status )")
       .eq("status", "proposed")
-      .in("kind", ["weekly_summary", "profile"])
+      .in("kind", ["weekly_summary", "profile", "week_plan"])
       .order("created_at", { ascending: false })
       .limit(50),
   ]);
-  type DraftRow = { id: string; kind: string; client_id: string; created_at: string; clients: { name: string } | null; weeks: { week_number: number } | null };
-  const toReview = (drafts ?? []) as unknown as DraftRow[];
+  type DraftRow = { id: string; kind: string; client_id: string; week_id: string | null; created_at: string; clients: { name: string } | null; weeks: { week_number: number; status: string } | null };
+  // Week plans only while the week is still an unpublished draft
+  const toReview = ((drafts ?? []) as unknown as DraftRow[]).filter((d) => d.kind !== "week_plan" || (d.weeks && d.weeks.status !== "live"));
 
   return (
     <>
@@ -78,12 +79,16 @@ export default async function CoachClientsPage() {
             {toReview.map((d) => (
               <li key={d.id} className="py-2">
                 <Link
-                  href={d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}` : `/coach/clients/${d.client_id}?tab=athlete`}
+                  href={
+                    d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}`
+                    : d.kind === "week_plan" ? `/coach/clients/${d.client_id}/weeks/${d.week_id}`
+                    : `/coach/clients/${d.client_id}?tab=athlete`
+                  }
                   className="font-semibold text-navy hover:underline"
                 >
                   {d.clients?.name}
                 </Link>
-                <span className="text-sm text-ink"> · {d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note` : "4-week review"}</span>
+                <span className="text-sm text-ink"> · {d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note` : d.kind === "week_plan" ? `Week ${d.weeks?.week_number} plan (AI-reviewed draft)` : "4-week review"}</span>
               </li>
             ))}
           </ul>

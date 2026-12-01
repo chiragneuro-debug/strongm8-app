@@ -18,11 +18,14 @@ export default function ProgramActions({
   latestWeek,
   templates,
   suggestedLevel,
+  unpaidSince,
 }: {
   clientId: string;
   latestWeek: { id: string; week_number: number; template_week: number | null } | null;
   templates: Template[];
   suggestedLevel: string | null;
+  /** Paid till 14+ days ago: the automatic cycle is on hold for this client */
+  unpaidSince?: string | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,7 +64,10 @@ export default function ProgramActions({
               </p>
             </div>
             <button
-              onClick={() => go("dup", () => duplicateWeekWithProgression(latestWeek.id))}
+              onClick={() =>
+                (!unpaidSince || confirm(`Payments haven't gone through since ${unpaidSince}, so the automatic draft is on hold. Build the next week anyway?`)) &&
+                go("dup", () => duplicateWeekWithProgression(latestWeek.id))
+              }
               disabled={!!busy}
               className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             >

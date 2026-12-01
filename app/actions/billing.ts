@@ -11,6 +11,8 @@ import { todayIn } from "@/lib/program";
 import { getSubscription, listSubscriptions, getCustomer, publicKeyId, razorpayConfigured, validCheckout, type RzSubscription } from "@/lib/razorpay";
 import { matchClient, saveSubscription, startSubscription, tidyClient } from "@/lib/billing";
 import { fmtMoney } from "@/lib/money";
+import { waitUntil } from "@vercel/functions";
+import { cycleState, makeDraft } from "@/lib/cycle";
 
 function adminOrThrow(): Admin {
   const admin = createAdminClient();
@@ -58,6 +60,14 @@ export async function confirmCheckout(r: { razorpay_payment_id: string; razorpay
   await saveSubscription(admin, sub, viewer.client.id);
   const { data: c } = await admin.from("clients").select("currency").eq("id", viewer.client.id).single();
   await tidyClient(admin, viewer.client.id, c!.currency);
+  // A plan on hold for payment carries on straight away once they've paid
+  waitUntil(
+    (async () => {
+      const { data: me } = await admin.from("clients").select("id, name, timezone").eq("id", viewer.client.id).single();
+      const st = me ? await cycleState(admin, me.id, me.timezone || "Asia/Kolkata") : null;
+      if (st?.due) await makeDraft(admin, me!.id, me!.name, st.weekId, st.weekNumber);
+    })().catch(() => {})
+  );
   revalidatePath("/", "layout");
   return { status: sub.status };
 }

@@ -181,6 +181,14 @@ Gaps to fix before building on it:
 - Every output is a draft in `ai_drafts`. Clients only ever see what you approved.
 - **As built (2026-11-30):** Claude Opus 5.5 via the Anthropic SDK, structured JSON outputs, server-side refusal fallback on. Chirag's choices: call prep automatic (hourly cron, 1–14 h before a booked call) and "Needs a push" rule-based on the Clients page; week review on a button. Updated 2026-11-30: publishing a new week auto-drafts the previous week's note and, at a block's end, the 4-week review; Chirag is notified to review (hourly cron catches misses). Approved weekly note → client's Progress screen + notification (table `weekly_notes`). Chat (14 days) and coach notes are included in what Claude sees. Week review: Progress/Hold/Deload/Changed per exercise, cardio and mobility drill, each with Apply/Dismiss in the week editor.
 
+### Weekly cycle (added 2026-12-01, Chirag)
+- Plans move on strictly weekly. Plan day = the day the client's next week begins (current week's start + 7).
+- Day before, at the client's reminder hour: "plan due tomorrow, finish logging + check-in" to anyone not fully logged.
+- Window until 12:00 on the plan day (client's time zone): client can finish and tap "I'm done with this week", which makes the draft at once. At 12:00 the draft is made anyway. Logging every set + check-in + "I'm done" makes it any time.
+- Drafts come with the AI review; Chirag is notified and still approves/publishes.
+- Unpaid 2+ weeks (paid till ≤ plan day − 14, with a subscription on file): no draft; client sees "Your next week is on hold" with Pay now / Subscribe again; paying makes the draft straight away. Chirag's own "Draft next week" warns but allows.
+- Only clients who have signed in take part. Hourly job in /api/cron/ai (lib/cycle.ts). Migration 0012.
+
 ### Phase 9 — Waitlist & onboarding in the app (≈2 weeks)
 - Your website form posts leads into the app's waitlist, oldest first, with a capacity view against your 40-client target.
 - Accepting a lead sends them an invite (by you). They pay onboarding, fill the registration form in the app, book onboarding and assessment calls, and enter their assessments. Checklists replace the ClickUp checkboxes, and stalled clients get flagged.

@@ -18,7 +18,7 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
   const since60 = new Date(Date.parse(today) - 60 * 86400000).toISOString();
   const since21 = new Date(Date.parse(today) - 21 * 86400000).toISOString();
 
-  const [feedback, bookings, retests, lastLogs] = await Promise.all([
+  const [feedback, bookings, retests, lastLogs, paidTill, subsRes] = await Promise.all([
     sb.from("weekly_feedback").select("client_id, submitted_at, performance, sleep, energy").in("client_id", ids).gte("submitted_at", since60).order("submitted_at"),
     sb.from("bookings").select("client_id, status, starts_at").in("client_id", ids).gte("starts_at", since21).order("starts_at"),
     sb.from("assessment_retest_due").select("client_id, retest_due_on").in("client_id", ids),
@@ -33,7 +33,10 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
         return [c.id, dates.sort().pop() ?? null] as const;
       })
     ),
+    sb.from("clients").select("id, paid_till").in("id", ids),
+    sb.from("subscriptions").select("client_id").in("client_id", ids),
   ]);
+  const subbed = new Set(((subsRes.data ?? []) as { client_id: string }[]).map((s) => s.client_id));
   const last = new Map(lastLogs);
 
   const out: PushFlag[] = [];
@@ -64,7 +67,11 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     const lastMissed = missed[missed.length - 1];
     if (lastMissed && !bk.some((b) => b.status === "booked" && b.starts_at > lastMissed.starts_at))
       signals.push(`${lastMissed.status === "no_show" ? "Missed" : "Cancelled"} call on ${day(lastMissed.starts_at)}, nothing rebooked`);
-    // 4. Retest overdue
+    // 4. Plan on hold: unpaid for 2+ weeks
+    const paid = (paidTill.data ?? []).find((p) => p.id === c.id);
+    if (paid?.paid_till && paid.paid_till <= new Date(Date.parse(today) - 14 * 86400000).toISOString().slice(0, 10) && subbed.has(c.id))
+      signals.push(`Unpaid since ${paid.paid_till}: next week's plan on hold`);
+    // 5. Retest overdue
     const rt = ((retests.data ?? []) as { client_id: string; retest_due_on: string | null }[]).find((r) => r.client_id === c.id);
     if (rt?.retest_due_on && rt.retest_due_on < today) signals.push(`Fitness retest overdue since ${rt.retest_due_on}`);
 

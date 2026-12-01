@@ -10,11 +10,31 @@ import WarmCache from "@/components/warm-cache";
 import PushSetup from "@/components/push-setup";
 import NextCall from "@/components/next-call";
 import { BillingBanner } from "@/components/billing/client-billing";
+import CycleCard from "@/components/cycle-card";
+import { cycleState, type CycleState } from "@/lib/cycle";
+import { billingState } from "@/lib/billing";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
   const supabase = createClient();
   const today = todayIn(client.timezone);
+  // Where they are in the weekly cycle, and how they'd pay if their plan is on hold
+  const admin = createAdminClient();
+  let cycle: CycleState | null = null;
+  let payPurpose: "pay_now" | "subscribe" = "subscribe";
+  if (admin) {
+    try {
+      cycle = await cycleState(admin, client.id, client.timezone);
+      if (cycle?.blocked) {
+        const { data: c } = await admin.from("clients").select("currency").eq("id", client.id).single();
+        payPurpose = (await billingState(admin, client.id, (c?.currency as string) ?? "INR", today)).overdue ? "pay_now" : "subscribe";
+      }
+    } catch {
+      cycle = null;
+    }
+  }
+  const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
   const greeting = `Hey ${firstName(client.name)}`;
 
   const [week, weightRes, nutritionRes, targetsRes] = await Promise.all([
@@ -65,7 +85,7 @@ export default async function TodayPage() {
         <PageHeader eyebrow={greeting} title="Today" />
         <PushSetup compact />
         <div className="flex flex-col gap-4">
-          <BillingBanner clientId={client.id} today={today} />
+          {billing}
           {checkIn}
           <Card className="text-center">
             <p className="font-medium text-ink">Your plan isn&apos;t live yet</p>
@@ -167,7 +187,8 @@ export default async function TodayPage() {
       <div className="flex flex-col gap-4">
         {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
-        <BillingBanner clientId={client.id} today={today} />
+        {billing}
+        <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />
 
         {!inWeek && (
           <Card>
