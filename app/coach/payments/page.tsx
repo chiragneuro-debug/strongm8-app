@@ -34,7 +34,7 @@ export default async function PaymentsPage() {
     if (rows.some((s) => s.client_id === c.id)) states.set(c.id, await billingState(sb as unknown as Admin, c.id, c.currency, today));
   }
   const active = cs.filter((c) => c.status === "in_progress" || c.status === "at_risk");
-  const overdue = active.filter((c) => states.get(c.id)?.overdue || (!!c.paid_till && c.paid_till < today && !states.get(c.id)?.main));
+  const overdue = active.filter((c) => states.get(c.id)?.overdue || states.get(c.id)?.lapsed || (!!c.paid_till && c.paid_till < today && !states.get(c.id)?.main));
   const approvals = cs.filter((c) => states.get(c.id)?.approval);
   const scheduled = cs.filter((c) => states.get(c.id)?.scheduled);
   const unlinked = active.filter((c) => !rows.some((s) => s.client_id === c.id));
@@ -67,7 +67,7 @@ export default async function PaymentsPage() {
                     <li key={c.id} className="flex items-center justify-between gap-2">
                       <Link href={`/coach/clients/${c.id}`} className="font-medium text-ink underline decoration-line underline-offset-2">{c.name}</Link>
                       <span className="text-right text-xs text-[#9A5419]">
-                        {m ? (m.status === "halted" ? "Razorpay stopped retrying" : "Renewal failed, retrying") : "No subscription linked"} · paid till {fmtDay(c.paid_till)}
+                        {m ? (states.get(c.id)?.lapsed ? "Subscription ended · asked to subscribe again" : m.status === "halted" ? "Razorpay stopped retrying" : "Renewal failed, retrying") : "No subscription linked"} · paid till {fmtDay(c.paid_till)}
                       </span>
                     </li>
                   );

@@ -16,10 +16,30 @@ async function load(clientId: string, currency: string | null, today: string): P
   }
 }
 
+/** Only clients being coached right now are asked to resubscribe (not on hold / completed). */
+async function isCoached(clientId: string) {
+  const admin = createAdminClient();
+  const { data } = admin ? await admin.from("clients").select("status").eq("id", clientId).maybeSingle() : { data: null };
+  return data?.status === "in_progress" || data?.status === "at_risk";
+}
+
 /** Today: only when the client needs to act (payment failed, or approve a new price). */
 export async function BillingBanner({ clientId, today }: { clientId: string; today: string }) {
   const s = await load(clientId, null, today);
   if (!s?.main) return null;
+  if (s.lapsed && (await isCoached(clientId))) {
+    return (
+      <div className="rounded-2xl border border-amber/60 bg-amber-tint p-4">
+        <p className="font-semibold text-ink">Your membership has ended</p>
+        <p className="mt-0.5 text-sm text-ink/80">
+          Subscribe again to keep your coaching going{s.currentPrice ? `: ${fmtMoney(s.currentPrice.amount_minor, s.currentPrice.currency)} a week` : ""}, paid automatically by UPI Autopay or card.
+        </p>
+        <div className="mt-3">
+          <CheckoutButton purpose="subscribe" label="Subscribe again" className="rounded-xl bg-amber px-4 py-2.5 text-sm font-semibold text-white" />
+        </div>
+      </div>
+    );
+  }
   if (s.overdue) {
     return (
       <div className="rounded-2xl border border-amber/60 bg-amber-tint p-4">
@@ -64,15 +84,16 @@ export async function MembershipCard({
   const m = s?.main;
   // New clients (accepted, not yet paying) can subscribe here. Existing
   // clients are linked to the subscription they already have instead.
-  if (!m && s && status === "to_do" && s.currentPrice) {
+  if (s && s.currentPrice && ((!m && status === "to_do") || (s.lapsed && (status === "in_progress" || status === "at_risk")))) {
     return (
       <Card>
         <SectionTitle>Membership</SectionTitle>
+        {s.lapsed && <p className="mb-2 text-sm font-semibold text-[#9A5419]">Your membership has ended.</p>}
         <p className="text-sm text-ink">
           Weekly coaching: <b>{fmtMoney(s.currentPrice.amount_minor, s.currentPrice.currency)} a week</b>, paid automatically by UPI Autopay or card. Cancel any time by messaging Chirag.
         </p>
         <div className="mt-3">
-          <CheckoutButton purpose="subscribe" label="Subscribe" />
+          <CheckoutButton purpose="subscribe" label={s.lapsed ? "Subscribe again" : "Subscribe"} />
         </div>
       </Card>
     );

@@ -148,7 +148,13 @@ export async function refreshClient(admin: Admin, clientId: string) {
     : isOverdue(main) ? "Halted"
     : main.status === "paused" ? "Paused"
     : "Cancelled";
-  await admin.from("clients").update({ paid_till: paidTill, ...(status ? { subscription_status: status } : {}) }).eq("id", clientId);
+  // The client's currency follows the subscription they actually pay with
+  // (e.g. a UK client paying £9 by card), so price changes use the right one.
+  const currency = main && (main.status === "active" || main.status === "authenticated") && main.currency ? main.currency : null;
+  await admin
+    .from("clients")
+    .update({ paid_till: paidTill, ...(status ? { subscription_status: status } : {}), ...(currency ? { currency } : {}) })
+    .eq("id", clientId);
 }
 
 /**
@@ -177,6 +183,8 @@ export function mainSubscription(rows: SubRow[]) {
 export type BillingState = {
   main: SubRow | null;
   overdue: boolean;
+  /** Their subscription ended (cancelled/completed) and nothing replaced it: ask them to subscribe again */
+  lapsed: boolean;
   /** UPI client on an old price: needs to approve the new one */
   approval: null | { price: Price; startDate: string; done: boolean; replacement: SubRow | null };
   /** card client: price change booked for a renewal */
@@ -198,7 +206,9 @@ export async function billingState(admin: Admin, clientId: string, currency: str
   const rows = (data ?? []) as SubRow[];
   const main = mainSubscription(rows);
   const currentPrice = priceOn(list, today);
-  const state: BillingState = { main, overdue: !!main && isOverdue(main), approval: null, scheduled: null, currentPrice };
+  const ENDED = ["cancelled", "completed", "expired"];
+  const lapsed = !rows.some((s) => LIVE.includes(s.status)) && !!main && ENDED.includes(main.status);
+  const state: BillingState = { main, overdue: !!main && isOverdue(main), lapsed, approval: null, scheduled: null, currentPrice };
   if (!main || main.status !== "active" || main.amount_minor == null) return state;
 
   // The next price above what they pay, that starts within 3 weeks or already has
