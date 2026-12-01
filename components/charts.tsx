@@ -121,7 +121,12 @@ export function LineChart({
             {s.points.filter((p) => p.y != null).map((p, i) => (
               <g key={i}>
                 <circle cx={sx(p.x)} cy={sy(p.y!)} r={showValues ? 3 : 2} fill={color} />
-                {showValues && <text x={sx(p.x)} y={sy(p.y!) - 6} fontSize="10" fontWeight="600" textAnchor="middle" fill={INK}>{p.label ?? yFormat(p.y!)}</text>}
+                {showValues && (
+                  // Labels near an edge line up inside the chart instead of being cut off
+                  <text x={sx(p.x)} y={sy(p.y!) - 6} fontSize="10" fontWeight="600" textAnchor={sx(p.x) > W - R - 40 ? "end" : sx(p.x) < L + 40 ? "start" : "middle"} fill={INK}>
+                    {p.label ?? yFormat(p.y!)}
+                  </text>
+                )}
               </g>
             ))}
           </g>
