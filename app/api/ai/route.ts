@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep, draftProfileReview, draftWeeklyNote, reviewWeek } from "@/lib/ai/tasks";
 import { afterWeekPublished } from "@/lib/ai/auto";
+import { cycleState, makeDraft } from "@/lib/cycle";
 
 // Coach-only: asks Claude for a draft. Runs as a route (not a server action)
 // so it can take a few minutes. The draft is saved in ai_drafts either way.
@@ -17,17 +18,26 @@ type Body =
   | { kind: "weekly_summary"; clientId: string; weekId: string }
   | { kind: "call_prep"; bookingId: string }
   | { kind: "profile"; clientId: string }
-  | { kind: "after_publish"; weekId: string };
+  | { kind: "after_publish"; weekId: string }
+  // Coach: make next week's draft now, exactly as the weekly cycle would
+  | { kind: "cycle_draft"; clientId: string };
 
 export async function POST(req: Request) {
   const viewer = await getViewer();
   if (viewer?.role !== "coach") return NextResponse.json({ error: "Coach only." }, { status: 403 });
-  if (!aiConfigured()) return NextResponse.json({ error: "The AI assistant isn't set up yet: add ANTHROPIC_API_KEY in Vercel." }, { status: 503 });
+
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY missing." }, { status: 500 });
   const b = (await req.json()) as Body;
   try {
     if (b.kind === "after_publish") return NextResponse.json({ done: await afterWeekPublished(admin, b.weekId) });
+    if (b.kind === "cycle_draft") {
+      const { data: c } = await admin.from("clients").select("id, name, timezone").eq("id", b.clientId).single();
+      const st = c ? await cycleState(admin, c.id, c.timezone || "Asia/Kolkata") : null;
+      if (!st) return NextResponse.json({ error: "No live week to build from." }, { status: 400 });
+      const id = await makeDraft(admin, c!.id, c!.name, st.weekId, st.weekNumber);
+      return NextResponse.json({ id, state: st });
+    }
     const r =
       b.kind === "week_plan" ? await reviewWeek(admin, b.weekId)
       : b.kind === "weekly_summary" ? await draftWeeklyNote(admin, b.clientId, b.weekId)
