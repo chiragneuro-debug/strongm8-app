@@ -23,3 +23,9 @@ body {
     font-size: 16px !important;
   }
 }
+
+/* Welcome tour: each step fades in */
+@keyframes fadein {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
