@@ -14,7 +14,10 @@ export default function LoginPage({
     <main className="flex min-h-screen flex-col items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-2 text-center">
-          <Logo size="lg" />
+          <div className="flex items-center gap-2">
+            <Logo size="lg" />
+            <span className="rounded-full bg-amber-tint px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#9A5419]">Beta</span>
+          </div>
           <p className="text-sm text-muted">
             Your plan, logs and check-ins with your coach, all in one place.
           </p>

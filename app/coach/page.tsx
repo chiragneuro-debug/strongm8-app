@@ -42,7 +42,7 @@ export default async function CoachClientsPage() {
   );
   const active = clients.filter((c) => c.status === "in_progress" || c.status === "at_risk").length;
   const today = new Date().toISOString().slice(0, 10);
-  const [push, { data: drafts }] = await Promise.all([
+  const [push, { data: drafts }, { count: appFeedback }] = await Promise.all([
     needsAPush(today),
     supabase
       .from("ai_drafts")
@@ -51,6 +51,7 @@ export default async function CoachClientsPage() {
       .in("kind", ["weekly_summary", "profile", "week_plan"])
       .order("created_at", { ascending: false })
       .limit(50),
+    supabase.from("app_feedback").select("id", { count: "exact", head: true }),
   ]);
   type DraftRow = { id: string; kind: string; client_id: string; week_id: string | null; created_at: string; clients: { name: string } | null; weeks: { week_number: number; status: string } | null };
   // Week plans only while the week is still an unpublished draft
@@ -71,6 +72,11 @@ export default async function CoachClientsPage() {
           </div>
         }
       />
+
+      <Link href="/coach/app-feedback" className="mb-4 flex items-center justify-between rounded-2xl border border-amber/50 bg-amber-tint px-4 py-3 text-sm">
+        <span><b className="text-ink">App feedback (beta)</b> <span className="text-ink/80">· {appFeedback ?? 0} response{appFeedback === 1 ? "" : "s"}</span></span>
+        <span className="font-medium text-navy">Open →</span>
+      </Link>
 
       {toReview.length > 0 && (
         <Card className="mb-4">

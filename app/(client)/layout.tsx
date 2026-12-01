@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Suspense } from "react";
 import TourGate from "@/components/tour-gate";
 import { tourOn } from "@/lib/tour";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { markFirstSeen } from "@/lib/app-feedback";
 
 const TABS: Tab[] = [
   { href: "/today", label: "Today", icon: "today" },
@@ -23,6 +25,9 @@ export default async function ClientLayout({ children }: { children: React.React
     .eq("client_id", client.id)
     .eq("sender", "coach")
     .is("read_at", null);
+  // Beta: remember the first time they used the app (for the one-week feedback ask)
+  const admin = createAdminClient();
+  if (admin) await markFirstSeen(admin, client.id).catch(() => {});
   const tabs = TABS.map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
   return (
     <>

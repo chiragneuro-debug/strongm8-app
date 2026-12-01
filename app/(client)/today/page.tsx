@@ -11,6 +11,8 @@ import PushSetup from "@/components/push-setup";
 import NextCall from "@/components/next-call";
 import { BillingBanner } from "@/components/billing/client-billing";
 import CycleCard from "@/components/cycle-card";
+import AppFeedbackCard from "@/components/app-feedback-card";
+import { feedbackDue as appFeedbackDue } from "@/lib/app-feedback";
 import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,6 +37,7 @@ export default async function TodayPage() {
     }
   }
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
+  const askFeedback = admin ? await appFeedbackDue(admin, client.id).catch(() => false) : false;
   const greeting = `Hey ${firstName(client.name)}`;
 
   const [week, weightRes, nutritionRes, targetsRes] = await Promise.all([
@@ -189,6 +192,7 @@ export default async function TodayPage() {
 
         {billing}
         <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />
+        {askFeedback && <AppFeedbackCard />}
 
         {!inWeek && (
           <Card>

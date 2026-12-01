@@ -97,6 +97,16 @@ export default async function MePage() {
           </div>
         </details>
 
+        <Card className="border-amber/50 bg-amber-tint">
+          <p className="font-semibold text-ink">
+            The app is in beta <span className="ml-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#9A5419]">Beta</span>
+          </p>
+          <p className="mt-0.5 text-sm text-ink/80">It&apos;s new, so some things may be rough. Tell Chirag what works, what doesn&apos;t and what you&apos;d change.</p>
+          <Link href="/app-feedback" className="mt-2 inline-block text-sm font-semibold text-navy">
+            Send feedback on the app →
+          </Link>
+        </Card>
+
         <div className="pt-2 text-center">
           <SignOutButton />
         </div>
