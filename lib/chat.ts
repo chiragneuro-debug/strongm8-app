@@ -13,7 +13,7 @@ export type MessageRow = {
 export type MediaRow = {
   id: string;
   client_id: string;
-  kind: "form_video" | "physique_photo" | "chat_attachment";
+  kind: "form_video" | "physique_photo" | "chat_attachment" | "assessment";
   storage_path: string;
   mime_type: string | null;
   size_bytes: number | null;

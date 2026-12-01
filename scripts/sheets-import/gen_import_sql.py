@@ -114,7 +114,7 @@ def build(client, parsed):
     w("set local statement_timeout = '5min';")
     # client (create if missing), then a temp handle on its id
     w(f"""insert into public.clients (id, name, email, status, weight_unit)
-select {q(uid(email, 'client'))}, {q(client['name'])}, {q(email)}, 'in_progress', {q(client.get('weight_unit', 'kg'))}
+select {q(uid(email, 'client'))}, {q(client['name'])}, {q(email)}, 'active', {q(client.get('weight_unit', 'kg'))}
 where not exists (select 1 from public.clients where lower(email) = {q(email)});""")
     w("drop table if exists _imp;")
     w(f"create temp table _imp on commit drop as select id as client_id from public.clients where lower(email) = {q(email)} order by created_at limit 1;")

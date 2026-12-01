@@ -45,7 +45,7 @@ export async function askForFeedback(admin: Admin) {
   const { data: clients } = await admin
     .from("clients")
     .select("id, name, timezone, auth_user_id")
-    .in("status", ["in_progress", "at_risk"])
+    .eq("status", "active")
     .not("auth_user_id", "is", null)
     .lte("app_first_seen_at", cutoff);
   let asked = 0;

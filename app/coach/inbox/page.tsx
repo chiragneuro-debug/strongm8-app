@@ -38,7 +38,7 @@ export default async function InboxPage() {
       .is("reviewed_at", null)
       .order("created_at")
       .limit(50),
-    sb.from("clients").select("id, name").in("status", ["to_do", "in_progress", "at_risk", "on_hold"]).order("name"),
+    sb.from("clients").select("id, name").in("status", ["onboarded", "pre_assessment", "in_assessment", "post_assessment", "active", "paused"]).order("name"),
   ]);
   const list = (threads ?? []) as Thread[];
   const withThread = new Set(list.map((t) => t.client_id));

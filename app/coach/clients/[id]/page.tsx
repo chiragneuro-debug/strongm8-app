@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { STATUS_LABEL, isOnboarding } from "@/lib/status";
+import OnboardingTab from "@/components/coach/onboarding-tab";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getClientLoggedSets, getCoachClient, getFullWeek, getProgram, getProgramExercises, getTargets, getWeekLogs } from "@/lib/coach";
@@ -13,6 +15,7 @@ import CallPrepCard from "@/components/coach/call-prep";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 
 const TABS = [
+  ["onboarding", "Onboarding"],
   ["week", "This week"],
   ["program", "Program"],
   ["progress", "Weekly progress"],
@@ -22,14 +25,12 @@ const TABS = [
   ["profile", "Notes & details"],
 ] as const;
 
-const STATUS: Record<string, string> = {
-  in_progress: "In progress", at_risk: "At risk", on_hold: "On hold", to_do: "To do", waitlist: "Waitlist", completed: "Completed",
-};
+const STATUS = STATUS_LABEL;
 
 export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string } }) {
   const client = await getCoachClient(params.id);
   if (!client) notFound();
-  const tab = TABS.some(([k]) => k === searchParams.tab) ? searchParams.tab! : "week";
+  const tab = TABS.some(([k]) => k === searchParams.tab) ? searchParams.tab! : isOnboarding(client.status) ? "onboarding" : "week";
   const { program, weeks } = await getProgram(client.id);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
@@ -42,7 +43,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         eyebrow={[client.email ?? "no email", !client.auth_user_id ? "not signed in yet" : null].filter(Boolean).join(" · ")}
         aside={
           <div className="flex flex-col items-end gap-1.5">
-            <Pill tone={client.status === "at_risk" ? "amber" : "navy"}>{STATUS[client.status] ?? client.status}</Pill>
+            <Pill tone={client.status === "active" ? "navy" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
             <Link href={`/coach/inbox/${client.id}`} className="text-sm font-medium text-navy">Chat →</Link>
           </div>
         }
@@ -74,6 +75,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         ))}
       </nav>
 
+      {tab === "onboarding" && <OnboardingTab clientId={client.id} status={client.status} level={client.training_status} />}
       {tab === "week" && <WeekTab clientId={client.id} liveWeeks={liveWeeks} selected={searchParams.week} />}
       {tab === "program" && (
         <ProgramTab clientId={client.id} program={program} weeks={weeks} level={client.training_status} paidTill={client.paid_till} />

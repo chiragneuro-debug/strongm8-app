@@ -1,0 +1,81 @@
+"use server";
+
+// The client's side of onboarding: pay the fee, the registration form.
+
+import { revalidatePath } from "next/cache";
+import { getViewer } from "@/lib/auth";
+import { createAdminClient, type Admin } from "@/lib/supabase/admin";
+import { todayIn } from "@/lib/program";
+import { createOrder, getPayment, publicKeyId, razorpayConfigured, validOrderCheckout } from "@/lib/razorpay";
+import { advance, feeQuote, getOnboarding } from "@/lib/onboarding";
+import { recordOnboardingFee } from "@/lib/onboarding-pay";
+import { fmtMoney } from "@/lib/money";
+
+const CURRENCIES = ["INR", "USD", "CAD", "GBP", "EUR", "HKD"];
+
+async function me() {
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "client") throw new Error("Please sign in again.");
+  const admin = createAdminClient();
+  if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
+  return { viewer, admin: admin as Admin };
+}
+
+export async function setCurrency(currency: string) {
+  const { viewer, admin } = await me();
+  if (!CURRENCIES.includes(currency)) throw new Error("Pick a currency.");
+  const o = await getOnboarding(admin, viewer.client.id);
+  if (o.fee_paid_at) throw new Error("Your currency is already set.");
+  await admin.from("clients").update({ currency }).eq("id", viewer.client.id);
+  revalidatePath("/start");
+}
+
+/** Opens Razorpay Checkout for the onboarding fee. */
+export async function startOnboardingPayment() {
+  const { viewer, admin } = await me();
+  if (!razorpayConfigured()) throw new Error("Payments aren't set up yet. Please message Chirag.");
+  const o = await getOnboarding(admin, viewer.client.id);
+  if (o.fee_paid_at) throw new Error("You've already paid the onboarding fee.");
+  const { data: c } = await admin.from("clients").select("id, name, email, phone, currency, timezone").eq("id", viewer.client.id).single();
+  const q = await feeQuote(admin, (c!.currency as string) || "INR", todayIn(c!.timezone as string));
+  const order = await createOrder({ amountMinor: q.amountMinor, currency: q.currency, receipt: `onb-${c!.id}`, notes: { client_id: c!.id as string, purpose: "onboarding", email: (c!.email as string) ?? "" } });
+  return {
+    key: publicKeyId()!,
+    orderId: order.id,
+    amount: order.amount,
+    currency: order.currency,
+    name: "StrongM8",
+    description: `Onboarding fee · ${fmtMoney(q.amountMinor, q.currency)}`,
+    prefill: { name: c!.name as string, email: (c!.email as string) ?? viewer.email ?? "", contact: (c!.phone as string) ?? "" },
+  };
+}
+
+export async function confirmOnboardingPayment(r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
+  const { viewer, admin } = await me();
+  if (!validOrderCheckout(r.razorpay_order_id, r.razorpay_payment_id, r.razorpay_signature)) throw new Error("We couldn't confirm that payment. If money left your account, message Chirag.");
+  const p = await getPayment(r.razorpay_payment_id);
+  if (p.order_id !== r.razorpay_order_id) throw new Error("That payment doesn't match. Please message Chirag.");
+  const notes = Array.isArray(p.notes) ? {} : (p.notes ?? {});
+  if (notes.client_id && notes.client_id !== viewer.client.id) throw new Error("That payment isn't linked to your account. Please message Chirag.");
+  await recordOnboardingFee(admin, viewer.client.id, p);
+  revalidatePath("/start");
+  return { ok: true };
+}
+
+export type Registration = Record<string, string>;
+const REQUIRED: [string, string][] = [["name", "your full name"], ["age", "your age"], ["work", "your work or study"], ["sleep", "your sleep"], ["email", "your email"], ["phone", "your phone number"]];
+
+export async function submitRegistration(answers: Registration) {
+  const { viewer, admin } = await me();
+  const a: Registration = {};
+  for (const [k, v] of Object.entries(answers)) a[k] = String(v ?? "").trim().slice(0, 2000);
+  for (const [k, label] of REQUIRED) if (!a[k]) throw new Error(`Please add ${label}.`);
+  const o = await getOnboarding(admin, viewer.client.id);
+  if (!o.fee_paid_at) throw new Error("Please pay the onboarding fee first.");
+  const now = new Date().toISOString();
+  await admin.from("onboarding").update({ registration: a, registration_at: o.registration_at ?? now, updated_at: now }).eq("client_id", viewer.client.id);
+  await admin.from("clients").update({ phone: a.phone, profession: a.work.slice(0, 200) }).eq("id", viewer.client.id);
+  await advance(admin, viewer.client.id);
+  revalidatePath("/start");
+  return { ok: true };
+}

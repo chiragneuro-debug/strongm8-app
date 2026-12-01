@@ -70,6 +70,8 @@ export type RzPayment = {
   invoice_id: string | null;
   created_at: number;
   error_description: string | null;
+  order_id?: string | null;
+  notes?: Record<string, string> | [];
 };
 
 export const getSubscription = (id: string) => api<RzSubscription>("GET", `/subscriptions/${id}`);
@@ -120,6 +122,22 @@ export function validWebhook(rawBody: string, signature: string | null) {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim();
   if (!secret || !signature) return false;
   const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+  const a = Buffer.from(expected), b = Buffer.from(signature);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// One-time payments (the onboarding fee): an order, paid through Checkout.
+export type RzOrder = { id: string; amount: number; currency: string; status: string; notes: Record<string, string> | [] };
+export function createOrder(opts: { amountMinor: number; currency: string; receipt: string; notes: Record<string, string> }) {
+  return api<RzOrder>("POST", "/orders", { amount: opts.amountMinor, currency: opts.currency, receipt: opts.receipt.slice(0, 40), notes: opts.notes });
+}
+export const getOrder = (id: string) => api<RzOrder>("GET", `/orders/${id}`);
+export const getPayment = (id: string) => api<RzPayment>("GET", `/payments/${id}`);
+
+/** Order checkout success check: HMAC-SHA256 of "order_id|payment_id" with the key secret. */
+export function validOrderCheckout(orderId: string, paymentId: string, signature: string) {
+  const { secret } = keys();
+  const expected = createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
   const a = Buffer.from(expected), b = Buffer.from(signature);
   return a.length === b.length && timingSafeEqual(a, b);
 }

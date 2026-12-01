@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { STATUSES, STATUS_LABEL } from "@/lib/status";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card, SectionTitle } from "@/components/ui";
@@ -110,7 +111,7 @@ export function ClientDetailsForm({ client, weights }: { client: ClientDetails; 
           <label className={label}>
             Status
             <select className={input} value={v.status} onChange={set("status")}>
-              {[["waitlist", "Waitlist"], ["to_do", "To do"], ["in_progress", "In progress"], ["on_hold", "On hold"], ["at_risk", "At risk"], ["completed", "Completed"]].map(([k, l]) => (
+              {STATUSES.map((k) => [k, STATUS_LABEL[k]]).map(([k, l]) => (
                 <option key={k} value={k}>{l}</option>
               ))}
             </select>

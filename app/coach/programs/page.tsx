@@ -9,7 +9,7 @@ export default async function ProgramsPage() {
   // client would pass Supabase's 1,000-row limit once histories are imported.
   const recent = new Date(Date.now() - 21 * 86400000).toISOString().slice(0, 10);
   const [{ data: clients }, { data: weeks }] = await Promise.all([
-    supabase.from("clients").select("id, name, status, current_week").in("status", ["in_progress", "at_risk"]).order("name"),
+    supabase.from("clients").select("id, name, status, current_week").eq("status", "active").order("name"),
     supabase
       .from("weeks")
       .select("id, week_number, status, start_date, programs!inner ( client_id, is_active )")

@@ -110,7 +110,7 @@ begin
   update public.clients d set
     current_week = s.current_week, phase = s.phase, nutrition_phase = s.nutrition_phase,
     training_status = s.training_status, weight_unit = s.weight_unit, timezone = s.timezone,
-    target_weight = s.target_weight, main_goal = s.main_goal, status = 'in_progress'
+    target_weight = s.target_weight, main_goal = s.main_goal, status = 'active'
   from public.clients s where s.id = src and d.id = dst;
 
   select count(*) into n from public.logged_sets where client_id = dst;

@@ -66,6 +66,32 @@ export async function runJson<T>(opts: {
   return { data, usage: msg.usage as unknown as Record<string, unknown>, model: msg.model };
 }
 
+/** Reads one photo or PDF (a lab report, a workout screenshot) into JSON. */
+export async function readFileJson<T>(opts: { system: string; file: { mime: string; base64: string }; task: string; schema: JsonSchema }) {
+  const isPdf = opts.file.mime === "application/pdf";
+  const media = isPdf
+    ? { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: opts.file.base64 } }
+    : { type: "image" as const, source: { type: "base64" as const, media_type: opts.file.mime as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: opts.file.base64 } };
+  const stream = getClient().beta.messages.stream({
+    model: AI_MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    thinking: { type: "adaptive" },
+    output_config: { effort: "medium", format: { type: "json_schema", schema: opts.schema } },
+    system: opts.system,
+    messages: [{ role: "user", content: [media, { type: "text", text: opts.task }] }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === "refusal") throw new Error("That file couldn't be read. Please type the values in.");
+  const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error("That file couldn't be read. Please type the values in.");
+  }
+}
+
 /** Builds a strict JSON schema object: every listed property required, nothing extra. */
 export function obj(properties: Record<string, JsonSchema>): JsonSchema {
   return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };

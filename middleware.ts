@@ -4,7 +4,11 @@ import { NextResponse, type NextRequest } from "next/server";
 // Refreshes the Supabase auth session on every request, sends signed-out
 // visitors to /login, and sends signed-in visitors away from /login.
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request: { headers: request.headers } });
+  // Pass the path on to server layouts (the client layout uses it to keep
+  // clients who are still onboarding on the onboarding screens)
+  const reqHeaders = new Headers(request.headers);
+  reqHeaders.set("x-pathname", request.nextUrl.pathname);
+  let response = NextResponse.next({ request: { headers: reqHeaders } });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -16,12 +20,12 @@ export async function middleware(request: NextRequest) {
         },
         set(name: string, value: string, options: CookieOptions) {
           request.cookies.set({ name, value, ...options });
-          response = NextResponse.next({ request: { headers: request.headers } });
+          response = NextResponse.next({ request: { headers: reqHeaders } });
           response.cookies.set({ name, value, ...options });
         },
         remove(name: string, options: CookieOptions) {
           request.cookies.set({ name, value: "", ...options });
-          response = NextResponse.next({ request: { headers: request.headers } });
+          response = NextResponse.next({ request: { headers: reqHeaders } });
           response.cookies.set({ name, value: "", ...options });
         },
       },
@@ -36,7 +40,10 @@ export async function middleware(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
   // /api/cron and the Razorpay webhook check their own secrets.
-  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook");
+  // /join is the public waitlist sign-up; the install guide is linked from the WhatsApp invite.
+  const isPublic =
+    path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook") ||
+    path === "/join" || path === "/install-guide.pdf";
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
@@ -57,6 +64,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.json|icons|apple-icon|sw.js|.*\\.(?:jpg|jpeg|png|webp|svg)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|icons|apple-icon|sw.js|install-guide\\.pdf|.*\\.(?:jpg|jpeg|png|webp|svg)$).*)",
   ],
 };

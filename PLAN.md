@@ -189,10 +189,17 @@ Gaps to fix before building on it:
 - Unpaid 2+ weeks (paid till ≤ plan day − 14, with a subscription on file): no draft; client sees "Your next week is on hold" with Pay now / Subscribe again; paying makes the draft straight away. Chirag's own "Draft next week" warns but allows.
 - Only clients who have signed in take part. Hourly job in /api/cron/ai (lib/cycle.ts). Migration 0012.
 
-### Phase 9 — Waitlist & onboarding in the app (≈2 weeks)
+### Phase 9 — Waitlist & onboarding in the app (≈2 weeks) — built 2026-12-01, awaiting migration 0014
 - Your website form posts leads into the app's waitlist, oldest first, with a capacity view against your 40-client target.
 - Accepting a lead sends them an invite (by you). They pay onboarding, fill the registration form in the app, book onboarding and assessment calls, and enter their assessments. Checklists replace the ClickUp checkboxes, and stalled clients get flagged.
 - ClickUp switched off once every client is moved.
+
+- **As built (2026-12-01, Chirag's decisions):** statuses Waitlisted → Onboarded → Pre-Assessment → In-Assessment → Post-Assessment → Active, plus Paused / Completed / Cancelled (old In progress / At risk → Active, To do → Onboarded, On hold → Paused).
+  - Leads sign up at app.strongm8.com/join (website button links there); coach Waitlist page oldest first with capacity; Approve creates the client (Waitlisted) and opens WhatsApp with the invite (install guide link + sign-in email) for Chirag to send.
+  - Client app is gated to "Getting started" / Chat / Me until Active. Waitlisted: "how training with me works" guide (draft, [Chirag: confirm] items) + onboarding fee via Razorpay order (₹2,000; ₹4,000 from 1 Jan 2027; other currencies at the day's ECB rate, rounded up) + registration form (the Google Form's 13 questions) → Onboarded → book onboarding call.
+  - Chirag marks the call done (sets level) → Pre-Assessment: PAR-Q (yes answers need Chirag to clear before tests), fitness tests by level (Assessment #1, how-to per test, photo/video uploads), blood tests/DEXA (reports read by Claude, client checks), 4-day food log meal by meal, recent workouts (screenshots read by Claude) → all done → In-Assessment, told to book the assessment call.
+  - Chirag marks the assessment call done → Post-Assessment; builds and publishes Week 1, presses Plan ready → client subscribes → Active automatically.
+  - Coach Onboarding tab per client (checklist with dates, registration, PAR-Q, files, food log, workouts, call notes form = intake sheet fields). Stalled 7+ days → Needs a push.
 
 ### Phase 10 — Full rollout, then the stores
 - Move remaining clients in batches (import → check data-quality report → invite).

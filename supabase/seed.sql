@@ -29,7 +29,7 @@ begin
     (name, email, status, phase, training_status, nutrition_phase, current_week,
      subscription_status, start_date, currency, country, profession)
   values
-    ('Test Client', v_test_email, 'in_progress', 'Muscular Endurance', 'Intermediate',
+    ('Test Client', v_test_email, 'active', 'Muscular Endurance', 'Intermediate',
      'Calorie Deficit', 1, 'Active', current_date - 3, 'INR', 'India', 'Software engineer')
   returning id into v_client;
 

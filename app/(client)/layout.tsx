@@ -9,6 +9,15 @@ import { tourOn } from "@/lib/tour";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { announceFirstSignIn, markFirstSeen } from "@/lib/app-feedback";
 import { waitUntil } from "@vercel/functions";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { isOnboarding } from "@/lib/status";
+
+const ONBOARDING_TABS: Tab[] = [
+  { href: "/start", label: "Getting started", icon: "today" },
+  { href: "/chat", label: "Chat", icon: "chat" },
+  { href: "/me", label: "Me", icon: "me" },
+];
 
 const TABS: Tab[] = [
   { href: "/today", label: "Today", icon: "today" },
@@ -18,8 +27,14 @@ const TABS: Tab[] = [
   { href: "/me", label: "Me", icon: "me" },
 ];
 
+// While onboarding (Waitlisted → Post-Assessment) a client sees only these
+const ONBOARDING_PATHS = ["/start", "/me", "/chat", "/book", "/app-feedback"];
+
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
   const { client } = await requireClient();
+  const onboarding = isOnboarding(client.status);
+  const path = headers().get("x-pathname") ?? "";
+  if (onboarding && !ONBOARDING_PATHS.some((p) => path === p || path.startsWith(p + "/"))) redirect("/start");
   const { count } = await createClient()
     .from("messages")
     .select("id", { count: "exact", head: true })
@@ -33,7 +48,7 @@ export default async function ClientLayout({ children }: { children: React.React
     // and tell Chirag, without holding up the page
     if (first) waitUntil(announceFirstSignIn(admin, first));
   }
-  const tabs = TABS.map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
+  const tabs = (onboarding ? ONBOARDING_TABS : TABS).map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
   return (
     <>
       <main className="mx-auto min-h-screen max-w-md px-4 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))]">
@@ -43,7 +58,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <AppRefresh />
       <TabBar tabs={tabs} />
       <Suspense fallback={null}>
-        <TourGate live={tourOn(client.name)} firstName={client.name.trim().split(/\s+/)[0]} />
+        <TourGate live={!onboarding && tourOn(client.name)} firstName={client.name.trim().split(/\s+/)[0]} />
       </Suspense>
     </>
   );

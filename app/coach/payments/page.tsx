@@ -19,7 +19,7 @@ export default async function PaymentsPage() {
   const sb = createClient();
   const today = todayIn("Asia/Kolkata");
   const [{ data: clients }, { data: subs }, { data: payments }, { data: prices }] = await Promise.all([
-    sb.from("clients").select("id, name, status, currency, paid_till").in("status", ["to_do", "in_progress", "on_hold", "at_risk"]).order("name"),
+    sb.from("clients").select("id, name, status, currency, paid_till").in("status", ["post_assessment", "active", "paused"]).order("name"),
     sb.from("subscriptions").select(SUB_COLS),
     sb.from("payments").select("id, client_id, amount_minor, currency, status, method, paid_at, covers_from, covers_to").order("paid_at", { ascending: false }).limit(25),
     sb.from("price_book").select("currency, amount_minor, effective_from").order("effective_from"),
@@ -33,7 +33,7 @@ export default async function PaymentsPage() {
   for (const c of cs) {
     if (rows.some((s) => s.client_id === c.id)) states.set(c.id, await billingState(sb as unknown as Admin, c.id, c.currency, today));
   }
-  const active = cs.filter((c) => c.status === "in_progress" || c.status === "at_risk");
+  const active = cs.filter((c) => c.status === "active");
   const overdue = active.filter((c) => states.get(c.id)?.overdue || states.get(c.id)?.lapsed || (!!c.paid_till && c.paid_till < today && !states.get(c.id)?.main));
   const approvals = cs.filter((c) => states.get(c.id)?.approval);
   const scheduled = cs.filter((c) => states.get(c.id)?.scheduled);

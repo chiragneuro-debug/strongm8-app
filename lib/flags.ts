@@ -11,7 +11,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 
 export async function needsAPush(today = new Date().toISOString().slice(0, 10)): Promise<PushFlag[]> {
   const sb = createClient();
-  const { data: clients } = await sb.from("clients").select("id, name, start_date").in("status", ["in_progress", "at_risk"]);
+  const { data: clients } = await sb.from("clients").select("id, name, start_date").eq("status", "active");
   const list = (clients ?? []) as { id: string; name: string; start_date: string | null }[];
   if (!list.length) return [];
   const ids = list.map((c) => c.id);
@@ -76,6 +76,21 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     if (rt?.retest_due_on && rt.retest_due_on < today) signals.push(`Fitness retest overdue since ${rt.retest_due_on}`);
 
     if (signals.length) out.push({ clientId: c.id, name: c.name, signals });
+  }
+  // Onboarding: no step forward for a week (the Dhruv Khanna case)
+  const { data: joining } = await sb
+    .from("clients")
+    .select("id, name, status, created_at, onboarding ( updated_at )")
+    .in("status", ["waitlisted", "onboarded", "pre_assessment", "in_assessment", "post_assessment"]);
+  const STAGE: Record<string, string> = {
+    waitlisted: "invited, hasn't paid the onboarding fee", onboarded: "hasn't had the onboarding call", pre_assessment: "assessments not finished",
+    in_assessment: "assessment call not done", post_assessment: "plan not ready or not subscribed",
+  };
+  for (const c of (joining ?? []) as unknown as { id: string; name: string; status: string; created_at: string; onboarding: { updated_at: string } | { updated_at: string }[] | null }[]) {
+    const o = Array.isArray(c.onboarding) ? c.onboarding[0] : c.onboarding;
+    const since = o?.updated_at ?? c.created_at;
+    const days = daysBetween(since.slice(0, 10), today);
+    if (days >= 7) out.push({ clientId: c.id, name: c.name, signals: [`Onboarding stalled ${days} days: ${STAGE[c.status]}`] });
   }
   return out.sort((a, b) => b.signals.length - a.signals.length || a.name.localeCompare(b.name));
 }

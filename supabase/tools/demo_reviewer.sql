@@ -24,12 +24,12 @@ begin
     delete from public.nutrition_logs where client_id = c;
     delete from public.nutrition_targets where client_id = c;
     delete from public.goal_entries where client_id = c;
-    update public.clients set status = 'to_do', phase = 'Hypertrophy', nutrition_phase = 'Maintenance', current_week = 1,
+    update public.clients set status = 'post_assessment', phase = 'Hypertrophy', nutrition_phase = 'Maintenance', current_week = 1,
       currency = 'INR', timezone = 'Asia/Kolkata', main_goal = 'Build strength and keep a steady routine', target_weight = 72
     where id = c;
   else
     insert into public.clients (name, email, status, phase, nutrition_phase, current_week, currency, timezone, start_date, main_goal, target_weight, weight_unit)
-    values ('Demo Client', v_email, 'to_do', 'Hypertrophy', 'Maintenance', 1, 'INR', 'Asia/Kolkata', monday, 'Build strength and keep a steady routine', 72, 'kg')
+    values ('Demo Client', v_email, 'post_assessment', 'Hypertrophy', 'Maintenance', 1, 'INR', 'Asia/Kolkata', monday, 'Build strength and keep a steady routine', 72, 'kg')
     returning id into c;
   end if;
 

@@ -1,17 +1,13 @@
 import Link from "next/link";
+import { STATUS_LABEL, isOnboarding } from "@/lib/status";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { needsAPush } from "@/lib/flags";
 
-const STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = {
-  in_progress: { label: "In progress", tone: "navy" },
-  at_risk: { label: "At risk", tone: "amber" },
-  on_hold: { label: "On hold", tone: "muted" },
-  to_do: { label: "To do", tone: "muted" },
-  waitlist: { label: "Waitlist", tone: "muted" },
-  completed: { label: "Completed", tone: "muted" },
-};
-const ORDER = ["at_risk", "in_progress", "to_do", "on_hold", "waitlist", "completed"];
+const STATUS: Record<string, { label: string; tone: "navy" | "amber" | "muted" }> = Object.fromEntries(
+  Object.entries(STATUS_LABEL).map(([k, label]) => [k, { label, tone: k === "active" ? "navy" : isOnboarding(k) ? "amber" : "muted" }])
+);
+const ORDER = ["active", "post_assessment", "in_assessment", "pre_assessment", "onboarded", "waitlisted", "paused", "completed", "cancelled"];
 const CAPACITY = 40;
 
 type Row = {
@@ -40,7 +36,8 @@ export default async function CoachClientsPage() {
   const clients = ((data ?? []) as Row[]).sort(
     (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name)
   );
-  const active = clients.filter((c) => c.status === "in_progress" || c.status === "at_risk").length;
+  const active = clients.filter((c) => c.status === "active").length;
+  const joining = clients.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
   const today = new Date().toISOString().slice(0, 10);
   const [push, { data: drafts }, { count: appFeedback }] = await Promise.all([
     needsAPush(today),
@@ -65,6 +62,7 @@ export default async function CoachClientsPage() {
           <div className="flex items-center gap-4 pt-1">
             <p className="text-right text-sm text-muted">
               <span className="text-lg font-bold text-ink">{active}</span> / {CAPACITY} active
+              {joining > 0 && <span className="block text-xs">+ {joining} onboarding</span>}
             </p>
             <Link href="/coach/clients/new" className="rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white">
               Add client
@@ -107,7 +105,7 @@ export default async function CoachClientsPage() {
           <ul className="divide-y divide-line">
             {push.map((f) => (
               <li key={f.clientId} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
-                <Link href={`/coach/clients/${f.clientId}?tab=athlete`} className="w-44 shrink-0 font-semibold text-navy hover:underline">{f.name}</Link>
+                <Link href={`/coach/clients/${f.clientId}`} className="w-44 shrink-0 font-semibold text-navy hover:underline">{f.name}</Link>
                 <span className="text-sm text-ink">{f.signals.join(" · ")}</span>
               </li>
             ))}

@@ -20,7 +20,7 @@ async function load(clientId: string, currency: string | null, today: string): P
 async function isCoached(clientId: string) {
   const admin = createAdminClient();
   const { data } = admin ? await admin.from("clients").select("status").eq("id", clientId).maybeSingle() : { data: null };
-  return data?.status === "in_progress" || data?.status === "at_risk";
+  return data?.status === "active";
 }
 
 /** Today: only when the client needs to act (payment failed, or approve a new price). */
@@ -84,7 +84,7 @@ export async function MembershipCard({
   const m = s?.main;
   // New clients (accepted, not yet paying) can subscribe here. Existing
   // clients are linked to the subscription they already have instead.
-  if (s && s.currentPrice && ((!m && status === "to_do") || (s.lapsed && (status === "in_progress" || status === "at_risk")))) {
+  if (s && s.currentPrice && ((!m && status === "post_assessment") || (s.lapsed && status === "active"))) {
     return (
       <Card>
         <SectionTitle>Membership</SectionTitle>

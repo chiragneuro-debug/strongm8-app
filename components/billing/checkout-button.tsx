@@ -12,7 +12,7 @@ declare global {
   }
 }
 
-function loadCheckout() {
+export function loadCheckout() {
   return new Promise<void>((resolve, reject) => {
     if (window.Razorpay) return resolve();
     const s = document.createElement("script");

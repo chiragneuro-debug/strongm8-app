@@ -1,0 +1,50 @@
+import "server-only";
+import type { Admin } from "@/lib/supabase/admin";
+import { arr, nullableStr, obj, readFileJson, str } from "./claude";
+import { LAB_TESTS } from "@/lib/tests-catalog";
+
+// Reading a client's uploaded reports and screenshots. The client always
+// checks (and can correct) what was read before anything is saved.
+
+const SYSTEM = "You read health and fitness documents for StrongM8, a coaching service. Copy values exactly as printed; never guess or invent a value. If something isn't in the document, leave it out.";
+
+async function fileFor(admin: Admin, clientId: string, mediaId: string) {
+  const { data: m } = await admin.from("media_uploads").select("storage_path, mime_type, client_id").eq("id", mediaId).single();
+  if (!m || m.client_id !== clientId) throw new Error("File not found.");
+  const { data, error } = await admin.storage.from("client-media").download(m.storage_path as string);
+  if (error || !data) throw new Error("Couldn't open that file.");
+  const buf = Buffer.from(await data.arrayBuffer());
+  if (buf.length > 20 * 1024 * 1024) throw new Error("That file is too big to read. Please type the values in.");
+  return { mime: (m.mime_type as string) || "image/jpeg", base64: buf.toString("base64") };
+}
+
+export type LabReading = { results: { name: string; value: string; unit: string | null; tested_on: string | null }[]; notes: string | null };
+
+/** Blood test / DEXA report → the values Chirag tracks. */
+export async function readLabReport(admin: Admin, clientId: string, mediaId: string) {
+  const names = LAB_TESTS.map((t) => t.name);
+  return readFileJson<LabReading>({
+    system: SYSTEM,
+    file: await fileFor(admin, clientId, mediaId),
+    task: `Find these values in the report: ${names.join("; ")}. For DEXA scans: % Body fat (total), Bone mineral density (the total T-score), Lean body mass (total, kg) and Visceral adipose tissue (grams). Use exactly these names. Give the value as printed with its unit separately, and the test or report date as YYYY-MM-DD if shown. Put anything else important (e.g. a flagged abnormal result not in the list) in notes, briefly.`,
+    schema: obj({
+      results: arr(obj({ name: { type: "string", enum: names }, value: str(), unit: nullableStr(), tested_on: nullableStr("YYYY-MM-DD") })),
+      notes: nullableStr(),
+    }),
+  });
+}
+
+export type WorkoutReading = { sessions: { date: string | null; title: string | null; exercises: { name: string; sets: string; notes: string | null }[] }[]; notes: string | null };
+
+/** Screenshots or photos of workout logs → a simple table. */
+export async function readWorkoutLog(admin: Admin, clientId: string, mediaId: string) {
+  return readFileJson<WorkoutReading>({
+    system: SYSTEM,
+    file: await fileFor(admin, clientId, mediaId),
+    task: "This is a photo or screenshot of someone's workout log (an app, a notebook or a spreadsheet). List each session with its date (YYYY-MM-DD if shown) and title, and each exercise with its sets written compactly, e.g. '3 × 10 @ 40 kg' or '12, 10, 8 reps @ 20/22.5/25 kg', or '30 min, 5 km' for cardio.",
+    schema: obj({
+      sessions: arr(obj({ date: nullableStr(), title: nullableStr(), exercises: arr(obj({ name: str(), sets: str(), notes: nullableStr() })) })),
+      notes: nullableStr(),
+    }),
+  });
+}

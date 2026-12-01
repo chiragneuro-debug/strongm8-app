@@ -20,12 +20,13 @@ export default async function WelcomePage() {
     <main className="flex min-h-screen flex-col items-center justify-center px-4">
       <div className="w-full max-w-sm rounded-2xl border border-line bg-white p-6 text-center">
         <Logo />
-        <p className="mt-4 font-medium text-ink">We can&apos;t find your profile yet</p>
+        <p className="mt-4 font-medium text-ink">You&apos;re not on the list yet</p>
         <p className="mt-2 text-sm text-muted">
-          You&apos;re signed in as <span className="text-ink">{user.email}</span>, but
-          that email isn&apos;t linked to a StrongM8 client. Ask Chirag to check the
-          email on your profile, then refresh this page.
+          You&apos;re signed in as <span className="text-ink">{user.email}</span>, but that email hasn&apos;t been approved yet. If you&apos;ve joined the
+          waitlist, Chirag will message you on WhatsApp when a spot opens: sign in with the same email then.
         </p>
+        <a href="/join" className="mt-4 inline-block rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white">Join the waitlist</a>
+        <p className="mt-3 text-xs text-muted">Already a client? Ask Chirag to check the email on your profile, then refresh this page.</p>
         <div className="mt-6">
           <SignOutButton />
         </div>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { recordOnboardingFee } from "@/lib/onboarding-pay";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { validWebhook, toDate, toIso, type RzPayment, type RzSubscription } from "@/lib/razorpay";
 import { matchClient, saveSubscription, tidyClient } from "@/lib/billing";
@@ -34,6 +35,13 @@ export async function POST(req: Request) {
   if (!fresh?.length) return NextResponse.json({ ok: true, duplicate: true });
 
   try {
+    // The onboarding fee (a one-time order payment)
+    const pay = body.payload.payment?.entity;
+    const payNotes = pay && !Array.isArray(pay.notes) ? pay.notes ?? {} : {};
+    if (pay && body.event === "payment.captured" && payNotes.purpose === "onboarding" && payNotes.client_id) {
+      await recordOnboardingFee(admin, payNotes.client_id, pay);
+      return NextResponse.json({ ok: true, onboarding: true });
+    }
     const sub = body.payload.subscription?.entity;
     if (!sub) return NextResponse.json({ ok: true, ignored: body.event });
     const payment = body.payload.payment?.entity;

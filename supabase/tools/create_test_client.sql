@@ -20,7 +20,7 @@ begin
   select id into src from public.clients where lower(email) = lower(v_source_email);
   -- Create the test client the first time
   insert into public.clients (name, email, status, weight_unit, currency, timezone)
-  select 'Test Client', lower(v_test_email), 'in_progress', 'kg', 'INR', 'Asia/Kolkata'
+  select 'Test Client', lower(v_test_email), 'active', 'kg', 'INR', 'Asia/Kolkata'
   where not exists (select 1 from public.clients where lower(email) = lower(v_test_email));
   select id into dst from public.clients where lower(email) = lower(v_test_email);
   if src is null then raise exception 'No client with email %', v_source_email; end if;
@@ -113,7 +113,7 @@ begin
   update public.clients d set
     current_week = s.current_week, phase = s.phase, nutrition_phase = s.nutrition_phase,
     training_status = s.training_status, weight_unit = s.weight_unit, timezone = s.timezone,
-    target_weight = s.target_weight, main_goal = s.main_goal, status = 'in_progress'
+    target_weight = s.target_weight, main_goal = s.main_goal, status = 'active'
   from public.clients s where s.id = src and d.id = dst;
 
   select count(*) into n from public.logged_sets where client_id = dst;

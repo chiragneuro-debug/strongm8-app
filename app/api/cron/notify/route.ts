@@ -93,7 +93,7 @@ export async function GET(req: Request) {
     const { data: clients } = await admin
       .from("clients")
       .select("id, name, timezone, auth_user_id")
-      .in("status", ["in_progress", "at_risk"])
+      .eq("status", "active")
       .not("auth_user_id", "is", null);
     const list = (clients ?? []) as { id: string; name: string; timezone: string; auth_user_id: string }[];
     const settings = await settingsFor(admin, list.map((c) => c.auth_user_id));
@@ -214,7 +214,7 @@ export async function GET(req: Request) {
       .select("client_id, retest_due_on, clients!inner ( status, timezone, auth_user_id )")
       .lte("retest_due_on", new Date().toISOString().slice(0, 10));
     for (const r of (due ?? []) as unknown as { client_id: string; retest_due_on: string; clients: { status: string; timezone: string; auth_user_id: string | null } }[]) {
-      if (!r.clients.auth_user_id || !["in_progress", "at_risk"].includes(r.clients.status)) continue;
+      if (!r.clients.auth_user_id || r.clients.status !== "active") continue;
       if (localParts(r.clients.timezone || "Asia/Kolkata").hour !== 9) continue;
       await notifyUser(
         admin,

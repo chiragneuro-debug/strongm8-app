@@ -1,0 +1,161 @@
+"use server";
+
+// The client's pre-assessment steps: health questionnaire, fitness tests,
+// blood tests / body scan, 4-day food log, recent workouts. Each saves, then
+// advance() moves them to In-Assessment once everything is in.
+
+import { revalidatePath } from "next/cache";
+import { getViewer } from "@/lib/auth";
+import { createAdminClient, type Admin } from "@/lib/supabase/admin";
+import { advance, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { coachUserIds, notifyUser } from "@/lib/notify";
+import { readLabReport, readWorkoutLog, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
+import { aiConfigured } from "@/lib/ai/claude";
+
+async function me() {
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "client") throw new Error("Please sign in again.");
+  const admin = createAdminClient();
+  if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
+  const { data: c } = await admin.from("clients").select("id, name, status").eq("id", viewer.client.id).single();
+  if (c?.status !== "pre_assessment") throw new Error("Your assessments aren't open right now.");
+  return { admin: admin as Admin, client: c as { id: string; name: string; status: string } };
+}
+
+async function tellCoach(admin: Admin, clientId: string, title: string, body: string) {
+  for (const uid of await coachUserIds(admin)) {
+    await notifyUser(admin, uid, "messages", { title, body, url: `/coach/clients/${clientId}?tab=onboarding`, tag: `onb-${clientId}` }).catch(() => {});
+  }
+}
+
+const now = () => new Date().toISOString();
+const num = (v: string) => {
+  const m = v.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+};
+
+// ---------------------------------------------------------------------------
+// Health questionnaire (PAR-Q)
+// ---------------------------------------------------------------------------
+export type ParqAnswers = { main: Record<string, { yes: boolean; note: string }>; followups: Record<string, boolean>; declaration: boolean };
+
+export async function submitParq(a: ParqAnswers) {
+  const { admin, client } = await me();
+  if (!a.declaration) throw new Error("Please confirm the declaration at the end.");
+  const flagged = Object.values(a.main).some((x) => x.yes);
+  await admin.from("onboarding").update({ parq: a, parq_at: now(), parq_flagged: flagged, parq_cleared_at: null, updated_at: now() }).eq("client_id", client.id);
+  if (flagged) await tellCoach(admin, client.id, `${client.name}: health questionnaire needs a look`, "They answered yes to one or more questions. Fitness tests unlock when you clear it.");
+  await advance(admin, client.id);
+  revalidatePath("/start");
+}
+
+// ---------------------------------------------------------------------------
+// Fitness tests and lab values go into Assessment #1
+// ---------------------------------------------------------------------------
+type Result = { section: string; name: string; value: string; unit: string | null; notes?: string | null; tested_on?: string | null };
+
+async function firstAssessmentId(admin: Admin, clientId: string, date: string) {
+  const { data: a } = await admin.from("assessments").select("id").eq("client_id", clientId).eq("number", 1).maybeSingle();
+  if (a) return a.id as string;
+  const { data, error } = await admin
+    .from("assessments")
+    .insert({ client_id: clientId, number: 1, data_entry_date: date, is_full_fitness: true, submitted_by: "client", notes: "Entered by the client during onboarding" })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  return data.id as string;
+}
+
+async function saveResults(admin: Admin, clientId: string, date: string, results: Result[], sections: string[]) {
+  const id = await firstAssessmentId(admin, clientId, date);
+  // Re-submitting replaces this step's results only
+  await admin.from("assessment_results").delete().eq("assessment_id", id).in("section", sections);
+  const rows = results
+    .filter((r) => r.value.trim())
+    .map((r, i) => ({
+      assessment_id: id, section: r.section, test_name: r.name, value: r.value.trim().slice(0, 200), value_numeric: num(r.value), unit: r.unit,
+      tested_on: r.tested_on && /^\d{4}-\d{2}-\d{2}$/.test(r.tested_on) ? r.tested_on : date, notes: r.notes?.trim() || null, order_index: i,
+    }));
+  if (rows.length) {
+    const { error } = await admin.from("assessment_results").insert(rows);
+    if (error) throw new Error(error.message);
+  }
+}
+
+const TEST_SECTIONS = ["Vitals", "Muscular strength", "Power", "Muscular endurance", "Balance", "Flexibility", "Aerobic"];
+
+export async function submitTests(input: { testedOn: string; results: Result[] }) {
+  const { admin, client } = await me();
+  const o = await getOnboarding(admin, client.id);
+  if (!o.parq_at || (o.parq_flagged && !o.parq_cleared_at)) throw new Error("The fitness tests open after your health questionnaire is reviewed.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) throw new Error("Pick the date you did the tests.");
+  if (input.results.filter((r) => r.value.trim()).length < 3) throw new Error("Please enter your results (at least 3 tests).");
+  // Height, weight and waist-to-hip sit under Body composition; the scan values come from the labs step
+  const bodyNames = ["Height", "Weight", "Waist-to-hip ratio"];
+  const { data: id } = await admin.from("assessments").select("id").eq("client_id", client.id).eq("number", 1).maybeSingle();
+  if (id) await admin.from("assessment_results").delete().eq("assessment_id", id.id).eq("section", "Body composition").in("test_name", bodyNames);
+  await saveResults(admin, client.id, input.testedOn, input.results, TEST_SECTIONS);
+  await admin.from("onboarding").update({ tests_at: now(), updated_at: now() }).eq("client_id", client.id);
+  await advance(admin, client.id);
+  revalidatePath("/start");
+}
+
+export async function readLabFile(mediaId: string): Promise<LabReading> {
+  const { admin, client } = await me();
+  if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type the values in.");
+  return readLabReport(admin, client.id, mediaId);
+}
+
+export async function submitLabs(input: { results: Result[]; files: string[]; skipped: boolean; note: string }) {
+  const { admin, client } = await me();
+  const date = new Date().toISOString().slice(0, 10);
+  const labNames = ["% Body fat", "Bone mineral density", "Lean body mass", "Visceral adipose tissue"];
+  if (!input.skipped) {
+    const { data: a } = await admin.from("assessments").select("id").eq("client_id", client.id).eq("number", 1).maybeSingle();
+    if (a) await admin.from("assessment_results").delete().eq("assessment_id", a.id).eq("section", "Body composition").in("test_name", labNames);
+    await saveResults(admin, client.id, date, input.results.filter((r) => r.section === "Bloods" || labNames.includes(r.name)), ["Bloods"]);
+  }
+  await admin.from("onboarding").update({ labs: { files: input.files, skipped: input.skipped, note: input.note.trim() || null }, labs_at: now(), updated_at: now() }).eq("client_id", client.id);
+  await advance(admin, client.id);
+  revalidatePath("/start");
+}
+
+// ---------------------------------------------------------------------------
+// 4-day food log, meal by meal (totals also go into the daily nutrition log)
+// ---------------------------------------------------------------------------
+export async function submitFood(days: FoodDay[]) {
+  const { admin, client } = await me();
+  const good = days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && Object.values(d.meals).some((m) => m.trim()));
+  if (good.length < 4) throw new Error("Please fill in 4 days, with what you ate each day.");
+  if (new Set(good.map((d) => d.date)).size < good.length) throw new Error("Each day needs a different date.");
+  for (const d of good) {
+    if (d.calories == null && d.protein == null) continue;
+    await admin.from("nutrition_logs").upsert(
+      { client_id: client.id, log_date: d.date, calories: d.calories, protein: d.protein, carbs: d.carbs, fat: d.fat, fiber: d.fiber, notes: "Onboarding food log" },
+      { onConflict: "client_id,log_date" }
+    );
+  }
+  await admin.from("onboarding").update({ food_log: good, food_log_at: now(), updated_at: now() }).eq("client_id", client.id);
+  await advance(admin, client.id);
+  revalidatePath("/start");
+}
+
+// ---------------------------------------------------------------------------
+// Recent workouts (typed, or read from screenshots)
+// ---------------------------------------------------------------------------
+export async function readWorkoutFile(mediaId: string): Promise<WorkoutReading> {
+  const { admin, client } = await me();
+  if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type your workouts in.");
+  return readWorkoutLog(admin, client.id, mediaId);
+}
+
+export async function submitWorkouts(input: { sessions: WorkoutReading["sessions"]; files: string[]; notes: string; none: boolean }) {
+  const { admin, client } = await me();
+  if (!input.none && !input.sessions.length && !input.notes.trim()) throw new Error("Add your recent workouts, or tick that you haven't been training.");
+  await admin
+    .from("onboarding")
+    .update({ workout_logs: { sessions: input.sessions, files: input.files, notes: input.notes.trim() || null, none: input.none }, workout_logs_at: now(), updated_at: now() })
+    .eq("client_id", client.id);
+  await advance(admin, client.id);
+  revalidatePath("/start");
+}

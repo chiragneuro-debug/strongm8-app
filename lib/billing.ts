@@ -137,7 +137,7 @@ function paidThrough(s: SubRow) {
 export async function refreshClient(admin: Admin, clientId: string) {
   const [{ data: subs }, { data: client }] = await Promise.all([
     admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
-    admin.from("clients").select("paid_till").eq("id", clientId).single(),
+    admin.from("clients").select("paid_till, status").eq("id", clientId).single(),
   ]);
   const rows = (subs ?? []) as SubRow[];
   const through = rows.map(paidThrough).filter(Boolean).sort().pop() ?? null;
@@ -151,9 +151,11 @@ export async function refreshClient(admin: Admin, clientId: string) {
   // The client's currency follows the subscription they actually pay with
   // (e.g. a UK client paying £9 by card), so price changes use the right one.
   const currency = main && (main.status === "active" || main.status === "authenticated") && main.currency ? main.currency : null;
+  // Subscribing at the end of onboarding makes them an active client
+  const becomesActive = client?.status === "post_assessment" && !!main && (main.status === "active" || main.status === "authenticated");
   await admin
     .from("clients")
-    .update({ paid_till: paidTill, ...(status ? { subscription_status: status } : {}), ...(currency ? { currency } : {}) })
+    .update({ paid_till: paidTill, ...(status ? { subscription_status: status } : {}), ...(currency ? { currency } : {}), ...(becomesActive ? { status: "active" } : {}) })
     .eq("id", clientId);
 }
 

@@ -17,6 +17,7 @@ const ICONS = {
   inbox: InboxIcon,
   calendar: CalendarIcon,
   payments: PaymentsIcon,
+  waitlist: ClientsIcon,
 };
 
 export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean; badge?: number };

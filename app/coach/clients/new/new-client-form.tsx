@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { STATUSES, STATUS_LABEL } from "@/lib/status";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card } from "@/components/ui";
@@ -10,7 +11,7 @@ const label = "flex flex-col gap-1 text-xs font-semibold text-muted";
 
 export default function NewClientForm() {
   const router = useRouter();
-  const [v, setV] = useState({ name: "", email: "", training_status: "Intermediate", phase: "Hypertrophy", currency: "INR", timezone: "Asia/Kolkata", status: "in_progress" });
+  const [v, setV] = useState({ name: "", email: "", training_status: "Intermediate", phase: "Hypertrophy", currency: "INR", timezone: "Asia/Kolkata", status: "active" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
@@ -43,7 +44,7 @@ export default function NewClientForm() {
             <select className={input} value={v.phase} onChange={set("phase")}>{["Muscular Endurance", "Hypertrophy", "Strength", "Power", "Rehab", "Maintenance"].map((x) => <option key={x}>{x}</option>)}</select>
           </label>
           <label className={label}>Status
-            <select className={input} value={v.status} onChange={set("status")}>{[["to_do", "To do (onboarding)"], ["in_progress", "In progress"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select className={input} value={v.status} onChange={set("status")}>{STATUSES.map((k) => <option key={k} value={k}>{STATUS_LABEL[k]}</option>)}</select>
           </label>
           <div className="grid grid-cols-2 gap-2">
             <label className={label}>Currency
