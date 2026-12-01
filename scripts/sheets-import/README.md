@@ -7,7 +7,11 @@ repository: everything is written to `import-output/`, which git ignores.
 ## 1. Download the sheets (Claude does this)
 
 Each sheet is fetched through the Sheets API (`spreadsheets.get` with grid
-data) and converted to a compact grid file:
+data) and converted to a compact grid file. Ask for the link fields too, or
+most video links are lost (they're smart chips or links on the text):
+`sheets.properties.title, sheets.data.startRow, sheets.data.startColumn,
+sheets.data.rowData.values.formattedValue, .hyperlink,
+.chipRuns.chip.richLinkProperties.uri, .textFormatRuns.format.link.uri`
 
 ```bash
 python to_grid.py <api-response.json> WORK/raw/<key>.json

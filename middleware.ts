@@ -6,9 +6,23 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function middleware(request: NextRequest) {
   // Pass the path on to server layouts (the client layout uses it to keep
   // clients who are still onboarding on the onboarding screens)
-  const reqHeaders = new Headers(request.headers);
-  reqHeaders.set("x-pathname", request.nextUrl.pathname);
-  let response = NextResponse.next({ request: { headers: reqHeaders } });
+  // Built from the request's *current* headers each time: when the session is
+  // refreshed below, the new cookies must reach the page too. (Reusing headers
+  // copied before the refresh sent pages the expired token, so some reads came
+  // back empty under RLS until the next reload.)
+  const forward = () => {
+    const h = new Headers(request.headers);
+    h.set("x-pathname", request.nextUrl.pathname);
+    return NextResponse.next({ request: { headers: h } });
+  };
+  let response = forward();
+  // Every cookie set so far, re-applied whenever the response is rebuilt (the
+  // session is split across several cookies; keeping only the last lost the rest)
+  const pending = new Map<string, { value: string; options: CookieOptions }>();
+  const rebuild = () => {
+    response = forward();
+    pending.forEach(({ value, options }, name) => response.cookies.set({ name, value, ...options }));
+  };
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -20,13 +34,13 @@ export async function middleware(request: NextRequest) {
         },
         set(name: string, value: string, options: CookieOptions) {
           request.cookies.set({ name, value, ...options });
-          response = NextResponse.next({ request: { headers: reqHeaders } });
-          response.cookies.set({ name, value, ...options });
+          pending.set(name, { value, options });
+          rebuild();
         },
         remove(name: string, options: CookieOptions) {
           request.cookies.set({ name, value: "", ...options });
-          response = NextResponse.next({ request: { headers: reqHeaders } });
-          response.cookies.set({ name, value: "", ...options });
+          pending.set(name, { value: "", options });
+          rebuild();
         },
       },
     }

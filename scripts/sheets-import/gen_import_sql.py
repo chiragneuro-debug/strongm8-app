@@ -93,7 +93,24 @@ def rating(a):
     return None, (a or None)
 
 
-def build(client, parsed):
+def build_fresh_program(w, q, prog_id, weeks, start_of, first_day, last_day):
+    """Full import: remove the previous import, then create the program."""
+    w("delete from public.programs where client_id = (select client_id from _imp) and template_base = 'sheets_import';")
+    w(f"delete from public.cardio_logs where client_id = (select client_id from _imp) and log_date between {q(first_day.isoformat())} and {q(last_day.isoformat())} and notes like '[imported] %';")
+    w("delete from public.goal_entries where client_id = (select client_id from _imp) and evidence = 'Imported from the Goals tab';")
+    w("delete from public.weight_logs where client_id = (select client_id from _imp) and notes = 'Imported from the Weight tracking tab';")
+    w("delete from public.nutrition_logs where client_id = (select client_id from _imp) and notes = 'Imported from the Weight tracking tab';")
+    # the imported program becomes the active one
+    w("update public.programs set is_active = false where client_id = (select client_id from _imp) and is_active;")
+    last_phase = next((x["phase_label"] for x in reversed(weeks) if x["phase_label"]), None)
+    w(f"""insert into public.programs (id, client_id, template_base, current_phase, is_active, start_date)
+select {q(prog_id)}, client_id, 'sheets_import', {q(last_phase)}, true, {q(start_of(min(x['week_number'] for x in weeks)).isoformat())} from _imp;""")
+
+
+def build(client, parsed, update=False):
+    """update=True: only the weeks in `parsed` are replaced (deleted and
+    re-inserted with the same ids); the rest of the program, history, goals and
+    every weigh-in are left alone (weigh-ins in `parsed` are upserted by date)."""
     issues = list(parsed["issues"])
     email = client["email"].lower()
     weeks = parsed["weeks"]
@@ -118,17 +135,16 @@ select {q(uid(email, 'client'))}, {q(client['name'])}, {q(email)}, 'active', {q(
 where not exists (select 1 from public.clients where lower(email) = {q(email)});""")
     w("drop table if exists _imp;")
     w(f"create temp table _imp on commit drop as select id as client_id from public.clients where lower(email) = {q(email)} order by created_at limit 1;")
-    # remove the previous import
-    w("delete from public.programs where client_id = (select client_id from _imp) and template_base = 'sheets_import';")
-    w(f"delete from public.cardio_logs where client_id = (select client_id from _imp) and log_date between {q(first_day.isoformat())} and {q(last_day.isoformat())} and notes like '[imported] %';")
-    w("delete from public.goal_entries where client_id = (select client_id from _imp) and evidence = 'Imported from the Goals tab';")
-    w("delete from public.weight_logs where client_id = (select client_id from _imp) and notes = 'Imported from the Weight tracking tab';")
-    w("delete from public.nutrition_logs where client_id = (select client_id from _imp) and notes = 'Imported from the Weight tracking tab';")
-    # the imported program becomes the active one
-    w("update public.programs set is_active = false where client_id = (select client_id from _imp) and is_active;")
+    if update:
+        nums = ", ".join(str(x["week_number"]) for x in weeks)
+        w(f"do $$ begin if not exists (select 1 from public.programs where id = {q(prog_id)}) then raise exception 'No imported program for this client: run the full import instead.'; end if; end $$;")
+        first_upd = start_of(min(x["week_number"] for x in weeks))
+        # replace just these weeks (cascades to their sessions, exercises and the sets logged against them)
+        w(f"delete from public.weeks where program_id = {q(prog_id)} and week_number in ({nums});")
+        w(f"delete from public.cardio_logs where client_id = (select client_id from _imp) and log_date between {q(first_upd.isoformat())} and {q(last_day.isoformat())} and notes like '[imported] %';")
+    if not update:
+        build_fresh_program(w, q, prog_id, weeks, start_of, first_day, last_day)
     last_phase = next((x["phase_label"] for x in reversed(weeks) if x["phase_label"]), None)
-    w(f"""insert into public.programs (id, client_id, template_base, current_phase, is_active, start_date)
-select {q(prog_id)}, client_id, 'sheets_import', {q(last_phase)}, true, {q(start_of(min(x['week_number'] for x in weeks)).isoformat())} from _imp;""")
 
     week_rows, sess_rows, ex_rows, set_rows, sched_rows, cardio_rows, clog_rows, mob_rows, fb_rows = ([] for _ in range(9))
     fb_weeks = set()
@@ -308,7 +324,7 @@ on conflict (client_id, log_date) do update set weight = excluded.weight, unit =
         w("""insert into public.nutrition_logs (client_id, log_date, calories, protein, carbs, fat, fiber, notes)
 select (select client_id from _imp), v.d::date, v.cal::int, v.p::numeric, v.c::numeric, v.f::numeric, v.fi::numeric, 'Imported from the Weight tracking tab' from (values\n""" + values(ch) + """) v(d, cal, p, c, f, fi)
 on conflict (client_id, log_date) do update set calories = excluded.calories, protein = excluded.protein, carbs = excluded.carbs, fat = excluded.fat, fiber = excluded.fiber;""")
-    grows = [[q(g["description"]), q(g["horizon"]), q(g["category"]), str(i)] for i, g in enumerate(parsed["goals"])]
+    grows = [] if update else [[q(g["description"]), q(g["horizon"]), q(g["category"]), str(i)] for i, g in enumerate(parsed["goals"])]
     if grows:
         w("""insert into public.goal_entries (client_id, description, horizon, category, order_index, status, evidence)
 select (select client_id from _imp), v.d::text, v.h::text, v.c::text, v.o::int, 'In progress', 'Imported from the Goals tab' from (values\n""" + values(grows) + ") v(d, h, c, o);")

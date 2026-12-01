@@ -11,7 +11,15 @@ for s in d['sheets']:
             cells=[]
             for v in vals:
                 fv=v.get('formattedValue','')
+                # A link can sit on the cell, on the text inside it, or in a smart chip
+                # (YouTube links pasted as chips show the video title, not the URL)
                 hl=v.get('hyperlink')
+                if not hl:
+                    for ch in v.get('chipRuns') or []:
+                        hl=((ch.get('chip') or {}).get('richLinkProperties') or {}).get('uri') or hl
+                if not hl:
+                    for tr in v.get('textFormatRuns') or []:
+                        hl=(((tr.get('format') or {}).get('link')) or {}).get('uri') or hl
                 cells.append([fv,hl] if hl else fv)
             while cells and cells[-1]=='': cells.pop()
             r=r0+i
