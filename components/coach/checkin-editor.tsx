@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import AutoTextarea from "@/components/auto-textarea";
 import { CHECKIN_SOFT_MAX, KIND_LABEL, newQuestionId, type CheckinKind, type CheckinQuestion } from "@/lib/checkin";
 import type { WeekReview } from "@/lib/ai/tasks";
 
@@ -73,7 +74,7 @@ export default function CheckinEditor({
           <li key={q.id} className="flex items-start gap-2">
             <span className="pt-1.5 text-sm text-muted">{10 + i}.</span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <textarea className={inp} rows={2} value={q.text} readOnly={readOnly} placeholder="e.g. How did your left knee feel on squats?" onChange={(e) => set(i, { text: e.target.value })} />
+              <AutoTextarea className={inp} value={q.text} readOnly={readOnly} placeholder="e.g. How did your left knee feel on squats?" onChange={(e) => set(i, { text: e.target.value })} />
               <div className="flex flex-wrap items-center gap-2">
                 <select className="w-fit rounded-lg border border-line px-2 py-1 text-xs" value={q.kind} disabled={readOnly} onChange={(e) => set(i, { kind: e.target.value as CheckinKind })}>
                   {(Object.keys(KIND_LABEL) as CheckinKind[]).map((k) => (

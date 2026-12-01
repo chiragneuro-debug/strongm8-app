@@ -7,6 +7,7 @@ import { notifyWeekLive } from "@/app/actions/chat";
 import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
+import AutoTextarea from "@/components/auto-textarea";
 import { niceDate } from "@/lib/dates";
 import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
@@ -258,15 +259,15 @@ export default function WeekEditor({
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Week starts (Day 1)
-              <input type="date" className={inp} value={w.start_date ?? ""} onChange={(e) => edit((d) => ({ ...d, start_date: e.target.value || null }))} />
+              <input type="date" className={`${inp} block h-[2.375rem] appearance-none text-left`} value={w.start_date ?? ""} onChange={(e) => edit((d) => ({ ...d, start_date: e.target.value || null }))} />
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Concerns (shown to client)
-              <input className={inp} value={w.concerns ?? ""} onChange={(e) => edit((d) => ({ ...d, concerns: e.target.value }))} />
+              <AutoTextarea className={inp} value={w.concerns ?? ""} onChange={(e) => edit((d) => ({ ...d, concerns: e.target.value }))} />
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted md:col-span-3">
               &ldquo;New this week&rdquo; note (amber box on the client&apos;s plan)
-              <textarea className={inp} rows={2} value={w.client_note ?? ""} onChange={(e) => edit((d) => ({ ...d, client_note: e.target.value || null }))} />
+              <AutoTextarea className={inp} rows={2} value={w.client_note ?? ""} onChange={(e) => edit((d) => ({ ...d, client_note: e.target.value || null }))} />
             </label>
           </div>
           <p className="mt-3 text-xs font-semibold text-muted">Important instructions</p>
@@ -274,9 +275,8 @@ export default function WeekEditor({
             {w.important_instructions.map((line, i) => (
               <li key={i} className="flex gap-2">
                 <span className="pt-1.5 text-sm text-muted">{i + 1}.</span>
-                <textarea
+                <AutoTextarea
                   className={inp}
-                  rows={2}
                   value={line}
                   onChange={(e) => edit((d) => ({ ...d, important_instructions: d.important_instructions.map((l, j) => (j === i ? e.target.value : l)) }))}
                 />
@@ -362,7 +362,7 @@ export default function WeekEditor({
                 <input className={`${inp} font-bold`} value={s.label} onChange={(e) => editSession(si, { label: e.target.value })} aria-label="Session name" />
               </div>
               <div className="order-last basis-full md:order-none md:basis-0 md:flex-1">
-                <input className={inp} value={s.warmup ?? ""} onChange={(e) => editSession(si, { warmup: e.target.value })} placeholder="Warm up" aria-label="Warm up" />
+                <AutoTextarea className={inp} value={s.warmup ?? ""} onChange={(e) => editSession(si, { warmup: e.target.value })} placeholder="Warm up" aria-label="Warm up" />
               </div>
               <button
                 onClick={() => {
@@ -416,7 +416,7 @@ export default function WeekEditor({
                       <Field label="Weight" className="col-span-3 md:col-span-1"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></Field>
                     </div>
                     <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-center">
-                      <input aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
+                      <AutoTextarea aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
                       <input aria-label="Video link" className={inp} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
                       <label className="flex items-center gap-1.5 text-xs text-muted">
                         <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked })} />
@@ -468,7 +468,7 @@ export default function WeekEditor({
                 + Add exercise
               </button>
               <div className="w-full md:ml-auto md:max-w-md">
-                <input className={inp} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
+                <AutoTextarea className={inp} value={s.cooldown ?? ""} onChange={(e) => editSession(si, { cooldown: e.target.value })} placeholder="Cool down" aria-label="Cool down" />
               </div>
             </div>
           </Fold>
@@ -508,7 +508,7 @@ export default function WeekEditor({
                   <input className={inpG(p.has("duration"))} value={c.duration ?? ""} onChange={(e) => set({ duration: e.target.value || null })} placeholder="30 minutes" aria-label="Duration" />
                   <input className={inp} value={c.intensity ?? ""} onChange={(e) => set({ intensity: e.target.value || null })} placeholder="Zone 2" aria-label="Intensity" />
                   <input className={inp} value={c.work_rest ?? ""} onChange={(e) => set({ work_rest: e.target.value || null })} placeholder="Work:rest" aria-label="Work to rest" />
-                  <input className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
+                  <AutoTextarea className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
                   <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="col-span-2 justify-self-end px-2 text-sm text-muted md:col-span-1" aria-label="Remove cardio">✕</button>
                 </div>
                 {a && (
