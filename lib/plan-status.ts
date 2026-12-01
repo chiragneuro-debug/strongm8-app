@@ -20,7 +20,8 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
   // Only drafts and recent live weeks matter (all weeks would pass the 1,000-row limit)
   const recent = addDays(today, -21);
   const [{ data: clients }, { data: weeks }] = await Promise.all([
-    sb.from("clients").select("id, name, current_week, auth_user_id").eq("status", "active").order("name"),
+    // Clients not on the app are planned outside it (sheets), so they're left out
+    sb.from("clients").select("id, name, current_week, auth_user_id").eq("status", "active").eq("app_access", true).order("name"),
     sb
       .from("weeks")
       .select("id, week_number, status, start_date, programs!inner ( client_id, is_active )")

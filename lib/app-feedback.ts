@@ -47,6 +47,7 @@ export async function askForFeedback(admin: Admin) {
     .select("id, name, timezone, auth_user_id")
     .eq("status", "active")
     .not("auth_user_id", "is", null)
+    .eq("app_access", true)
     .lte("app_first_seen_at", cutoff);
   let asked = 0;
   for (const c of clients ?? []) {

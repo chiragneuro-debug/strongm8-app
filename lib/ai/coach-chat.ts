@@ -42,7 +42,7 @@ const NS = (description: string) => ({ type: ["string", "null"], description });
 const TOOLS: Anthropic.Beta.BetaTool[] = [
   tool("list_clients", "Every client with status, current week, phase, nutrition phase, paid till, whether they're on the app, their plan state (draft to approve / week to build / up to date, with the draft's week id) and any flags (needs a push, retest due).", {}),
   tool("client_details", "Everything about one client: profile, goals, health register, the last few weeks of plan vs what they logged, check-ins (with personal questions), weigh-ins, food, chat, Google Meet call notes, coach notes, life events, and their current DRAFT week with exercise/cardio/mobility ids.", { client_id: S("The client's id from list_clients.") }),
-  tool("roster_logging", "For every active client over the last N days: training days logged, last log date, weigh-ins, and when their last check-in came in.", { days: { type: "integer", description: "How many days back (1-28)." } }),
+  tool("roster_logging", "For every active client signed in to the app, over the last N days: training days logged, last log date, weigh-ins, and when their last check-in came in.", { days: { type: "integer", description: "How many days back (1-28)." } }),
   tool("search_exercise_library", "Find exercises in Chirag's exercise library (names to use for swaps).", { query: S("Part of an exercise name or pattern, e.g. 'row' or 'hinge'.") }),
   tool(
     "update_draft_exercise",
@@ -104,16 +104,16 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
   switch (name) {
     case "list_clients": {
       const [{ data: clients }, plans, push] = await Promise.all([
-        admin.from("clients").select("id, name, status, current_week, phase, nutrition_phase, paid_till, auth_user_id").neq("status", "completed").order("name"),
+        admin.from("clients").select("id, name, status, current_week, phase, nutrition_phase, paid_till, auth_user_id, app_access").neq("status", "completed").order("name"),
         planStatus(today).catch(() => []),
         needsAPush(today).catch(() => []),
       ]);
       const plan = new Map(plans.map((p) => [p.client.id, p]));
       const flags = new Map(push.map((f) => [f.clientId, [...f.signals, ...f.later]]));
-      const rows = ((clients ?? []) as { id: string; name: string; status: string; current_week: number | null; phase: string | null; nutrition_phase: string | null; paid_till: string | null; auth_user_id: string | null }[]).map((c) => {
+      const rows = ((clients ?? []) as { id: string; name: string; status: string; current_week: number | null; phase: string | null; nutrition_phase: string | null; paid_till: string | null; auth_user_id: string | null; app_access: boolean }[]).map((c) => {
         const p = plan.get(c.id);
         return {
-          id: c.id, name: c.name, status: c.status, week: c.current_week, phase: c.phase, nutrition: c.nutrition_phase, paid_till: c.paid_till, on_app: !!c.auth_user_id,
+          id: c.id, name: c.name, status: c.status, week: c.current_week, phase: c.phase, nutrition: c.nutrition_phase, paid_till: c.paid_till, on_app: c.app_access ? (c.auth_user_id ? "yes" : "invited, not signed in yet") : "no: not in the app beta, trains from Google Sheets (no app logs expected)",
           plan: p ? { state: p.state, draft_week: p.draft ? { id: p.draft.id, week: p.draft.week_number } : null, next_week_starts: p.due } : null,
           flags: flags.get(c.id) ?? [],
         };
@@ -131,7 +131,7 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const days = Math.min(28, Math.max(1, Number(input.days) || 7));
       const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
       const [{ data: clients }, { data: sets }, { data: weights }, { data: fb }] = await Promise.all([
-        admin.from("clients").select("id, name").eq("status", "active").order("name"),
+        admin.from("clients").select("id, name").eq("status", "active").eq("app_access", true).not("auth_user_id", "is", null).order("name"),
         admin.from("logged_sets").select("client_id, session_date").gte("session_date", since).limit(20000),
         admin.from("weight_logs").select("client_id, log_date").gte("log_date", since),
         admin.from("weekly_feedback").select("client_id, submitted_at").order("submitted_at", { ascending: false }).limit(500),
@@ -145,7 +145,7 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
           last_check_in: ((fb ?? []) as { client_id: string; submitted_at: string }[]).find((f) => f.client_id === c.id)?.submitted_at.slice(0, 10) ?? null,
         };
       });
-      return { text: JSON.stringify({ days, since, rows }) };
+      return { text: JSON.stringify({ days, since, note: "Only clients signed in to the app; clients not on the app (or not signed in yet) log elsewhere, so they're left out.", rows }) };
     }
     case "search_exercise_library": {
       const q = String(input.query).replace(/[%_,()]/g, " ").trim();

@@ -63,6 +63,7 @@ function SaveRow({ busy, error, saved, label = "Save", onCancel }: { busy: boole
 // ---------------------------------------------------------------------------
 export type ClientDetails = {
   id: string;
+  app_access?: boolean;
   name: string;
   email: string | null;
   status: string;
@@ -109,6 +110,17 @@ export function ClientDetailsForm({ client, weights }: { client: ClientDetails; 
           <label className={label}>
             Email (used to sign in)
             <input className={input} type="email" value={v.email ?? ""} onChange={set("email")} />
+          </label>
+          <label className={`${label} sm:col-span-2`}>
+            <span className="flex items-center gap-2">
+              <input type="checkbox" checked={v.app_access !== false} onChange={(e) => setV({ ...v, app_access: e.target.checked })} />
+              On the app (beta)
+            </span>
+            <span className="text-xs font-normal text-muted">
+              {v.app_access !== false
+                ? "They can sign in with the email above, and the app tracks their plan, logging and check-ins."
+                : "Off: they can't sign in, and the app doesn't expect logs or check-ins from them. Their plan stays outside the app."}
+            </span>
           </label>
           <label className={label}>
             Status

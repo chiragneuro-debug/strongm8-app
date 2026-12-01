@@ -66,7 +66,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
           <h1 className="text-2xl font-bold tracking-tight text-ink">{client.name}</h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
             <Pill tone={client.status === "active" ? "navy" : joining ? "amber" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
-            {!client.auth_user_id && <span className="text-[#9A5419]">not signed in yet</span>}
+            {client.app_access === false ? <span className="text-muted">not on the app</span> : !client.auth_user_id && <span className="text-[#9A5419]">not signed in yet</span>}
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -242,7 +242,7 @@ async function ProfileTab({ client, part }: { client: NonNullable<Awaited<Return
         <TargetsForm clientId={client.id} current={targets} />
         <ClientDetailsForm
           client={{
-            id: client.id, name: client.name, email: client.email, status: client.status, phase: client.phase,
+            id: client.id, name: client.name, email: client.email, app_access: client.app_access, status: client.status, phase: client.phase,
             training_status: client.training_status, nutrition_phase: client.nutrition_phase, paid_till: client.paid_till,
             currency: client.currency, timezone: client.timezone, weight_unit: client.weight_unit,
             date_of_birth: client.date_of_birth, sex: client.sex, target_weight: client.target_weight, main_goal: client.main_goal,

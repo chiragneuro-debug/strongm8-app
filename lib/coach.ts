@@ -19,6 +19,7 @@ export type CoachClient = {
   weight_unit: "kg" | "lb";
   currency: string;
   auth_user_id: string | null;
+  app_access: boolean;
   start_date: string | null;
   date_of_birth: string | null;
   sex: string | null;
@@ -58,7 +59,7 @@ export async function getCoachClient(id: string) {
   const supabase = createClient();
   const { data } = await supabase
     .from("clients")
-    .select("id, name, email, status, phase, training_status, nutrition_phase, current_week, paid_till, timezone, weight_unit, currency, auth_user_id, start_date, date_of_birth, sex, target_weight, main_goal")
+    .select("id, name, email, status, phase, training_status, nutrition_phase, current_week, paid_till, timezone, weight_unit, currency, auth_user_id, app_access, start_date, date_of_birth, sex, target_weight, main_goal")
     .eq("id", id)
     .maybeSingle();
   return data as CoachClient | null;

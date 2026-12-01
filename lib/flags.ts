@@ -15,7 +15,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 
 export async function needsAPush(today = new Date().toISOString().slice(0, 10)): Promise<PushFlag[]> {
   const sb = createClient();
-  const { data: clients } = await sb.from("clients").select("id, name, start_date").eq("status", "active");
+  const { data: clients } = await sb.from("clients").select("id, name, start_date").eq("status", "active").eq("app_access", true);
   const list = (clients ?? []) as { id: string; name: string; start_date: string | null }[];
   if (!list.length) return [];
   const ids = list.map((c) => c.id);

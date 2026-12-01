@@ -150,7 +150,8 @@ export async function runWeeklyCycle(admin: Admin) {
     .from("clients")
     .select("id, name, timezone, auth_user_id")
     .eq("status", "active")
-    .not("auth_user_id", "is", null);
+    .not("auth_user_id", "is", null)
+    .eq("app_access", true);
   const list = (clients ?? []) as { id: string; name: string; timezone: string | null; auth_user_id: string }[];
   const settings = await settingsFor(admin, list.map((c) => c.auth_user_id));
   const drafts: Promise<unknown>[] = [];

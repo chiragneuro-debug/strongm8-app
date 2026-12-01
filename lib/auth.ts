@@ -35,6 +35,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
       .from("clients")
       .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit")
       .eq("auth_user_id", claims.sub)
+      .eq("app_access", true) // switched off the app: treated as no account
       .maybeSingle(),
   ]);
   if (coach) return { role: "coach", ...base, coach };
