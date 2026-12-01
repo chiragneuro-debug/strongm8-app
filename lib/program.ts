@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { fmtReps } from "@/lib/logging";
+import { libraryVideos, withVideo } from "@/lib/video";
 
 export type Exercise = {
   id: string;
@@ -94,7 +95,7 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
     .maybeSingle();
   if (!week) return null;
 
-  const [sessions, schedule, cardio, mobility] = await Promise.all([
+  const [sessions, schedule, cardio, mobility, library] = await Promise.all([
     supabase
       .from("sessions")
       .select(
@@ -110,11 +111,14 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
       .from("mobility_prescriptions")
       .select("id, set_label, set_note, exercise_name, sets, reps, video_link, progressed_fields, order_index")
       .eq("week_id", week.id),
+    supabase.from("exercise_library").select("name, video_url").not("video_url", "is", null),
   ]);
+  // An exercise with no link of its own gets the library's video
+  const videos = libraryVideos((library.data ?? []) as { name: string; video_url: string | null }[]);
 
   const sessionRows = ((sessions.data ?? []) as unknown as Session[])
     // The plan is the coach's: exercises a client added while logging only show on the session screen
-    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).sort(byOrder) }))
+    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).map((e) => withVideo(e, videos)).sort(byOrder) }))
     .sort(byOrder);
 
   return {
@@ -123,7 +127,7 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
     sessions: sessionRows,
     schedule: ((schedule.data ?? []) as ScheduleDay[]).sort((a, b) => a.day_number - b.day_number),
     cardio: ((cardio.data ?? []) as Cardio[]).sort(byOrder),
-    mobility: ((mobility.data ?? []) as Mobility[]).sort(byOrder),
+    mobility: ((mobility.data ?? []) as Mobility[]).map((m) => withVideo(m, videos)).sort(byOrder),
   };
 }
 

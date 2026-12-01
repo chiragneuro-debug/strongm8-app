@@ -194,7 +194,21 @@ function ExerciseLogger({
   const savedCount = rows.filter((r) => r.saved).length;
   const finished = savedCount >= prescribed;
   // Finished exercises fold to one line; tap to open again
-  const [open, setOpen] = useState(!finished);
+  const [open, setOpenState] = useState(!finished);
+  // Remember a client's own fold/unfold for this exercise on this phone
+  const foldKey = `fold:${ex.id}`;
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    try {
+      localStorage.setItem(foldKey, v ? "open" : "folded");
+    } catch {}
+  };
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(foldKey);
+      if (saved) setOpenState(saved === "open");
+    } catch {}
+  }, [foldKey]);
   const wasFinished = useRef(finished);
   useEffect(() => {
     if (finished && !wasFinished.current) setOpen(false);
@@ -392,20 +406,25 @@ function ExerciseLogger({
         <span className="mr-2 text-muted">{index + 1}</span>
         {ex.exercise_name}
       </p>
-      {ex.pattern && <span className="shrink-0 text-xs text-muted">{ex.pattern}</span>}
+      <span className="flex shrink-0 items-center gap-2">
+        {ex.pattern && <span className="text-xs text-muted">{ex.pattern}</span>}
+        <button onClick={() => setOpen(false)} aria-label={`Fold away ${ex.exercise_name}`} className="-mr-1 rounded-md px-1.5 py-0.5 text-sm text-muted">
+          ⌃
+        </button>
+      </span>
     </div>
   );
 
   if (!open) {
     return (
       <li>
-        <button onClick={() => setOpen(true)} className="w-full rounded-2xl border border-line bg-paper p-4 text-left">
+        <button onClick={() => setOpen(true)} className={`w-full rounded-2xl border border-line p-4 text-left ${finished ? "bg-paper" : "bg-white"}`}>
           <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-muted">
-              <span className="mr-2 font-bold text-done">✓</span>
+            <p className={`font-semibold ${finished ? "text-muted" : "text-ink"}`}>
+              {finished ? <span className="mr-2 font-bold text-done">✓</span> : <span className="mr-2 text-muted">{index + 1}</span>}
               {ex.exercise_name}
             </p>
-            <span className="shrink-0 text-xs text-muted">{savedCount} sets · Show</span>
+            <span className="shrink-0 text-xs text-muted">{finished ? `${savedCount} sets` : `${savedCount} of ${prescribed} sets`} · Show</span>
           </div>
         </button>
       </li>
@@ -609,11 +628,9 @@ function ExerciseLogger({
             )}
           </div>
         )}
-        {finished && (
-          <button onClick={() => setOpen(false)} className="mt-2 block w-full text-center text-xs text-muted">
-            Fold away
-          </button>
-        )}
+        <button onClick={() => setOpen(false)} className="mt-2 block w-full text-center text-xs text-muted">
+          Fold away
+        </button>
       </div>
     </li>
   );

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Session } from "@/lib/program";
 import type { LoggedSet } from "@/lib/logging";
 import SessionLogger from "./session-logger";
+import { libraryVideos, withVideo } from "@/lib/video";
 
 export default async function SessionPage({ params }: { params: { id: string } }) {
   const { client } = await requireClient();
@@ -21,9 +22,9 @@ export default async function SessionPage({ params }: { params: { id: string } }
   if (!data) notFound();
 
   const session = data as unknown as Session & { week_id: string; weeks: { week_number: number } | null };
-  const exercises = [...session.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index);
-  const ids = exercises.map((e) => e.id);
-  const names = Array.from(new Set(exercises.map((e) => e.exercise_name)));
+  const sorted = [...session.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index);
+  const ids = sorted.map((e) => e.id);
+  const names = Array.from(new Set(sorted.map((e) => e.exercise_name)));
 
   const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
   const [{ data: logged }, { data: history }, { data: library }, { data: completion }] = await Promise.all([
@@ -38,6 +39,10 @@ export default async function SessionPage({ params }: { params: { id: string } }
     supabase.from("exercise_library").select("id, name, pattern, video_url").order("name"),
     supabase.from("session_completions").select("session_id").eq("client_id", client.id).eq("session_id", session.id).maybeSingle(),
   ]);
+
+  // An exercise with no link of its own gets the library's video
+  const videos = libraryVideos((library ?? []) as { name: string; video_url: string | null }[]);
+  const exercises = sorted.map((e) => withVideo(e, videos));
 
   // Most recent previous session's sets, per exercise name
   const lastTime: Record<string, LoggedSet[]> = {};
