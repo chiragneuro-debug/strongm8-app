@@ -23,24 +23,26 @@ export default async function TodayPage() {
   const today = todayIn(client.timezone);
   // Where they are in the weekly cycle, and how they'd pay if their plan is on hold
   const admin = createAdminClient();
-  let cycle: CycleState | null = null;
   let payPurpose: "pay_now" | "subscribe" = "subscribe";
-  if (admin) {
+  const cycleNow = async (): Promise<CycleState | null> => {
+    if (!admin) return null;
     try {
-      cycle = await cycleState(admin, client.id, client.timezone);
-      if (cycle?.blocked) {
-        const { data: c } = await admin.from("clients").select("currency").eq("id", client.id).single();
-        payPurpose = (await billingState(admin, client.id, (c?.currency as string) ?? "INR", today)).overdue ? "pay_now" : "subscribe";
+      const c = await cycleState(admin, client.id, client.timezone);
+      if (c?.blocked) {
+        const { data: row } = await admin.from("clients").select("currency").eq("id", client.id).single();
+        payPurpose = (await billingState(admin, client.id, (row?.currency as string) ?? "INR", today)).overdue ? "pay_now" : "subscribe";
       }
+      return c;
     } catch {
-      cycle = null;
+      return null;
     }
-  }
-  const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
-  const askFeedback = admin ? await appFeedbackDue(admin, client.id).catch(() => false) : false;
+  };
   const greeting = `Hey ${firstName(client.name)}`;
 
-  const [week, weightRes, nutritionRes, targetsRes] = await Promise.all([
+  // Everything at once, rather than one lookup after another
+  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes] = await Promise.all([
+    cycleNow(),
+    admin ? appFeedbackDue(admin, client.id).catch(() => false) : Promise.resolve(false),
     getCurrentWeek(client.id),
     supabase.from("weight_logs").select("weight").eq("client_id", client.id).eq("log_date", today).maybeSingle(),
     supabase
@@ -58,6 +60,7 @@ export default async function TodayPage() {
       .limit(1)
       .maybeSingle(),
   ]);
+  const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
 
   const s = (x: unknown) => (x == null ? "" : String(x));
   const checkIn = (

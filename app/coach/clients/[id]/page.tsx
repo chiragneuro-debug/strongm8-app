@@ -41,7 +41,14 @@ const OLD: Record<string, [string, string]> = {
 const STATUS = STATUS_LABEL;
 
 export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string; view?: string } }) {
-  const client = await getCoachClient(params.id);
+  const sb = createClient();
+  // Client, program and the rest at once, not one after another
+  const [client, { program, weeks }, { data: retest }, { data: consents }] = await Promise.all([
+    getCoachClient(params.id),
+    getProgram(params.id),
+    sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", params.id).maybeSingle(),
+    sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", params.id).order("consented_at", { ascending: false }).limit(5),
+  ]);
   if (!client) notFound();
   const joining = isOnboarding(client.status);
   // Old "Notes & details" tab: profile with the notes view
@@ -50,15 +57,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const tab = TABS.some(([k]) => k === asked) && (asked !== "onboarding" || joining) ? asked! : joining ? "onboarding" : "week";
   const views = (VIEWS[tab] ?? []).filter(([k]) => k !== "onboarding" || !joining);
   const view = views.find(([k]) => k === (old?.[1] ?? searchParams.view))?.[0] ?? views[0]?.[0];
-  const sb = createClient();
   const minor = isMinor(client.date_of_birth);
-  const [{ program, weeks }, { data: retest }, { data: consents }] = await Promise.all([
-    getProgram(client.id),
-    sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", client.id).maybeSingle(),
-    minor
-      ? sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", client.id).order("consented_at", { ascending: false }).limit(5)
-      : Promise.resolve({ data: null }),
-  ]);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
   const today = new Date().toISOString().slice(0, 10);

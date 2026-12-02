@@ -31,9 +31,10 @@ export default async function PaymentsPage() {
 
   // Same rules the client sees (the coach can read everything these read)
   const states = new Map<string, BillingState>();
-  for (const c of cs) {
-    if (rows.some((s) => s.client_id === c.id)) states.set(c.id, await billingState(sb as unknown as Admin, c.id, c.currency, today));
-  }
+  // All at once, not one client after another
+  await Promise.all(
+    cs.filter((c) => rows.some((s) => s.client_id === c.id)).map(async (c) => states.set(c.id, await billingState(sb as unknown as Admin, c.id, c.currency, today)))
+  );
   const active = cs.filter((c) => c.status === "active");
   const overdue = active.filter((c) => states.get(c.id)?.overdue || states.get(c.id)?.lapsed || (!!c.paid_till && c.paid_till < today && !states.get(c.id)?.main));
   const approvals = cs.filter((c) => states.get(c.id)?.approval);

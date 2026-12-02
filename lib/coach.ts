@@ -71,15 +71,16 @@ export async function getCoachClient(id: string) {
 
 export async function getProgram(clientId: string) {
   const supabase = createClient();
-  const { data: program } = await supabase
+  // The program with its weeks, in one round trip
+  const { data } = await supabase
     .from("programs")
-    .select("id, current_phase, template_base, days_per_week, training_goals, template_id, start_date")
+    .select(`id, current_phase, template_base, days_per_week, training_goals, template_id, start_date, weeks ( ${WEEK_COLS} )`)
     .eq("client_id", clientId)
     .eq("is_active", true)
     .maybeSingle();
-  if (!program) return { program: null, weeks: [] as WeekRow[] };
-  const { data: weeks } = await supabase.from("weeks").select(WEEK_COLS).eq("program_id", program.id).order("week_number");
-  return { program, weeks: (weeks ?? []) as WeekRow[] };
+  if (!data) return { program: null, weeks: [] as WeekRow[] };
+  const { weeks, ...program } = data as typeof data & { weeks: WeekRow[] };
+  return { program, weeks: ((weeks ?? []) as WeekRow[]).sort((a, b) => a.week_number - b.week_number) };
 }
 
 export async function getFullWeek(weekId: string): Promise<FullWeek | null> {

@@ -14,6 +14,7 @@ export type ClientRecord = {
   terms_version: string | null;
   date_of_birth: string | null;
   guardian_consent_version: string | null;
+  app_first_seen_at: string | null;
 };
 
 export type Viewer =
@@ -36,7 +37,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     supabase.from("coaches").select("id, name").eq("auth_user_id", claims.sub).maybeSingle(),
     supabase
       .from("clients")
-      .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit, terms_version, date_of_birth, guardian_consent_version")
+      .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit, terms_version, date_of_birth, guardian_consent_version, app_first_seen_at")
       .eq("auth_user_id", claims.sub)
       .eq("app_access", true) // switched off the app: treated as no account
       .maybeSingle(),

@@ -77,23 +77,18 @@ const byOrder = (a: { order_index: number }, b: { order_index: number }) => a.or
 export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null> {
   const supabase = createClient();
 
-  const { data: program } = await supabase
-    .from("programs")
-    .select("id")
-    .eq("client_id", clientId)
-    .eq("is_active", true)
-    .maybeSingle();
-  if (!program) return null;
-
+  // The active program's latest live week, in one round trip
   const { data: week } = await supabase
     .from("weeks")
-    .select("id, week_number, phase_label, start_date, concerns, warmup_notes, important_instructions, client_note")
-    .eq("program_id", program.id)
+    .select("id, week_number, phase_label, start_date, concerns, warmup_notes, important_instructions, client_note, programs!inner ( client_id, is_active )")
+    .eq("programs.client_id", clientId)
+    .eq("programs.is_active", true)
     .eq("status", "live")
     .order("week_number", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (!week) return null;
+  delete (week as { programs?: unknown }).programs;
 
   const [sessions, schedule, cardio, mobility, library] = await Promise.all([
     supabase

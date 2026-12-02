@@ -67,9 +67,13 @@ export function decide(f: {
 
 /** Where a client is in the cycle, from their latest live week. Null when there's nothing to cycle. */
 export async function cycleState(admin: Admin, clientId: string, tz: string): Promise<CycleState | null> {
-  const { data: prog } = await admin.from("programs").select("id").eq("client_id", clientId).eq("is_active", true).maybeSingle();
-  if (!prog) return null;
-  const { data: weeks, error } = await admin.from("weeks").select("id, week_number, status, start_date, client_completed_at").eq("program_id", prog.id).order("week_number");
+  // The active program's weeks, in one round trip
+  const { data: weeks, error } = await admin
+    .from("weeks")
+    .select("id, week_number, status, start_date, client_completed_at, programs!inner ( client_id, is_active )")
+    .eq("programs.client_id", clientId)
+    .eq("programs.is_active", true)
+    .order("week_number");
   if (error) throw new Error(error.message);
   const live = (weeks ?? []).filter((w) => w.status === "live");
   const L = live[live.length - 1];

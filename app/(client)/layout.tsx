@@ -48,11 +48,14 @@ export default async function ClientLayout({ children }: { children: React.React
     .eq("sender", "coach")
     .is("read_at", null);
   // Beta: remember the first time they used the app (for the one-week feedback ask)
+  // (only until it's recorded, and without holding up the page)
   const admin = createAdminClient();
-  if (admin) {
-    const first = await markFirstSeen(admin, client.id).catch(() => undefined);
-    // and tell Chirag, without holding up the page
-    if (first) waitUntil(announceFirstSignIn(admin, first));
+  if (admin && !client.app_first_seen_at) {
+    waitUntil(
+      markFirstSeen(admin, client.id)
+        .then((first) => (first ? announceFirstSignIn(admin, first) : undefined))
+        .catch(() => undefined)
+    );
   }
   const tabs = (onboarding ? ONBOARDING_TABS : TABS).map((t) => (t.href === "/chat" ? { ...t, badge: count ?? 0 } : t));
   return (
