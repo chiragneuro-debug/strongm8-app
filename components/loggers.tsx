@@ -323,50 +323,81 @@ export type Targets = {
   carbs_g: number | null;
 } | null;
 
-type DayValues = { weight: string; calories: string; protein: string; carbs: string; fat: string; fiber: string };
-
 function range(min: number | null, max: number | null, unit: string) {
   if (min == null && max == null) return undefined;
   if (min != null && max != null && min !== max) return `${min}-${max}${unit}`;
   return `${min ?? max}${unit}`;
 }
 
+export type DayValues = { weight: string; calories: string; protein: string; carbs: string; fat: string; fiber: string };
+const EMPTY: DayValues = { weight: "", calories: "", protein: "", carbs: "", fat: "", fiber: "" };
+
+function addDaysTo(date: string, n: number) {
+  const d = new Date(date + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Today's values with whatever is still waiting to sync for that day laid over them. */
+function withPending(date: string, base: DayValues): DayValues {
+  const w = pendingRow(`weight:${date}`);
+  const n = pendingRow(`nutrition:${date}`);
+  if (!w && !n) return base;
+  return {
+    weight: w?.weight != null ? String(w.weight) : base.weight,
+    calories: n?.calories != null ? String(n.calories) : base.calories,
+    protein: n?.protein != null ? String(n.protein) : base.protein,
+    carbs: n?.carbs != null ? String(n.carbs) : base.carbs,
+    fat: n?.fat != null ? String(n.fat) : base.fat,
+    fiber: n?.fiber != null ? String(n.fiber) : base.fiber,
+  };
+}
+
+/**
+ * Weight and food for today, or for any of the last 6 days: tap a day to
+ * fill in or fix what you missed.
+ */
 export function DailyCheckIn({
   clientId,
   timezone,
   unit,
   targets,
-  initial,
+  today,
+  days: initialDays,
 }: {
   clientId: string;
   timezone: string;
   unit: "kg" | "lb";
   targets: Targets;
-  initial: DayValues;
+  /** today's date in the client's timezone */
+  today: string;
+  /** what's already logged, by date (today and the 6 days before) */
+  days: Record<string, DayValues>;
 }) {
-  const [v, setV] = useState<DayValues>(initial);
+  const dates = Array.from({ length: 7 }, (_, i) => addDaysTo(today, i - 6));
+  const [days, setDays] = useState<Record<string, DayValues>>(initialDays);
+  const [date, setDate] = useState(today);
+  const logged = (d: string) => Object.values(days[d] ?? EMPTY).some(Boolean);
+  const [v, setV] = useState<DayValues>(days[today] ?? EMPTY);
   const [saved, setSaved] = useState(false);
-  const hasAny = Object.values(initial).some(Boolean);
-  const [open, setOpen] = useState(!hasAny);
+  const [open, setOpen] = useState(!logged(today));
+  const isToday = date === today;
 
   useEffect(() => {
-    const date = localDate(timezone);
-    const w = pendingRow(`weight:${date}`);
-    const n = pendingRow(`nutrition:${date}`);
-    if (w || n) {
-      setV((cur) => ({
-        weight: w?.weight != null ? String(w.weight) : cur.weight,
-        calories: n?.calories != null ? String(n.calories) : cur.calories,
-        protein: n?.protein != null ? String(n.protein) : cur.protein,
-        carbs: n?.carbs != null ? String(n.carbs) : cur.carbs,
-        fat: n?.fat != null ? String(n.fat) : cur.fat,
-        fiber: n?.fiber != null ? String(n.fiber) : cur.fiber,
-      }));
-    }
-  }, [timezone]);
+    // values saved offline that haven't reached the server yet
+    setDays((cur) => Object.fromEntries(dates.map((d) => [d, withPending(d, cur[d] ?? EMPTY)])));
+    setV((cur) => withPending(today, cur));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today]);
+
+  function pick(d: string) {
+    setDate(d);
+    setV(days[d] ?? EMPTY);
+    setOpen(!logged(d));
+    setSaved(false);
+  }
 
   function save() {
-    const date = localDate(timezone);
     const weight = num(v.weight);
     if (weight != null) {
       saveRow("weight_logs", { client_id: clientId, log_date: date, weight, unit }, "client_id,log_date", `weight:${date}`);
@@ -381,10 +412,34 @@ export function DailyCheckIn({
     if (Object.values(nutrition).some((x) => x != null)) {
       saveRow("nutrition_logs", { client_id: clientId, log_date: date, ...nutrition }, "client_id,log_date", `nutrition:${date}`);
     }
+    setDays({ ...days, [date]: v });
     setSaved(true);
     setOpen(false);
     setTimeout(() => setSaved(false), 2500);
   }
+
+  const dayPicker = (
+    <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1">
+      {dates.map((d) => {
+        const dt = new Date(d + "T12:00:00Z");
+        const on = d === date;
+        return (
+          <button
+            key={d}
+            onClick={() => pick(d)}
+            aria-pressed={on}
+            aria-label={d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(dt)}
+            className={`flex min-w-[2.6rem] flex-1 flex-col items-center rounded-lg py-1.5 text-xs ${on ? "bg-navy text-white" : "text-ink"}`}
+          >
+            <span className={on ? "text-white/80" : "text-muted"}>{d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(dt)}</span>
+            <span className="font-semibold">{dt.getUTCDate()}</span>
+            <span className={`mt-0.5 h-1 w-1 rounded-full ${logged(d) ? (on ? "bg-white" : "bg-navy") : "bg-transparent"}`} />
+          </button>
+        );
+      })}
+    </div>
+  );
+  const dayName = isToday ? "today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(date + "T12:00:00Z"));
 
   const set = (k: keyof DayValues) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
 
@@ -395,21 +450,25 @@ export function DailyCheckIn({
       v.protein && `${v.protein}g protein`,
     ].filter(Boolean);
     return (
+      <div>
+      {dayPicker}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-ink">{summary.length ? summary.join(" · ") : <span className="text-muted">Nothing logged yet today</span>}</p>
+        <p className="text-sm text-ink">{summary.length ? summary.join(" · ") : <span className="text-muted">Nothing logged for {dayName}</span>}</p>
         <div className="flex items-center gap-3">
           <SavedNote show={saved} />
           <button onClick={() => setOpen(true)} className="text-sm font-medium text-navy">
-            Edit
+            {summary.length ? "Edit" : "Add"}
           </button>
         </div>
+      </div>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs text-muted">Weigh yourself in the morning, before food.</p>
+      {dayPicker}
+      <p className="-mt-3 text-xs text-muted">{isToday ? "Weigh yourself in the morning, before food." : `Logging for ${dayName}.`}</p>
       <div className="grid grid-cols-2 items-start gap-2">
         <Field label={`Weight (${unit})`}>
           <input inputMode="decimal" className={inputCls} value={v.weight} onChange={set("weight")} />
@@ -433,8 +492,8 @@ export function DailyCheckIn({
         </Field>
       </div>
       <div className="flex justify-end gap-3">
-        {hasAny && (
-          <button onClick={() => setOpen(false)} className="text-sm text-muted">
+        {logged(date) && (
+          <button onClick={() => { setV(days[date] ?? EMPTY); setOpen(false); }} className="text-sm text-muted">
             Cancel
           </button>
         )}

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { CardioItem, MobilityList } from "@/components/program-blocks";
-import { CardioLogger, DailyCheckIn, ExtraCardio, MobilityDone, type CardioLog, type ExtraCardioLog, type Targets } from "@/components/loggers";
+import { CardioLogger, DailyCheckIn, ExtraCardio, MobilityDone, type CardioLog, type DayValues, type ExtraCardioLog, type Targets } from "@/components/loggers";
 import WarmCache from "@/components/warm-cache";
 import PushSetup from "@/components/push-setup";
 import NextCall from "@/components/next-call";
@@ -21,6 +21,11 @@ export default async function TodayPage() {
   const { client } = await requireClient();
   const supabase = createClient();
   const today = todayIn(client.timezone);
+  const weekAgo = (() => {
+    const d = new Date(today + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() - 6);
+    return d.toISOString().slice(0, 10);
+  })();
   // Where they are in the weekly cycle, and how they'd pay if their plan is on hold
   const admin = createAdminClient();
   let payPurpose: "pay_now" | "subscribe" = "subscribe";
@@ -44,13 +49,13 @@ export default async function TodayPage() {
     cycleNow(),
     admin ? appFeedbackDue(admin, client.id).catch(() => false) : Promise.resolve(false),
     getCurrentWeek(client.id),
-    supabase.from("weight_logs").select("weight").eq("client_id", client.id).eq("log_date", today).maybeSingle(),
+    supabase.from("weight_logs").select("log_date, weight").eq("client_id", client.id).gte("log_date", weekAgo).lte("log_date", today),
     supabase
       .from("nutrition_logs")
-      .select("calories, protein, carbs, fat, fiber")
+      .select("log_date, calories, protein, carbs, fat, fiber")
       .eq("client_id", client.id)
-      .eq("log_date", today)
-      .maybeSingle(),
+      .gte("log_date", weekAgo)
+      .lte("log_date", today),
     supabase
       .from("nutrition_targets")
       .select("goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g")
@@ -70,24 +75,25 @@ export default async function TodayPage() {
   );
 
   const s = (x: unknown) => (x == null ? "" : String(x));
+  // Weight and food for today and the 6 days before, so missed days can be filled in
+  const days: Record<string, DayValues> = {};
+  const blank = (): DayValues => ({ weight: "", calories: "", protein: "", carbs: "", fat: "", fiber: "" });
+  for (const w of (weightRes.data ?? []) as { log_date: string; weight: number }[]) (days[w.log_date] ??= blank()).weight = s(w.weight);
+  for (const n of (nutritionRes.data ?? []) as { log_date: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null }[]) {
+    days[n.log_date] = { ...(days[n.log_date] ?? blank()), calories: s(n.calories), protein: s(n.protein), carbs: s(n.carbs), fat: s(n.fat), fiber: s(n.fiber) };
+  }
   const checkIn = (
     <Card>
       <SectionTitle aside={targetsRes.data?.goal ? <span className="text-xs text-muted">Goal: {targetsRes.data.goal}</span> : undefined}>
-        Today&apos;s check-in
+        Daily check-in
       </SectionTitle>
       <DailyCheckIn
         clientId={client.id}
         timezone={client.timezone}
         unit={client.weight_unit}
         targets={targetsRes.data as Targets}
-        initial={{
-          weight: s(weightRes.data?.weight),
-          calories: s(nutritionRes.data?.calories),
-          protein: s(nutritionRes.data?.protein),
-          carbs: s(nutritionRes.data?.carbs),
-          fat: s(nutritionRes.data?.fat),
-          fiber: s(nutritionRes.data?.fiber),
-        }}
+        today={today}
+        days={days}
       />
     </Card>
   );
