@@ -57,7 +57,7 @@ export async function middleware(request: NextRequest) {
   // /join is the public waitlist sign-up; the install guide is linked from the WhatsApp invite.
   const isPublic =
     path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook") ||
-    path === "/join" || path === "/install-guide.pdf";
+    path === "/join" || path === "/install-guide.pdf" || path.startsWith("/guardian/"); // a guardian's one-time consent link
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();

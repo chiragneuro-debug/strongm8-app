@@ -2,13 +2,12 @@ import { redirect } from "next/navigation";
 import Logo from "@/components/brand/logo";
 import SignOutButton from "@/components/sign-out-button";
 import { getViewer } from "@/lib/auth";
-import { TERMS_LINKS, TERMS_UPDATED, TERMS_VERSION } from "@/lib/terms";
+import { TERMS_LINKS, TERMS_UPDATED, TERMS_VERSION, safeNext } from "@/lib/terms";
 import AcceptTerms from "./accept-terms";
+import { needsGuardian } from "@/lib/guardian";
 
 export const dynamic = "force-dynamic";
 
-// Only a path inside the app, so the link can't send anyone elsewhere
-const safeNext = (n: string | undefined) => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/terms") ? n : "/");
 
 /** Clients agree to the terms before using the app: first sign-in, and whenever they change. */
 export default async function TermsPage({ searchParams }: { searchParams: { next?: string } }) {
@@ -17,7 +16,7 @@ export default async function TermsPage({ searchParams }: { searchParams: { next
   if (viewer.role === "coach") redirect("/coach");
   if (viewer.role === "none") redirect("/welcome");
   const next = safeNext(searchParams.next);
-  if (viewer.client.terms_version === TERMS_VERSION) redirect(next);
+  if (viewer.client.terms_version === TERMS_VERSION) redirect(needsGuardian(viewer.client) ? `/terms/guardian?next=${encodeURIComponent(next)}` : next);
   const first = viewer.client.name.trim().split(/\s+/)[0];
   const updated = !!viewer.client.terms_version;
 
@@ -53,7 +52,7 @@ export default async function TermsPage({ searchParams }: { searchParams: { next
         ))}
       </ul>
 
-      <AcceptTerms next={next} />
+      <AcceptTerms next={next} askDob={!viewer.client.date_of_birth} />
 
       <div className="mt-8 text-center text-sm text-muted">
         <p className="mb-2">Not ready? You can sign out and come back later.</p>

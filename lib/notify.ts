@@ -79,14 +79,16 @@ export function emailConfigured() {
   return !!process.env.RESEND_API_KEY;
 }
 
-export async function sendEmail(to: string, subject: string, lines: string[], url: string, button: string) {
+const NOTIFY_FOOTER = "You're getting this email because notifications aren't turned on in the StrongM8 app. Turn them on under Me → Notifications, or switch these emails off there.";
+
+export async function sendEmail(to: string, subject: string, lines: string[], url: string, button: string, footer = NOTIFY_FOOTER) {
   if (!emailConfigured()) return false;
   const link = url.startsWith("http") ? url : APP_URL + url;
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1C2630;max-width:480px">
 ${lines.map((l) => `<p style="margin:0 0 12px">${esc(l)}</p>`).join("\n")}
 <p style="margin:20px 0"><a href="${link}" style="background:#2B4C7E;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(button)}</a></p>
-<p style="color:#6B7585;font-size:12px">You're getting this email because notifications aren't turned on in the StrongM8 app. Turn them on under Me → Notifications, or switch these emails off there.</p>
+<p style="color:#6B7585;font-size:12px">${esc(footer)}</p>
 </div>`;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -95,7 +97,7 @@ ${lines.map((l) => `<p style="margin:0 0 12px">${esc(l)}</p>`).join("\n")}
       from: process.env.EMAIL_FROM ?? "StrongM8 <notifications@strongm8.com>",
       to: [to],
       subject,
-      text: [...lines, "", `${button}: ${link}`].join("\n"),
+      text: [...lines, "", `${button}: ${link}`, "", footer].join("\n"),
       html,
     }),
   });

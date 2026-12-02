@@ -5,6 +5,7 @@ import { PageHeader, Pill } from "@/components/ui";
 import { niceDate } from "@/lib/dates";
 import { CAPACITY } from "@/lib/capacity";
 import { TERMS_VERSION } from "@/lib/terms";
+import { needsGuardian } from "@/lib/guardian";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 type Row = {
   app_access: boolean;
   terms_version: string | null;
+  date_of_birth: string | null;
+  guardian_consent_version: string | null;
   id: string;
   name: string;
   status: string;
@@ -36,7 +39,7 @@ export default async function ClientsPage() {
   const sb = createClient();
   const { data } = await sb
     .from("clients")
-    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id, app_access, terms_version")
+    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id, app_access, terms_version, date_of_birth, guardian_consent_version")
     .order("name");
   const clients = (data ?? []) as Row[];
   const today = new Date().toISOString().slice(0, 10);
@@ -79,7 +82,7 @@ export default async function ClientsPage() {
                             {overdue ? "Overdue since" : "Paid till"} {niceDate(c.paid_till, { weekday: false })}
                           </span>
                         )}
-                        {c.app_access === false ? <span>Not on the app</span> : !c.auth_user_id ? c.email && <span className="text-[#9A5419]">Not signed in yet</span> : c.terms_version !== TERMS_VERSION && <span className="text-[#9A5419]">Terms not accepted yet</span>}
+                        {c.app_access === false ? <span>Not on the app</span> : !c.auth_user_id ? c.email && <span className="text-[#9A5419]">Not signed in yet</span> : c.terms_version !== TERMS_VERSION ? <span className="text-[#9A5419]">Terms not accepted yet</span> : needsGuardian(c) && <span className="text-[#9A5419]">Guardian consent needed</span>}
                       </p>
                     </Link>
                   </li>

@@ -18,6 +18,8 @@ import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, 
 import { fillBlankWeights } from "@/lib/blank-weight";
 import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
 import { TERMS_VERSION } from "@/lib/terms";
+import { isMinor } from "@/lib/guardian";
+import GuardianCard, { type Consent } from "@/components/coach/guardian-card";
 
 // Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
@@ -49,9 +51,13 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const views = (VIEWS[tab] ?? []).filter(([k]) => k !== "onboarding" || !joining);
   const view = views.find(([k]) => k === (old?.[1] ?? searchParams.view))?.[0] ?? views[0]?.[0];
   const sb = createClient();
-  const [{ program, weeks }, { data: retest }] = await Promise.all([
+  const minor = isMinor(client.date_of_birth);
+  const [{ program, weeks }, { data: retest }, { data: consents }] = await Promise.all([
     getProgram(client.id),
     sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", client.id).maybeSingle(),
+    minor
+      ? sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", client.id).order("consented_at", { ascending: false }).limit(5)
+      : Promise.resolve({ data: null }),
   ]);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
@@ -81,7 +87,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         {client.nutrition_phase && <span>{client.nutrition_phase}</span>}
         {client.paid_till && <span className={overdue ? "font-semibold text-[#9A5419]" : ""}>Paid till {niceDate(client.paid_till, { weekday: false })}</span>}
       </div>
-      {(drafts.length > 0 || (retestDue && retestDue < today)) && (
+      {(drafts.length > 0 || minor || (retestDue && retestDue < today)) && (
         <div className="mb-4 flex flex-col gap-2">
           {drafts.length > 0 && (
             <Link href={`/coach/clients/${client.id}/weeks/${drafts[drafts.length - 1].id}`} className="flex items-center justify-between rounded-xl bg-amber-tint px-4 py-2.5 text-sm">
@@ -92,6 +98,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
               <span className="font-semibold text-navy">Review ›</span>
             </Link>
           )}
+          {minor && <GuardianCard clientId={client.id} current={client.guardian_consent_version === TERMS_VERSION} consents={(consents ?? []) as Consent[]} />}
           {retestDue && retestDue < today && (
             <p className="rounded-xl bg-paper px-4 py-2 text-sm text-muted">Fitness retest due since {niceDate(retestDue, { weekday: false })} (every 3 months). Ask on your next call.</p>
           )}

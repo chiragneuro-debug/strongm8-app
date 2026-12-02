@@ -10,3 +10,6 @@ export const TERMS_LINKS = [
   { label: "Privacy Policy", href: "https://strongm8.com/privacy-policy/" },
   { label: "Refund and Returns Policy", href: "https://strongm8.com/refund_returns/" },
 ];
+
+/** Only a path inside the app, so a ?next= link can't send anyone elsewhere. */
+export const safeNext = (n: string | undefined) => (n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/terms") ? n : "/");

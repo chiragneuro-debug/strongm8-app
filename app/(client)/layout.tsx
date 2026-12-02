@@ -13,6 +13,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isOnboarding } from "@/lib/status";
 import { TERMS_VERSION } from "@/lib/terms";
+import { needsGuardian } from "@/lib/guardian";
 
 const ONBOARDING_TABS: Tab[] = [
   { href: "/start", label: "Getting started", icon: "today" },
@@ -37,6 +38,8 @@ export default async function ClientLayout({ children }: { children: React.React
   const path = headers().get("x-pathname") ?? "";
   // Terms first: on first sign-in, and again whenever the terms change
   if (client.terms_version !== TERMS_VERSION) redirect(`/terms?next=${encodeURIComponent(path || "/")}`);
+  // Under 18: a parent or guardian agrees too
+  if (needsGuardian(client)) redirect(`/terms/guardian?next=${encodeURIComponent(path || "/")}`);
   if (onboarding && !ONBOARDING_PATHS.some((p) => path === p || path.startsWith(p + "/"))) redirect("/start");
   const { count } = await createClient()
     .from("messages")
