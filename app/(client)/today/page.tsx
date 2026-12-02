@@ -123,7 +123,8 @@ export default async function TodayPage() {
   const session = scheduled?.session_id ? week.sessions.find((x) => x.id === scheduled.session_id) : undefined;
   const mobility = scheduled?.mobility_set ? week.mobility.filter((m) => m.set_label === scheduled.mobility_set) : [];
   const cardio = inWeek ? week.cardio.filter((c) => c.day_number === day) : [];
-  const restDay = scheduled && !session && cardio.length === 0;
+  // Nothing to train today (with or without a schedule entry): said first, at the top
+  const restDay = inWeek && !session && cardio.length === 0;
 
   const [mobilityRes, cardioRes, feedbackRes, progress, extraRes] = await Promise.all([
     supabase.from("mobility_logs").select("set_label").eq("client_id", client.id).eq("log_date", today),
@@ -218,6 +219,14 @@ export default async function TodayPage() {
       <FreshData renderedAt={Date.now()} />
 
       <div className="flex flex-col gap-4">
+        {restDay && (
+          <Card>
+            <p className="font-medium text-ink">Nothing planned for today.</p>
+            <p className="mt-1 text-sm text-muted">
+              {mobility.length ? "Rest day: recover well and do your mobility below." : "Rest day: recover well. Log any cardio you did below."}
+            </p>
+          </Card>
+        )}
         {paused}
         {!paused && week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
@@ -280,8 +289,18 @@ export default async function TodayPage() {
 
         {mobility.length > 0 && scheduled?.mobility_set && (
           <Card>
-            <SectionTitle>Mobility · Set {scheduled.mobility_set}</SectionTitle>
-            <MobilityList items={mobility} />
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Mobility · Set {scheduled.mobility_set}</h2>
+                <span className="text-sm font-medium text-navy">
+                  <span className="group-open:hidden">{mobility.length} exercise{mobility.length === 1 ? "" : "s"} · Show</span>
+                  <span className="hidden group-open:inline">Hide</span>
+                </span>
+              </summary>
+              <div className="mt-3">
+                <MobilityList items={mobility} />
+              </div>
+            </details>
             <MobilityDone
               clientId={client.id}
               weekId={week.id}
@@ -289,13 +308,6 @@ export default async function TodayPage() {
               setLabel={scheduled.mobility_set}
               initiallyDone={mobilityDone.has(scheduled.mobility_set)}
             />
-          </Card>
-        )}
-
-        {restDay && (
-          <Card>
-            <p className="font-medium text-ink">No session or cardio today.</p>
-            <p className="mt-1 text-sm text-muted">Recover well, and do your mobility if it&apos;s on the plan.</p>
           </Card>
         )}
 
