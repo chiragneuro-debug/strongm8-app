@@ -250,6 +250,30 @@ export default async function TodayPage() {
         )}
 
 
+        {mobility.length > 0 && scheduled?.mobility_set && (
+          <Card>
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Mobility · Set {scheduled.mobility_set}</h2>
+                <span className="text-sm font-medium text-navy">
+                  <span className="group-open:hidden">{mobility.length} exercise{mobility.length === 1 ? "" : "s"} · Show</span>
+                  <span className="hidden group-open:inline">Hide</span>
+                </span>
+              </summary>
+              <div className="mt-3">
+                <MobilityList items={mobility} />
+              </div>
+            </details>
+            <MobilityDone
+              clientId={client.id}
+              weekId={week.id}
+              timezone={client.timezone}
+              setLabel={scheduled.mobility_set}
+              initiallyDone={mobilityDone.has(scheduled.mobility_set)}
+            />
+          </Card>
+        )}
+
         {session && (
           <Link
             href={`/session/${session.id}`}
@@ -287,29 +311,6 @@ export default async function TodayPage() {
 
         {extraCardio}
 
-        {mobility.length > 0 && scheduled?.mobility_set && (
-          <Card>
-            <details className="group">
-              <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">Mobility · Set {scheduled.mobility_set}</h2>
-                <span className="text-sm font-medium text-navy">
-                  <span className="group-open:hidden">{mobility.length} exercise{mobility.length === 1 ? "" : "s"} · Show</span>
-                  <span className="hidden group-open:inline">Hide</span>
-                </span>
-              </summary>
-              <div className="mt-3">
-                <MobilityList items={mobility} />
-              </div>
-            </details>
-            <MobilityDone
-              clientId={client.id}
-              weekId={week.id}
-              timezone={client.timezone}
-              setLabel={scheduled.mobility_set}
-              initiallyDone={mobilityDone.has(scheduled.mobility_set)}
-            />
-          </Card>
-        )}
 
         {(feedbackDue || partialSessions.length > 0) && (
           <Card>
