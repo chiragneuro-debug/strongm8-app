@@ -108,6 +108,8 @@ export type WeekReport = {
   consistency: ConsistencyRow[];
   felt: { label: string; now: number | null; before: number | null }[] | null;
   volume: { session: string; pct: number; now: number; before: number }[];
+  /** Per exercise, over the last 4 weeks with logs (this week last), grouped by this week's sessions */
+  exercises: ExerciseTrends;
   cardio: { label: string; now: number | null; before: number | null; unit: "km" | "min" }[];
   newThisWeek: string | null;
 };
@@ -200,7 +202,76 @@ export function weekReport(d: ProgressData, weekId: string): WeekReport | null {
     });
 
   const next = ws.find((x) => x.week_number === w.week_number + 1);
-  return { week: w, prev, weight, consistency, felt, volume, cardio, newThisWeek: next?.client_note ?? null };
+  return { week: w, prev, weight, consistency, felt, volume, exercises: exerciseTrends(d, w, ws, ix), cardio, newThisWeek: next?.client_note ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Exercise by exercise: the last 4 weeks with logs (this week last)
+// ---------------------------------------------------------------------------
+/** One week of one exercise; null fields when not done that week */
+export type ExercisePoint = {
+  /** reps × weight (in the client's unit), or total reps / seconds when there's no weight */
+  volume: number;
+  /** best Epley estimate from weighted sets of 12 reps or fewer */
+  e1rm: number | null;
+  /** heaviest set (most reps at that weight); for bodyweight the most reps, for holds the longest */
+  best: { weight: number | null; reps: number | null; seconds: number | null; score: number };
+} | null;
+export type ExerciseRow = { name: string; kind: "load" | "reps" | "seconds"; points: ExercisePoint[] };
+export type ExerciseTrends = { weeks: number[]; sessions: { label: string; rows: ExerciseRow[] }[] };
+
+function exerciseTrends(d: ProgressData, w: PWeek, ws: PWeek[], ix: ReturnType<typeof index>): ExerciseTrends {
+  const bad = new Set(outlierSets(d, (id) => ix.get(id)?.ex.exercise_name));
+  const setsByEx = new Map<string, PSet[]>();
+  for (const s of d.sets) if (!bad.has(s)) setsByEx.set(s.exercise_prescription_id, [...(setsByEx.get(s.exercise_prescription_id) ?? []), s]);
+  const logged = (week: PWeek) => week.sessions.some((x) => x.exercise_prescriptions.some((e) => setsByEx.has(e.id)));
+  const win = ws.filter((x) => x.week_number <= w.week_number && logged(x)).slice(-4);
+  if (!win.length || win[win.length - 1].id !== w.id) return { weeks: [], sessions: [] };
+
+  const pointOf = (sets: PSet[]): ExercisePoint => {
+    if (!sets.length) return null;
+    let volume = 0;
+    let e1rm: number | null = null;
+    let best: NonNullable<ExercisePoint>["best"] | null = null;
+    for (const s of sets) {
+      const wt = s.weight_logged ? toUnit(Number(s.weight_logged), s.weight_unit, d.unit) : null;
+      const amount = s.duration_seconds ?? s.reps_logged ?? 0;
+      volume += wt ? amount * wt : amount;
+      if (wt && s.reps_logged && s.reps_logged > 0 && s.reps_logged <= 12) {
+        const est = epley(wt, s.reps_logged);
+        if (e1rm == null || est > e1rm) e1rm = est;
+      }
+      // heaviest weight first, then most reps / longest hold
+      const score = (wt ?? 0) * 1000 + amount;
+      if (!best || score > best.score) best = { weight: wt != null ? round1(wt) : null, reps: s.reps_logged, seconds: s.duration_seconds, score };
+    }
+    return { volume: Math.round(volume), e1rm: e1rm != null ? round1(e1rm) : null, best: best! };
+  };
+  // Sets for an exercise (by name) in a week: from the session in the same position if it's there, else anywhere that week
+  const setsFor = (week: PWeek, sessionOrder: number, key: string) => {
+    const pick = (ss: PSession[]) => ss.flatMap((x) => x.exercise_prescriptions.filter((e) => exerciseKey(e.exercise_name) === key)).flatMap((e) => setsByEx.get(e.id) ?? []);
+    const same = pick(week.sessions.filter((x) => x.order_index === sessionOrder));
+    return same.length ? same : pick(week.sessions);
+  };
+
+  const sessions = [...w.sessions]
+    .sort((a, b) => a.order_index - b.order_index)
+    .map((sess) => {
+      const seen = new Set<string>();
+      const rows: ExerciseRow[] = [];
+      for (const e of [...sess.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index)) {
+        const key = exerciseKey(e.exercise_name);
+        if (seen.has(key) || !(setsByEx.get(e.id)?.length)) continue;
+        seen.add(key);
+        const points = win.map((week) => pointOf(setsFor(week, sess.order_index, key)));
+        const now = (setsByEx.get(e.id) ?? []);
+        const kind = now.some((x) => x.weight_logged) ? "load" : now.some((x) => x.duration_seconds) ? "seconds" : "reps";
+        rows.push({ name: e.exercise_name.trim(), kind, points });
+      }
+      return { label: sess.label, rows };
+    })
+    .filter((x) => x.rows.length);
+  return { weeks: win.map((x) => x.week_number), sessions };
 }
 
 // ---------------------------------------------------------------------------

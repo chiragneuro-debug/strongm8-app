@@ -1,6 +1,7 @@
 import { Callout, Card, SectionTitle } from "@/components/ui";
-import { ChangeBars, CompareBars, LineChart, TargetBars, COLORS } from "@/components/charts";
+import { CompareBars, LineChart, TargetBars, COLORS } from "@/components/charts";
 import type { WeekReport } from "@/lib/progress-calc";
+import ExerciseTrendsCard from "@/components/progress/exercise-trends";
 
 const Caption = ({ children }: { children: React.ReactNode }) => <p className="mt-2 text-sm italic text-muted">{children}</p>;
 
@@ -56,14 +57,10 @@ export default function WeekReportView({ r, unit, coach = false }: { r: WeekRepo
         </Card>
       )}
 
-      {r.volume.length > 0 && (
+      {r.exercises.sessions.length > 0 && (
         <Card>
-          <SectionTitle>Training volume vs last time</SectionTitle>
-          <ChangeBars rows={r.volume.map((v) => ({ label: v.session, pct: v.pct }))} />
-          <Caption>
-            Each session compared with the same session in Week {r.prev?.week_number}: weight × reps, as a % change.
-            {r.prev && r.prev.week_number !== r.week.week_number - 1 ? ` Week ${r.prev.week_number} is the last week before this one with logs.` : ""}
-          </Caption>
+          <SectionTitle>Your lifts</SectionTitle>
+          <ExerciseTrendsCard data={r.exercises} unit={unit} />
         </Card>
       )}
 
