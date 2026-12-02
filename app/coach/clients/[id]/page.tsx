@@ -17,6 +17,7 @@ import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 import { fillBlankWeights } from "@/lib/blank-weight";
 import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
+import { TERMS_VERSION } from "@/lib/terms";
 
 // Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
@@ -66,7 +67,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
           <h1 className="text-2xl font-bold tracking-tight text-ink">{client.name}</h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
             <Pill tone={client.status === "active" ? "navy" : joining ? "amber" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
-            {client.app_access === false ? <span className="text-muted">not on the app</span> : !client.auth_user_id && <span className="text-[#9A5419]">not signed in yet</span>}
+            {client.app_access === false ? <span className="text-muted">not on the app</span> : !client.auth_user_id ? <span className="text-[#9A5419]">not signed in yet</span> : client.terms_version !== TERMS_VERSION ? <span className="text-[#9A5419]">hasn&apos;t accepted the terms yet</span> : <span className="text-muted" title={`Terms version ${client.terms_version}`}>terms accepted {client.terms_accepted_at ? niceDate(client.terms_accepted_at.slice(0, 10)) : ""}</span>}
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
