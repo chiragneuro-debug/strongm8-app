@@ -71,7 +71,7 @@ export default async function PlanPage() {
 
         {week.schedule.length > 0 && (
           <Card>
-            <Fold title="Schedule" hint="7 days">
+            <SectionTitle>Schedule</SectionTitle>
               <ScheduleGrid
                 today={today}
                 rows={[
@@ -103,7 +103,6 @@ export default async function PlanPage() {
                     : []),
                 ]}
               />
-            </Fold>
           </Card>
         )}
 
