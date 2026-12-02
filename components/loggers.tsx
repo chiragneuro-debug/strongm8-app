@@ -144,8 +144,10 @@ export function CardioLogger({
   );
 }
 
-// Cardio that isn't today's planned session: another session from this
-// week's plan done on a different day, or something not in the plan at all.
+// Cardio by day, laid out like the daily check-in: pick a day from the last
+// week, see what was logged that day, add more or fix it. Today's planned
+// cardio is logged on its own card; everything else (another session from
+// this week's plan, something not in the plan, or a day they missed) is here.
 export type ExtraCardioLog = CardioLog & { cardio_prescription_id: string | null; mode: string | null; log_date: string };
 type ExtraDraft = { id: string; pid: string; date: string; mode: string; duration: string; distance: string; hr: string; notes: string };
 const OTHER = "other";
@@ -155,7 +157,7 @@ export function ExtraCardio({
   today,
   options,
   existing,
-  primary,
+  loggedToday,
 }: {
   clientId: string;
   /** today's date in the client's timezone; cardio can be logged for it or the 6 days before */
@@ -163,26 +165,29 @@ export function ExtraCardio({
   /** this week's planned cardio, to pick from (date: the day it was planned for) */
   options: { id: string; label: string; date?: string | null }[];
   existing: ExtraCardioLog[];
-  /** no cardio planned today: show as the main button */
-  primary: boolean;
+  /** today's planned cardio is already logged (for the dot on Today) */
+  loggedToday?: boolean;
 }) {
   const toDraft = (l: ExtraCardioLog): ExtraDraft => ({
     id: l.id, pid: l.cardio_prescription_id ?? OTHER, date: l.log_date, mode: l.mode ?? "",
     duration: l.duration_minutes?.toString() ?? "", distance: l.distance_km?.toString() ?? "", hr: l.avg_heart_rate?.toString() ?? "", notes: l.notes ?? "",
   });
+  const dates = Array.from({ length: 7 }, (_, i) => addDaysTo(today, i - 6));
   const [logs, setLogs] = useState<ExtraDraft[]>(existing.map(toDraft));
+  const [date, setDate] = useState(today);
   const [edit, setEdit] = useState<ExtraDraft | null>(null);
-  const dates = Array.from({ length: 7 }, (_, i) => addDaysTo(today, -i));
-  const dayLabel = (d: string) =>
-    d === today ? "Today" : d === addDaysTo(today, -1) ? "Yesterday" : new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
-  // a planned session's own day, when it's within the last week and not in the future
-  const plannedDate = (pid: string) => {
-    const d = options.find((o) => o.id === pid)?.date;
-    return d && dates.includes(d) ? d : null;
-  };
-  const blank = (): ExtraDraft => ({ id: crypto.randomUUID(), pid: options[0]?.id ?? OTHER, date: today, mode: "", duration: "", distance: "", hr: "", notes: "" });
+  const dayLogs = logs.filter((l) => l.date === date);
+  // a new log starts on the session planned for that day, if there is one
+  const blank = (): ExtraDraft => ({
+    id: crypto.randomUUID(), pid: options.find((o) => o.date === date)?.id ?? options[0]?.id ?? OTHER, date, mode: "",
+    duration: "", distance: "", hr: "", notes: "",
+  });
   const modeOf = (d: ExtraDraft) => (d.pid === OTHER ? d.mode.trim() : options.find((o) => o.id === d.pid)?.label.replace(/^Day \d+ · /, "") ?? "");
 
+  function pick(d: string) {
+    setDate(d);
+    setEdit(null);
+  }
   function save(d: ExtraDraft) {
     saveRow(
       "cardio_logs",
@@ -200,7 +205,7 @@ export function ExtraCardio({
       "id",
       `cardio:log:${d.id}`
     );
-    setLogs((ls) => (ls.some((l) => l.id === d.id) ? ls.map((l) => (l.id === d.id ? d : l)) : [...ls, d]).sort((a, b) => a.date.localeCompare(b.date)));
+    setLogs((ls) => (ls.some((l) => l.id === d.id) ? ls.map((l) => (l.id === d.id ? d : l)) : [...ls, d]));
     setEdit(null);
   }
   function remove(d: ExtraDraft) {
@@ -211,62 +216,63 @@ export function ExtraCardio({
 
   const valid = edit && (num(edit.duration) != null || num(edit.distance) != null) && (edit.pid !== OTHER || edit.mode.trim());
   return (
-    <div className="flex flex-col gap-2">
-      {logs.map((l) =>
-        edit?.id === l.id ? null : (
-          <div key={l.id} className="flex items-center justify-between gap-3 text-sm">
-            <p className="text-ink">
-              <span className="font-semibold text-navy">✓ {modeOf(l) || "Cardio"}</span>
-              {l.pid === OTHER && <span className="text-muted"> (not in plan)</span>}
-              {l.date !== today && <span className="text-muted"> · {dayLabel(l.date)}</span>}{" "}
-              {[l.duration && `${l.duration} min`, l.distance && `${l.distance} km`, l.hr && `${l.hr} bpm`].filter(Boolean).join(" · ")}
-            </p>
-            <button onClick={() => setEdit(l)} className="text-sm font-medium text-navy">Edit</button>
-          </div>
-        )
-      )}
-      {edit ? (
-        <div className="flex flex-col gap-3 border-t border-line pt-3 first:border-0 first:pt-0">
-          <Field label="What did you do?">
-            <select className={inputCls} value={edit.pid} onChange={(e) => setEdit({ ...edit, pid: e.target.value, date: plannedDate(e.target.value) ?? edit.date })}>
-              {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              <option value={OTHER}>Something not in my plan</option>
-            </select>
-          </Field>
-          <Field label="When?">
-            <select className={inputCls} value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })}>
-              {dates.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
-            </select>
-          </Field>
-          {edit.pid === OTHER && (
-            <Field label="Type of cardio">
-              <input className={inputCls} placeholder="e.g. Football, swimming, hike" value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })} />
+    <div>
+      <DayRow dates={dates} today={today} selected={date} onPick={pick} marked={(d) => logs.some((l) => l.date === d) || (d === today && !!loggedToday)} />
+      <div className="flex flex-col gap-2">
+        {dayLogs.map((l) =>
+          edit?.id === l.id ? null : (
+            <div key={l.id} className="flex items-center justify-between gap-3">
+              <p className="text-sm text-ink">
+                {modeOf(l) || "Cardio"}
+                {l.pid === OTHER && <span className="text-muted"> (not in plan)</span>}
+                {" · "}
+                {[l.duration && `${l.duration} min`, l.distance && `${l.distance} km`, l.hr && `${l.hr} bpm`].filter(Boolean).join(" · ")}
+              </p>
+              <button onClick={() => setEdit(l)} className="text-sm font-medium text-navy">Edit</button>
+            </div>
+          )
+        )}
+        {edit ? (
+          <div className={`flex flex-col gap-3 ${dayLogs.length ? "border-t border-line pt-3" : ""}`}>
+            {date !== today && <p className="text-xs text-muted">Logging for {longDay(date, today)}.</p>}
+            <div className="grid grid-cols-1 gap-2">
+              <Field label="What did you do?">
+                <select className={inputCls} value={edit.pid} onChange={(e) => setEdit({ ...edit, pid: e.target.value })}>
+                  {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  <option value={OTHER}>Something not in my plan</option>
+                </select>
+              </Field>
+              {edit.pid === OTHER && (
+                <Field label="Type of cardio">
+                  <input className={inputCls} placeholder="e.g. Football, swimming, hike" value={edit.mode} onChange={(e) => setEdit({ ...edit, mode: e.target.value })} />
+                </Field>
+              )}
+            </div>
+            <div className="grid grid-cols-3 items-start gap-2">
+              <Field label="Minutes"><input inputMode="decimal" className={inputCls} value={edit.duration} onChange={(e) => setEdit({ ...edit, duration: e.target.value })} /></Field>
+              <Field label="Km"><input inputMode="decimal" className={inputCls} value={edit.distance} onChange={(e) => setEdit({ ...edit, distance: e.target.value })} /></Field>
+              <Field label="Avg HR"><input inputMode="numeric" className={inputCls} value={edit.hr} onChange={(e) => setEdit({ ...edit, hr: e.target.value })} /></Field>
+            </div>
+            <Field label="Notes">
+              <input className={inputCls} placeholder="Speed, intensity, how it felt" value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
             </Field>
-          )}
-          <div className="grid grid-cols-3 gap-2">
-            <Field label="Minutes"><input inputMode="decimal" className={inputCls} value={edit.duration} onChange={(e) => setEdit({ ...edit, duration: e.target.value })} /></Field>
-            <Field label="Km"><input inputMode="decimal" className={inputCls} value={edit.distance} onChange={(e) => setEdit({ ...edit, distance: e.target.value })} /></Field>
-            <Field label="Avg HR"><input inputMode="numeric" className={inputCls} value={edit.hr} onChange={(e) => setEdit({ ...edit, hr: e.target.value })} /></Field>
-          </div>
-          <Field label="Notes">
-            <input className={inputCls} placeholder="Speed, intensity, how it felt" value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
-          </Field>
-          <div className="flex items-center justify-between gap-3">
-            {logs.some((l) => l.id === edit.id) ? <button onClick={() => remove(edit)} className="text-sm text-[#9A5419]">Delete</button> : <span />}
-            <div className="flex gap-3">
-              <button onClick={() => setEdit(null)} className="text-sm text-muted">Cancel</button>
-              <button onClick={() => save(edit)} disabled={!valid} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+            <div className="flex items-center justify-between gap-3">
+              {logs.some((l) => l.id === edit.id) ? <button onClick={() => remove(edit)} className="text-sm text-[#9A5419]">Delete</button> : <span />}
+              <div className="flex gap-3">
+                <button onClick={() => setEdit(null)} className="text-sm text-muted">Cancel</button>
+                <button onClick={() => save(edit)} disabled={!valid} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+              </div>
             </div>
           </div>
-        </div>
-      ) : (
-        <button
-          onClick={() => setEdit(blank())}
-          className={primary && logs.length === 0 ? "rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white" : "self-start text-sm font-medium text-navy"}
-        >
-          {logs.length ? "+ Log more cardio" : primary ? "Log cardio" : "+ Log other or earlier cardio"}
-        </button>
-      )}
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            {dayLogs.length ? <span /> : <p className="text-sm text-muted">Nothing logged for {longDay(date, today)}</p>}
+            <button onClick={() => setEdit(blank())} className="text-sm font-medium text-navy">
+              {dayLogs.length ? "+ Add more" : "Add"}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -353,6 +359,35 @@ function addDaysTo(date: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** A row of the last 7 days, today last; a dot marks days with something logged. */
+function DayRow({ dates, today, selected, onPick, marked }: { dates: string[]; today: string; selected: string; onPick: (d: string) => void; marked: (d: string) => boolean }) {
+  return (
+    <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {dates.map((d) => {
+        const dt = new Date(d + "T12:00:00Z");
+        const on = d === selected;
+        return (
+          <button
+            key={d}
+            onClick={() => onPick(d)}
+            aria-pressed={on}
+            aria-label={d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(dt)}
+            className={`flex min-w-[2.6rem] flex-1 flex-col items-center rounded-lg py-1.5 text-xs ${on ? "bg-navy text-white" : "text-ink"}`}
+          >
+            <span className={on ? "text-white/80" : "text-muted"}>{d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(dt)}</span>
+            <span className="font-semibold">{dt.getUTCDate()}</span>
+            <span className={`mt-0.5 h-1 w-1 rounded-full ${marked(d) ? (on ? "bg-white" : "bg-navy") : "bg-transparent"}`} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function longDay(d: string, today: string) {
+  return d === today ? "today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
+}
+
 /** Today's values with whatever is still waiting to sync for that day laid over them. */
 function withPending(date: string, base: DayValues): DayValues {
   const w = pendingRow(`weight:${date}`);
@@ -433,28 +468,8 @@ export function DailyCheckIn({
     setTimeout(() => setSaved(false), 2500);
   }
 
-  const dayPicker = (
-    <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1">
-      {dates.map((d) => {
-        const dt = new Date(d + "T12:00:00Z");
-        const on = d === date;
-        return (
-          <button
-            key={d}
-            onClick={() => pick(d)}
-            aria-pressed={on}
-            aria-label={d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(dt)}
-            className={`flex min-w-[2.6rem] flex-1 flex-col items-center rounded-lg py-1.5 text-xs ${on ? "bg-navy text-white" : "text-ink"}`}
-          >
-            <span className={on ? "text-white/80" : "text-muted"}>{d === today ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(dt)}</span>
-            <span className="font-semibold">{dt.getUTCDate()}</span>
-            <span className={`mt-0.5 h-1 w-1 rounded-full ${logged(d) ? (on ? "bg-white" : "bg-navy") : "bg-transparent"}`} />
-          </button>
-        );
-      })}
-    </div>
-  );
-  const dayName = isToday ? "today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(date + "T12:00:00Z"));
+  const dayPicker = <DayRow dates={dates} today={today} selected={date} onPick={pick} marked={logged} />;
+  const dayName = longDay(date, today);
 
   const set = (k: keyof DayValues) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
 

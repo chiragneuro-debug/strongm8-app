@@ -197,7 +197,13 @@ export default async function TodayPage() {
   );
 
   const extraCardio = (
-    <ExtraCardio clientId={client.id} today={today} options={cardioOptions} existing={extraLogs} primary={cardio.length === 0} />
+    <Card>
+      <SectionTitle>{cardio.length ? "Other cardio" : "Cardio"}</SectionTitle>
+      <p className="-mt-1 mb-3 text-xs text-muted">
+        {cardio.length ? "Another session, something extra, or a day you missed." : "No cardio planned today. Log any you did today or earlier this week."}
+      </p>
+      <ExtraCardio clientId={client.id} today={today} options={cardioOptions} existing={extraLogs} loggedToday={cardio.some((c) => cardioLog(c.id))} />
+    </Card>
   );
 
   const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: client.timezone }).format(new Date());
@@ -262,27 +268,15 @@ export default async function TodayPage() {
           </Link>
         )}
 
-        {cardio.map((c, i) => (
+        {cardio.map((c) => (
           <Card key={c.id}>
             <SectionTitle>Cardio</SectionTitle>
             <CardioItem c={c} />
             <CardioLogger clientId={client.id} timezone={client.timezone} prescriptionId={c.id} mode={c.mode} existing={cardioLog(c.id)} />
-            {i === cardio.length - 1 && (
-              <div className="mt-3 border-t border-line pt-3">
-                <p className="mb-2 text-xs text-muted">Did a different session, or something extra?</p>
-                {extraCardio}
-              </div>
-            )}
           </Card>
         ))}
 
-        {cardio.length === 0 && (
-          <Card>
-            <SectionTitle>Cardio</SectionTitle>
-            {extraLogs.length === 0 && <p className="mb-3 text-sm text-muted">No cardio planned today. Did some today or earlier this week? Log it here.</p>}
-            {extraCardio}
-          </Card>
-        )}
+        {extraCardio}
 
         {mobility.length > 0 && scheduled?.mobility_set && (
           <Card>
