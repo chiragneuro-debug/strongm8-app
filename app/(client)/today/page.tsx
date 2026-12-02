@@ -21,11 +21,12 @@ export default async function TodayPage() {
   const { client } = await requireClient();
   const supabase = createClient();
   const today = todayIn(client.timezone);
-  const weekAgo = (() => {
-    const d = new Date(today + "T12:00:00Z");
-    d.setUTCDate(d.getUTCDate() - 6);
+  const plusDays = (date: string, n: number) => {
+    const d = new Date(date + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
     return d.toISOString().slice(0, 10);
-  })();
+  };
+  const weekAgo = plusDays(today, -6);
   // Where they are in the weekly cycle, and how they'd pay if their plan is on hold
   const admin = createAdminClient();
   let payPurpose: "pay_now" | "subscribe" = "subscribe";
@@ -137,17 +138,23 @@ export default async function TodayPage() {
     getWeekProgress(client.id, week),
     supabase
       .from("cardio_logs")
-      .select("id, cardio_prescription_id, mode, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
+      .select("id, cardio_prescription_id, mode, log_date, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
       .eq("client_id", client.id)
-      .eq("log_date", today)
+      .gte("log_date", weekAgo)
+      .lte("log_date", today)
+      .order("log_date")
       .order("created_at"),
   ]);
-  // Cardio logged today that isn't today's planned cardio
+  // Cardio logged over the last 7 days that isn't today's planned cardio (that shows with today's card)
   const todayCardioIds = new Set(cardio.map((c) => c.id));
   const extraLogs = ((extraRes.data ?? []) as ExtraCardioLog[]).filter((l) => !l.cardio_prescription_id || !todayCardioIds.has(l.cardio_prescription_id));
   const cardioOptions = week.cardio
     .filter((c) => !todayCardioIds.has(c.id))
-    .map((c) => ({ id: c.id, label: `${c.day_number ? `Day ${c.day_number} · ` : ""}${c.mode}${c.duration ? ` (${c.duration})` : ""}` }));
+    .map((c) => ({
+      id: c.id,
+      label: `${c.day_number ? `Day ${c.day_number} · ` : ""}${c.mode}${c.duration ? ` (${c.duration})` : ""}`,
+      date: c.day_number && week.start_date ? plusDays(week.start_date, c.day_number - 1) : null,
+    }));
 
   const mobilityDone = new Set((mobilityRes.data ?? []).map((m) => m.set_label));
   const cardioLog = (id: string) =>
@@ -190,7 +197,7 @@ export default async function TodayPage() {
   );
 
   const extraCardio = (
-    <ExtraCardio clientId={client.id} timezone={client.timezone} options={cardioOptions} existing={extraLogs} primary={cardio.length === 0} />
+    <ExtraCardio clientId={client.id} today={today} options={cardioOptions} existing={extraLogs} primary={cardio.length === 0} />
   );
 
   const dateLabel = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: client.timezone }).format(new Date());
@@ -272,7 +279,7 @@ export default async function TodayPage() {
         {cardio.length === 0 && (
           <Card>
             <SectionTitle>Cardio</SectionTitle>
-            {extraLogs.length === 0 && <p className="mb-3 text-sm text-muted">No cardio planned today. Did some anyway? Log it here.</p>}
+            {extraLogs.length === 0 && <p className="mb-3 text-sm text-muted">No cardio planned today. Did some today or earlier this week? Log it here.</p>}
             {extraCardio}
           </Card>
         )}

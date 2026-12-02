@@ -146,32 +146,41 @@ export function CardioLogger({
 
 // Cardio that isn't today's planned session: another session from this
 // week's plan done on a different day, or something not in the plan at all.
-export type ExtraCardioLog = CardioLog & { cardio_prescription_id: string | null; mode: string | null };
-type ExtraDraft = { id: string; pid: string; mode: string; duration: string; distance: string; hr: string; notes: string };
+export type ExtraCardioLog = CardioLog & { cardio_prescription_id: string | null; mode: string | null; log_date: string };
+type ExtraDraft = { id: string; pid: string; date: string; mode: string; duration: string; distance: string; hr: string; notes: string };
 const OTHER = "other";
 
 export function ExtraCardio({
   clientId,
-  timezone,
+  today,
   options,
   existing,
   primary,
 }: {
   clientId: string;
-  timezone: string;
-  /** this week's planned cardio, to pick from */
-  options: { id: string; label: string }[];
+  /** today's date in the client's timezone; cardio can be logged for it or the 6 days before */
+  today: string;
+  /** this week's planned cardio, to pick from (date: the day it was planned for) */
+  options: { id: string; label: string; date?: string | null }[];
   existing: ExtraCardioLog[];
   /** no cardio planned today: show as the main button */
   primary: boolean;
 }) {
   const toDraft = (l: ExtraCardioLog): ExtraDraft => ({
-    id: l.id, pid: l.cardio_prescription_id ?? OTHER, mode: l.mode ?? "",
+    id: l.id, pid: l.cardio_prescription_id ?? OTHER, date: l.log_date, mode: l.mode ?? "",
     duration: l.duration_minutes?.toString() ?? "", distance: l.distance_km?.toString() ?? "", hr: l.avg_heart_rate?.toString() ?? "", notes: l.notes ?? "",
   });
   const [logs, setLogs] = useState<ExtraDraft[]>(existing.map(toDraft));
   const [edit, setEdit] = useState<ExtraDraft | null>(null);
-  const blank = (): ExtraDraft => ({ id: crypto.randomUUID(), pid: options[0]?.id ?? OTHER, mode: "", duration: "", distance: "", hr: "", notes: "" });
+  const dates = Array.from({ length: 7 }, (_, i) => addDaysTo(today, -i));
+  const dayLabel = (d: string) =>
+    d === today ? "Today" : d === addDaysTo(today, -1) ? "Yesterday" : new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
+  // a planned session's own day, when it's within the last week and not in the future
+  const plannedDate = (pid: string) => {
+    const d = options.find((o) => o.id === pid)?.date;
+    return d && dates.includes(d) ? d : null;
+  };
+  const blank = (): ExtraDraft => ({ id: crypto.randomUUID(), pid: options[0]?.id ?? OTHER, date: today, mode: "", duration: "", distance: "", hr: "", notes: "" });
   const modeOf = (d: ExtraDraft) => (d.pid === OTHER ? d.mode.trim() : options.find((o) => o.id === d.pid)?.label.replace(/^Day \d+ · /, "") ?? "");
 
   function save(d: ExtraDraft) {
@@ -181,7 +190,7 @@ export function ExtraCardio({
         id: d.id,
         client_id: clientId,
         cardio_prescription_id: d.pid === OTHER ? null : d.pid,
-        log_date: localDate(timezone),
+        log_date: d.date,
         mode: modeOf(d) || null,
         duration_minutes: num(d.duration),
         distance_km: num(d.distance),
@@ -191,7 +200,7 @@ export function ExtraCardio({
       "id",
       `cardio:log:${d.id}`
     );
-    setLogs((ls) => (ls.some((l) => l.id === d.id) ? ls.map((l) => (l.id === d.id ? d : l)) : [...ls, d]));
+    setLogs((ls) => (ls.some((l) => l.id === d.id) ? ls.map((l) => (l.id === d.id ? d : l)) : [...ls, d]).sort((a, b) => a.date.localeCompare(b.date)));
     setEdit(null);
   }
   function remove(d: ExtraDraft) {
@@ -208,7 +217,8 @@ export function ExtraCardio({
           <div key={l.id} className="flex items-center justify-between gap-3 text-sm">
             <p className="text-ink">
               <span className="font-semibold text-navy">✓ {modeOf(l) || "Cardio"}</span>
-              {l.pid === OTHER && <span className="text-muted"> (not in plan)</span>}{" "}
+              {l.pid === OTHER && <span className="text-muted"> (not in plan)</span>}
+              {l.date !== today && <span className="text-muted"> · {dayLabel(l.date)}</span>}{" "}
               {[l.duration && `${l.duration} min`, l.distance && `${l.distance} km`, l.hr && `${l.hr} bpm`].filter(Boolean).join(" · ")}
             </p>
             <button onClick={() => setEdit(l)} className="text-sm font-medium text-navy">Edit</button>
@@ -218,9 +228,14 @@ export function ExtraCardio({
       {edit ? (
         <div className="flex flex-col gap-3 border-t border-line pt-3 first:border-0 first:pt-0">
           <Field label="What did you do?">
-            <select className={inputCls} value={edit.pid} onChange={(e) => setEdit({ ...edit, pid: e.target.value })}>
+            <select className={inputCls} value={edit.pid} onChange={(e) => setEdit({ ...edit, pid: e.target.value, date: plannedDate(e.target.value) ?? edit.date })}>
               {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               <option value={OTHER}>Something not in my plan</option>
+            </select>
+          </Field>
+          <Field label="When?">
+            <select className={inputCls} value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })}>
+              {dates.map((d) => <option key={d} value={d}>{dayLabel(d)}</option>)}
             </select>
           </Field>
           {edit.pid === OTHER && (
@@ -249,7 +264,7 @@ export function ExtraCardio({
           onClick={() => setEdit(blank())}
           className={primary && logs.length === 0 ? "rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white" : "self-start text-sm font-medium text-navy"}
         >
-          {logs.length ? "+ Log more cardio" : primary ? "Log cardio" : "+ Log other cardio"}
+          {logs.length ? "+ Log more cardio" : primary ? "Log cardio" : "+ Log other or earlier cardio"}
         </button>
       )}
     </div>
