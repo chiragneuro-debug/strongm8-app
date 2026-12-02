@@ -2,8 +2,8 @@
 // TERMS_VERSION is their "last updated" date. When the terms change, update it
 // here and every client is asked to agree again the next time they open the app.
 
-export const TERMS_VERSION = "2025-03-14";
-export const TERMS_UPDATED = "14 March 2025";
+export const TERMS_VERSION = "2026-12-02";
+export const TERMS_UPDATED = "2 December 2026";
 
 export const TERMS_LINKS = [
   { label: "Terms of Use", href: "https://strongm8.com/terms-and-conditions/" },
