@@ -30,18 +30,24 @@ export function NewThisWeek({ weekId, children }: { weekId: string; children: Re
   );
 }
 
-export type Tab = { label: string; sub?: string; state?: "done" | "partial" | null };
+export type Tab = { label: string; state?: "done" | "partial" | null };
+
+const FILL = { res: "bg-navy text-white", cardio: "bg-[#2F8F83] text-white" } as const;
 
 /**
- * One card, a tab per item (session or cardio). Nothing is open until a tab
- * is tapped; tapping the open tab again folds it.
+ * One card with a numbered square per item (session or cardio), in the same
+ * colour as the schedule grid. Nothing is open until one is tapped; tapping
+ * the open one again folds it.
  */
-export function TabbedCard({ title, tabs, panels, initial = null }: { title: string; tabs: Tab[]; panels: ReactNode[]; initial?: number | null }) {
-  const [open, setOpen] = useState<number | null>(initial);
+export function TabbedCard({ title, tone, tabs, panels }: { title: string; tone: keyof typeof FILL; tabs: Tab[]; panels: ReactNode[] }) {
+  const [open, setOpen] = useState<number | null>(null);
   return (
     <section className="rounded-2xl border border-line bg-white p-4">
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
+        {open == null && <span className="text-xs text-muted">Tap a number to open</span>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2.5" role="tablist">
         {tabs.map((t, i) => {
           const on = open === i;
           return (
@@ -49,25 +55,22 @@ export function TabbedCard({ title, tabs, panels, initial = null }: { title: str
               key={i}
               role="tab"
               aria-selected={on}
+              aria-label={`${title} ${t.label}${t.state === "done" ? ", done" : t.state === "partial" ? ", partly logged" : ""}`}
               onClick={() => setOpen(on ? null : i)}
-              className={`flex shrink-0 flex-col items-start rounded-xl border px-3 py-1.5 text-left ${
-                on ? "border-navy bg-navy text-white" : t.state === "done" ? "border-line bg-done-tint text-ink" : t.state === "partial" ? "border-amber/60 bg-white text-ink" : "border-line bg-white text-ink"
+              className={`relative flex h-10 w-12 items-center justify-center rounded-lg text-base font-bold ${FILL[tone]} ${
+                on ? "ring-2 ring-ink ring-offset-2" : open != null ? "opacity-50" : ""
               }`}
             >
-              <span className="text-sm font-semibold">
-                {t.state === "done" && <span className={on ? "mr-1" : "mr-1 text-done"}>✓</span>}
-                {t.label}
-              </span>
-              {t.sub && <span className={`text-[11px] ${on ? "text-white/80" : t.state === "partial" ? "text-[#9A5419]" : "text-muted"}`}>{t.sub}</span>}
+              {t.label}
+              {t.state === "done" && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-done text-[10px] text-white">✓</span>
+              )}
+              {t.state === "partial" && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-amber" />}
             </button>
           );
         })}
       </div>
-      {open == null ? (
-        <p className="mt-2 text-xs text-muted">Tap one to see it in full.</p>
-      ) : (
-        <div className="mt-3 border-t border-line pt-3">{panels[open]}</div>
-      )}
+      {open != null && <div className="mt-4 border-t border-line pt-3">{panels[open]}</div>}
     </section>
   );
 }

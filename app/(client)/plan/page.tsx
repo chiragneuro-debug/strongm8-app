@@ -4,6 +4,8 @@ import { requireClient } from "@/lib/auth";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { NewThisWeek, TabbedCard } from "@/components/plan-parts";
+import { CardioLogger, type CardioLog } from "@/components/loggers";
+import { createClient } from "@/lib/supabase/server";
 import type { ReactNode } from "react";
 import { CardioItem, MobilityList, ProgressedLegend, SessionBlock } from "@/components/program-blocks";
 
@@ -23,8 +25,29 @@ export default async function PlanPage() {
     );
   }
 
-  const progress = await getWeekProgress(client.id, week);
-  const today = dayOfWeek(week.start_date, todayIn(client.timezone));
+  const todayDate = todayIn(client.timezone);
+  const [progress, cardioLogsRes] = await Promise.all([
+    getWeekProgress(client.id, week),
+    week.cardio.length
+      ? createClient()
+          .from("cardio_logs")
+          .select("id, cardio_prescription_id, duration_minutes, distance_km, avg_heart_rate, notes, created_at")
+          .in("cardio_prescription_id", week.cardio.map((c) => c.id))
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] as never[] }),
+  ]);
+  const today = dayOfWeek(week.start_date, todayDate);
+  const cardioLog = (id: string) => ((cardioLogsRes.data ?? []) as (CardioLog & { cardio_prescription_id: string })[]).find((l) => l.cardio_prescription_id === id) ?? null;
+  // Planned cardio is logged for its own day once that day has come, otherwise for today
+  const cardioDate = (day: number | null) => {
+    if (!day || !week.start_date) return todayDate;
+    const d = new Date(week.start_date + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + day - 1);
+    const iso = d.toISOString().slice(0, 10);
+    return iso <= todayDate ? iso : todayDate;
+  };
+  const dayLabel = (iso: string) =>
+    iso === todayDate ? "today" : new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(iso + "T12:00:00Z"));
   // Columns only for what this week has
   const hasCardio = week.cardio.some((c) => c.day_number);
   const hasMobility = week.schedule.some((d) => d.mobility_set);
@@ -84,16 +107,6 @@ export default async function PlanPage() {
           </Card>
         )}
 
-        {week.important_instructions.length > 0 && (
-          <Card>
-            <SectionTitle>Important</SectionTitle>
-            <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm text-ink/90">
-              {week.important_instructions.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ol>
-          </Card>
-        )}
 
         {hasProgressions && <ProgressedLegend />}
 
@@ -120,16 +133,10 @@ export default async function PlanPage() {
         {week.sessions.length > 0 && (
           <TabbedCard
             title="Resistance"
+            tone="res"
             tabs={week.sessions.map((s, i) => {
               const sp = progress.sessions[s.id];
-              const done = sessionDone(sp);
-              const partial = sessionPartial(sp);
-              const onDays = week.schedule.filter((d) => d.session_id === s.id).map((d) => `D${d.day_number}`);
-              return {
-                label: `${i + 1} · ${s.label}`,
-                sub: done ? "Completed" : partial ? `${sp.logged}/${sp.total} sets` : onDays.length ? onDays.join(", ") : `${s.exercise_prescriptions.length} exercises`,
-                state: done ? "done" : partial ? "partial" : null,
-              };
+              return { label: String(i + 1), state: sessionDone(sp) ? "done" : sessionPartial(sp) ? "partial" : null };
             })}
             panels={week.sessions.map((s) => {
               const sp = progress.sessions[s.id];
@@ -140,6 +147,9 @@ export default async function PlanPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-lg font-bold text-ink">{s.label}</h3>
+                      {week.schedule.some((d) => d.session_id === s.id) && (
+                        <p className="text-xs font-semibold text-muted">{week.schedule.filter((d) => d.session_id === s.id).map((d) => `Day ${d.day_number}`).join(", ")}</p>
+                      )}
                       <p className="text-sm text-muted">
                         {s.exercise_prescriptions.length} exercises · {sp.total} sets{sp.logged > 0 && !done ? ` · ${sp.logged} logged` : ""}
                         {done && sp.logged < sp.total ? ` · ${sp.logged} logged` : ""}
@@ -170,25 +180,36 @@ export default async function PlanPage() {
         {week.cardio.length > 0 && (
           <TabbedCard
             title="Cardio"
-            tabs={week.cardio.map((c, i) => {
-              const done = progress.cardioDone.has(c.id);
-              return { label: `${i + 1} · ${c.mode}`, sub: done ? "Done" : c.day_number ? `D${c.day_number}` : c.duration ?? undefined, state: done ? "done" : null };
-            })}
-            panels={week.cardio.map((c) => (
-              <div key={c.id}>
-                <div className="flex items-center justify-between">
-                  {c.day_number ? <p className="text-xs font-semibold text-muted">Day {c.day_number}</p> : <span />}
-                  {progress.cardioDone.has(c.id) ? <Pill tone="done">Done ✓</Pill> : <Pill tone="muted">Not done</Pill>}
-                </div>
-                <Link href="/today" className="mt-3 block rounded-xl border border-navy py-2.5 text-center text-sm font-medium text-navy">
-                  {progress.cardioDone.has(c.id) ? "See it on Today" : "Log it on Today"}
-                </Link>
-                <div className="mt-3">
+            tone="cardio"
+            tabs={week.cardio.map((c, i) => ({ label: String(i + 1), state: progress.cardioDone.has(c.id) ? "done" : null }))}
+            panels={week.cardio.map((c, i) => {
+              const when = cardioDate(c.day_number);
+              return (
+                <div key={c.id}>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold text-muted">Cardio {i + 1}{c.day_number ? ` · Day ${c.day_number}` : ""}</p>
+                    {progress.cardioDone.has(c.id) ? <Pill tone="done">Done ✓</Pill> : <Pill tone="muted">Not done</Pill>}
+                  </div>
                   <CardioItem c={c} />
+                  <div className="mt-3 border-t border-line pt-1">
+                    {!cardioLog(c.id) && <p className="mt-2 text-xs text-muted">Logs for {dayLabel(when)}. For a different day, use Cardio on Today.</p>}
+                    <CardioLogger clientId={client.id} timezone={client.timezone} prescriptionId={c.id} mode={c.mode} existing={cardioLog(c.id)} date={when} />
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           />
+        )}
+
+        {week.important_instructions.length > 0 && (
+          <Card>
+            <SectionTitle>Important</SectionTitle>
+            <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm text-ink/90">
+              {week.important_instructions.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </Card>
         )}
       </div>
     </>

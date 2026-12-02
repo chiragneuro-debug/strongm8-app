@@ -38,12 +38,15 @@ export function CardioLogger({
   prescriptionId,
   mode,
   existing,
+  date,
 }: {
   clientId: string;
   timezone: string;
   prescriptionId: string;
   mode: string;
   existing: CardioLog | null;
+  /** the day it's logged for (default today) */
+  date?: string;
 }) {
   // One log per prescribed cardio session; the id is created on first save.
   const [id, setId] = useState<string | null>(existing?.id ?? null);
@@ -80,7 +83,7 @@ export function CardioLogger({
         id: rowId,
         client_id: clientId,
         cardio_prescription_id: prescriptionId,
-        log_date: localDate(timezone),
+        log_date: date ?? localDate(timezone),
         mode,
         duration_minutes: num(v.duration),
         distance_km: num(v.distance),
