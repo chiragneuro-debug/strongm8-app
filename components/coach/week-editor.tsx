@@ -136,6 +136,9 @@ export default function WeekEditor({
   if (!w.start_date) problems.push("Set the week's start date.");
   w.sessions.forEach((s) => s.exercises.forEach((e, i) => !e.exercise_name.trim() && problems.push(`${s.label}: exercise ${i + 1} (${e.pattern}) has no exercise chosen.`)));
   if (!w.schedule.some((d) => d.session_id)) problems.push("No sessions are scheduled on any day.");
+  // Sessions in the plan that aren't on any day: the client's schedule won't show them
+  const unscheduled = w.sessions.filter((x) => !w.schedule.some((d) => d.session_id === x.id)).map((x) => x.label);
+  const unscheduledNote = unscheduled.length ? `${unscheduled.join(", ")} ${unscheduled.length > 1 ? "aren't" : "isn't"} on any day, so the client's schedule won't show ${unscheduled.length > 1 ? "them" : "it"}.` : null;
   const noVideo = w.sessions.flatMap((s) => s.exercises.filter((e) => e.exercise_name && !e.video_link).map((e) => e.exercise_name));
 
   async function run(kind: string, fn: () => Promise<void>, after?: () => void) {
@@ -325,8 +328,14 @@ export default function WeekEditor({
         <Fold
           desktopOpen
           title="Schedule"
-          summary={w.schedule.map((d) => `D${d.day_number} ${[w.sessions.find((s) => s.id === d.session_id)?.label.replace(/^Session\s*/i, "S"), d.mobility_set ? `M${d.mobility_set}` : null].filter(Boolean).join("+") || "rest"}`).join(" · ")}
+          summary={
+            <>
+              {w.schedule.map((d) => `D${d.day_number} ${[w.sessions.find((s) => s.id === d.session_id)?.label.replace(/^Session\s*/i, "S"), d.mobility_set ? `M${d.mobility_set}` : null].filter(Boolean).join("+") || "rest"}`).join(" · ")}
+              {unscheduledNote && <span className="block font-medium text-[#9A5419]">⚠ {unscheduledNote}</span>}
+            </>
+          }
         >
+          {unscheduledNote && <p className="mb-2 rounded-lg bg-amber-tint px-3 py-2 text-sm text-ink">⚠ {unscheduledNote} Pick a day for {unscheduled.length > 1 ? "them" : "it"} below.</p>}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
             {w.schedule.map((d, i) => (
               <div key={d.day_number} className="grid grid-cols-[3.25rem_1fr_1fr] items-center gap-2 rounded-lg bg-paper p-2 sm:block">
@@ -675,7 +684,7 @@ export default function WeekEditor({
           {!live && (
             <button
               onClick={() =>
-                confirm(`Publish Week ${w.week_number} to ${clientName}? They'll see it straight away.`) &&
+                confirm(`${unscheduledNote ? `Heads up: ${unscheduledNote}\n\n` : ""}Publish Week ${w.week_number} to ${clientName}? They'll see it straight away.`) &&
                 run("approve", async () => {
                   await save();
                   await approveWeek(w.id, clientId, w.week_number);
