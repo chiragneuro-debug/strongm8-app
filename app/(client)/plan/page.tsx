@@ -50,7 +50,8 @@ export default async function PlanPage() {
 
         {week.schedule.length > 0 && (
           <Card>
-            <SectionTitle aside={<span className="text-xs text-muted">✓ done</span>}>Schedule</SectionTitle>
+            <Fold title="Schedule" hint={`${week.schedule.length} days`}>
+            <p className="mb-2 text-right text-xs text-muted">✓ done</p>
             <div className="-mx-1 text-sm">
               <div className={`grid ${cols} gap-x-2 px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted`}>
                 <span>Day</span>
@@ -95,6 +96,7 @@ export default async function PlanPage() {
                 );
               })}
             </div>
+            </Fold>
           </Card>
         )}
 
@@ -174,21 +176,41 @@ export default async function PlanPage() {
           if (!items.length) return null;
           return (
             <Card key={set}>
-              <SectionTitle
+              <Fold
+                title={`Mobility · Set ${set}`}
+                hint={`${items.length} exercise${items.length === 1 ? "" : "s"}`}
                 aside={
                   mobilityDays(set).length ? (
                     <Pill tone="done">Done Day {mobilityDays(set).join(", ")} ✓</Pill>
                   ) : week.start_date ? undefined : progress.mobilityDone.has(`any:${set}`) ? <Pill tone="done">Done ✓</Pill> : undefined
                 }
               >
-                Mobility · Set {set}
-              </SectionTitle>
-              <MobilityList items={items} />
+                <MobilityList items={items} />
+              </Fold>
             </Card>
           );
         })}
       </div>
     </>
+  );
+}
+
+/** A card section that starts folded: title (and anything beside it) with Show / Hide. */
+function Fold({ title, hint, aside, children }: { title: string; hint: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
+          {aside}
+        </span>
+        <span className="shrink-0 text-sm font-medium text-navy">
+          <span className="group-open:hidden">{hint} · Show</span>
+          <span className="hidden group-open:inline">Hide</span>
+        </span>
+      </summary>
+      <div className="mt-3">{children}</div>
+    </details>
   );
 }
 
