@@ -20,6 +20,8 @@ import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
 import { TERMS_VERSION } from "@/lib/terms";
 import { isMinor } from "@/lib/guardian";
 import GuardianCard, { type Consent } from "@/components/coach/guardian-card";
+import PauseControl from "@/components/coach/pause-control";
+import { mainSubscription, SUB_COLS, type SubRow } from "@/lib/billing";
 
 // Four tabs, each with a few views (Onboarding first while they're joining)
 const TABS = [
@@ -43,11 +45,12 @@ const STATUS = STATUS_LABEL;
 export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string; view?: string } }) {
   const sb = createClient();
   // Client, program and the rest at once, not one after another
-  const [client, { program, weeks }, { data: retest }, { data: consents }] = await Promise.all([
+  const [client, { program, weeks }, { data: retest }, { data: consents }, { data: subs }] = await Promise.all([
     getCoachClient(params.id),
     getProgram(params.id),
     sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", params.id).maybeSingle(),
     sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", params.id).order("consented_at", { ascending: false }).limit(5),
+    sb.from("subscriptions").select(SUB_COLS).eq("client_id", params.id),
   ]);
   if (!client) notFound();
   const joining = isOnboarding(client.status);
@@ -58,6 +61,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const views = (VIEWS[tab] ?? []).filter(([k]) => k !== "onboarding" || !joining);
   const view = views.find(([k]) => k === (old?.[1] ?? searchParams.view))?.[0] ?? views[0]?.[0];
   const minor = isMinor(client.date_of_birth);
+  const mainSub = mainSubscription((subs ?? []) as SubRow[]);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
   const today = new Date().toISOString().slice(0, 10);
@@ -85,6 +89,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
         {client.phase && <span><b className="font-medium text-ink">{client.phase}</b></span>}
         {client.nutrition_phase && <span>{client.nutrition_phase}</span>}
         {client.paid_till && <span className={overdue ? "font-semibold text-[#9A5419]" : ""}>Paid till {niceDate(client.paid_till, { weekday: false })}</span>}
+        {mainSub?.status === "paused" && <span className="font-medium text-ink">Subscription paused</span>}
+        <PauseControl compact clientId={client.id} name={client.name} status={client.status} sub={mainSub ? { status: mainSub.status, method: mainSub.payment_method } : null} />
       </div>
       {(drafts.length > 0 || minor || (retestDue && retestDue < today)) && (
         <div className="mb-4 flex flex-col gap-2">

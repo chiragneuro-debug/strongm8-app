@@ -61,6 +61,13 @@ export default async function TodayPage() {
       .maybeSingle(),
   ]);
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
+  // Coach paused their coaching: say so, so last week's plan isn't mistaken for this week's
+  const paused = client.status === "paused" && (
+    <Callout title="Coaching paused">
+      Your coaching is paused, so there&apos;s no new weekly plan or weekly payment for now. You can still log and look back at your weeks.
+      Message Chirag in <Link href="/chat" className="font-medium text-navy underline">Chat</Link> when you&apos;re ready to start again.
+    </Callout>
+  );
 
   const s = (x: unknown) => (x == null ? "" : String(x));
   const checkIn = (
@@ -91,6 +98,7 @@ export default async function TodayPage() {
         <PageHeader eyebrow={greeting} title="Today" />
         <PushSetup compact />
         <div className="flex flex-col gap-4">
+          {paused}
           {billing}
           {checkIn}
           <Card className="text-center">
@@ -191,7 +199,8 @@ export default async function TodayPage() {
       <FreshData renderedAt={Date.now()} />
 
       <div className="flex flex-col gap-4">
-        {week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
+        {paused}
+        {!paused && week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
         {billing}
         <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />

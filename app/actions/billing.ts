@@ -8,11 +8,11 @@ import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/program";
-import { getSubscription, listSubscriptions, getCustomer, publicKeyId, razorpayConfigured, validCheckout, type RzSubscription } from "@/lib/razorpay";
-import { matchClient, saveSubscription, startSubscription, tidyClient } from "@/lib/billing";
+import { getSubscription, listSubscriptions, pauseSubscription, resumeSubscription, getCustomer, publicKeyId, razorpayConfigured, validCheckout, type RzSubscription } from "@/lib/razorpay";
+import { mainSubscription, matchClient, saveSubscription, startSubscription, tidyClient, SUB_COLS, type SubRow } from "@/lib/billing";
 import { fmtMoney } from "@/lib/money";
 import { waitUntil } from "@vercel/functions";
-import { cycleState, makeDraft } from "@/lib/cycle";
+import { cycleState, makeDraft, restartWeeks, reviewAndNotify } from "@/lib/cycle";
 
 function adminOrThrow(): Admin {
   const admin = createAdminClient();
@@ -131,3 +131,102 @@ export async function addPrices(effectiveFrom: string, amounts: Record<string, s
   revalidatePath("/coach/payments");
 }
 
+
+// ---------------------------------------------------------------------------
+// Coach: pause and resume a client's coaching (and their Razorpay subscription)
+// ---------------------------------------------------------------------------
+async function logCoachEvent(admin: Admin, event: string, payload: Record<string, unknown>) {
+  await admin.from("billing_events").insert({ id: `${event}:${payload.client_id}:${Date.now()}`, event, payload }).then(() => {}, () => {});
+}
+
+function razorpayError(e: unknown, action: "pause" | "resume") {
+  const m = (e as Error).message ?? String(e);
+  if (/not enabled|feature/i.test(m)) {
+    return new Error(`Razorpay hasn't switched on ${action === "pause" ? "pausing" : "resuming"} subscriptions for your account. Ask Razorpay support to enable subscription pause and resume, or do it in the Razorpay Dashboard. (${m})`);
+  }
+  return new Error(`Razorpay wouldn't ${action} it: ${m}`);
+}
+
+/**
+ * Pauses coaching now: the Razorpay subscription stops charging (when it's
+ * active) and the client moves to Paused, so the weekly cycle, reminders and
+ * flags stop for them.
+ */
+export async function pauseCoaching(clientId: string) {
+  const viewer = await coachViewer();
+  const admin = adminOrThrow();
+  const [{ data: c }, { data: subs }] = await Promise.all([
+    admin.from("clients").select("id, status").eq("id", clientId).single(),
+    admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
+  ]);
+  if (!c) throw new Error("Client not found.");
+  if (c.status !== "active") throw new Error("Only active clients can be paused.");
+  const rows = (subs ?? []) as SubRow[];
+  const main = mainSubscription(rows);
+  let razorpay: "paused" | "none" | "left" = "none";
+  if (main?.razorpay_subscription_id && main.status === "active") {
+    try {
+      const sub = await pauseSubscription(main.razorpay_subscription_id);
+      await saveSubscription(admin, sub, clientId);
+    } catch (e) {
+      throw razorpayError(e, "pause");
+    }
+    razorpay = "paused";
+  } else if (main) {
+    razorpay = "left";
+  }
+  const { error } = await admin.from("clients").update({ status: "paused" }).eq("id", clientId);
+  if (error) throw new Error(error.message);
+  // A new-price subscription waiting to start would still charge when it starts
+  const waiting = rows.filter((s) => s.status === "authenticated" && s.id !== main?.id);
+  await logCoachEvent(admin, "coach.paused", { client_id: clientId, by: viewer.userId, subscription: main?.razorpay_subscription_id ?? null, razorpay });
+  revalidatePath("/coach", "layout");
+  return {
+    razorpay,
+    subscriptionStatus: main?.status ?? null,
+    waiting: waiting.map((s) => ({ id: s.razorpay_subscription_id, startsOn: s.start_at?.slice(0, 10) ?? null })),
+  };
+}
+
+/**
+ * Resumes coaching: the paused Razorpay subscription charges again and the
+ * client is active. If the next week would start before `restartOn`, it moves
+ * to start that day (drafted now when there isn't one yet).
+ */
+export async function resumeCoaching(clientId: string, restartOn: string) {
+  const viewer = await coachViewer();
+  const admin = adminOrThrow();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(restartOn)) throw new Error("Pick the day their next week starts.");
+  const [{ data: c }, { data: subs }] = await Promise.all([
+    admin.from("clients").select("id, name, status").eq("id", clientId).single(),
+    admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
+  ]);
+  if (!c) throw new Error("Client not found.");
+  if (c.status !== "paused") throw new Error("This client isn't paused.");
+  const rows = (subs ?? []) as SubRow[];
+  const paused = rows
+    .filter((s) => s.status === "paused" && s.razorpay_subscription_id)
+    .sort((a, b) => (b.start_at ?? b.created_at).localeCompare(a.start_at ?? a.created_at))[0];
+  let razorpay: "resumed" | "none" = "none";
+  if (paused) {
+    try {
+      const sub = await resumeSubscription(paused.razorpay_subscription_id!);
+      await saveSubscription(admin, sub, clientId);
+    } catch (e) {
+      const err = razorpayError(e, "resume");
+      if (paused.payment_method === "upi") err.message += " If they paused it themselves from their UPI app, only they can resume it there.";
+      throw err;
+    }
+    razorpay = "resumed";
+  }
+  const weeks = await restartWeeks(admin, clientId, restartOn);
+  const { error } = await admin.from("clients").update({ status: "active" }).eq("id", clientId);
+  if (error) throw new Error(error.message);
+  if (weeks.draft) {
+    const d = weeks.draft;
+    waitUntil(reviewAndNotify(admin, clientId, c.name, d.id, d.number).catch(() => {}));
+  }
+  await logCoachEvent(admin, "coach.resumed", { client_id: clientId, by: viewer.userId, subscription: paused?.razorpay_subscription_id ?? null, razorpay, restart_on: restartOn });
+  revalidatePath("/coach", "layout");
+  return { razorpay, moved: weeks.moved, draftId: weeks.draft?.id ?? null };
+}

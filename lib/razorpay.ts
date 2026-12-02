@@ -113,6 +113,15 @@ export function changePlanAtCycleEnd(subscriptionId: string, planId: string) {
   return api<RzSubscription>("PATCH", `/subscriptions/${subscriptionId}`, { plan_id: planId, schedule_change_at: "cycle_end", customer_notify: 1 });
 }
 
+// Pause / resume take effect straight away (Razorpay offers no "at cycle end").
+// Only an active subscription can be paused, and only a paused one resumed.
+export function pauseSubscription(subscriptionId: string) {
+  return api<RzSubscription>("POST", `/subscriptions/${subscriptionId}/pause`, { pause_at: "now" });
+}
+export function resumeSubscription(subscriptionId: string) {
+  return api<RzSubscription>("POST", `/subscriptions/${subscriptionId}/resume`, { resume_at: "now" });
+}
+
 export function cancelSubscription(subscriptionId: string, atCycleEnd: boolean) {
   return api<RzSubscription>("POST", `/subscriptions/${subscriptionId}/cancel`, { cancel_at_cycle_end: atCycleEnd ? 1 : 0 });
 }

@@ -174,6 +174,7 @@ export function mainSubscription(rows: SubRow[]) {
     byNewest.find((s) => s.status === "active") ??
     byNewest.find(isOverdue) ??
     byNewest.find((s) => LIVE.includes(s.status)) ??
+    byNewest.find((s) => s.status === "paused") ??
     byNewest[0] ??
     null
   );

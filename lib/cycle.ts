@@ -127,10 +127,16 @@ export async function makeDraft(admin: Admin, clientId: string, name: string, we
   const { count } = await admin.from("weeks").select("id", { count: "exact", head: true }).eq("program_id", w!.program_id).gt("week_number", weekNumber);
   if ((count ?? 0) > 0) return null;
   const newId = await draftNextWeek(admin, weekId);
+  await reviewAndNotify(admin, clientId, name, newId, weekNumber + 1);
+  return newId;
+}
+
+/** The AI review of a new draft (when set up), then a note to Chirag. */
+export async function reviewAndNotify(admin: Admin, clientId: string, name: string, draftId: string, draftNumber: number) {
   let reviewed = false;
   if (aiConfigured()) {
     try {
-      await reviewWeek(admin, newId);
+      await reviewWeek(admin, draftId);
       reviewed = true;
     } catch {
       // the draft is still there; Chirag can ask for the review again
@@ -139,12 +145,44 @@ export async function makeDraft(admin: Admin, clientId: string, name: string, we
   const first = name.trim().split(/\s+/)[0];
   await notifyCoach(
     admin,
-    `cycle-draft:${newId}`,
-    `${first}'s Week ${weekNumber + 1} draft is ready`,
+    `cycle-draft:${draftId}`,
+    `${first}'s Week ${draftNumber} draft is ready`,
     reviewed ? "The AI review is done. Check it and publish." : "Review it and publish.",
-    `/coach/clients/${clientId}/weeks/${newId}`
+    `/coach/clients/${clientId}/weeks/${draftId}`
   );
-  return newId;
+}
+
+/**
+ * Coaching resumes after a pause on `restartOn` (YYYY-MM-DD). If the next week
+ * would otherwise start before then, the weeks after the last live one move to
+ * start on that date (one draft per week after it); with no draft yet, one is
+ * made now, so the weekly cycle doesn't draft a week dated in the past.
+ * Returns the draft to review in the background, if one was made.
+ */
+export async function restartWeeks(admin: Admin, clientId: string, restartOn: string) {
+  const { data: weeks, error } = await admin
+    .from("weeks")
+    .select("id, week_number, status, start_date, programs!inner ( client_id, is_active )")
+    .eq("programs.client_id", clientId)
+    .eq("programs.is_active", true)
+    .order("week_number");
+  if (error) throw new Error(error.message);
+  const all = (weeks ?? []) as { id: string; week_number: number; status: string; start_date: string | null }[];
+  const live = all.filter((w) => w.status === "live");
+  const L = live[live.length - 1];
+  if (!L?.start_date || addDays(L.start_date, 7) >= restartOn) return { moved: 0, draft: null as null | { id: string; number: number } };
+  const later = all.filter((w) => w.week_number > L.week_number);
+  if (later.length) {
+    for (const [i, w] of later.entries()) {
+      const { error: e } = await admin.from("weeks").update({ start_date: addDays(restartOn, 7 * i) }).eq("id", w.id);
+      if (e) throw new Error(e.message);
+    }
+    return { moved: later.length, draft: null };
+  }
+  const id = await draftNextWeek(admin, L.id);
+  const { error: e } = await admin.from("weeks").update({ start_date: restartOn }).eq("id", id);
+  if (e) throw new Error(e.message);
+  return { moved: 1, draft: { id, number: L.week_number + 1 } };
 }
 
 /** The hourly job: reminders, payment holds and drafts for every client on the app. */

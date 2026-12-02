@@ -124,7 +124,7 @@ export async function MembershipCard({
             <div>
               <dt className="text-xs text-muted">Next payment</dt>
               <dd className="font-semibold text-ink">
-                {s!.overdue ? <span className="text-[#9A5419]">Overdue</span> : m.charge_at ? fmtDay(m.charge_at.slice(0, 10)) : "–"}
+                {s!.overdue ? <span className="text-[#9A5419]">Overdue</span> : m.status === "paused" ? "Paused" : m.charge_at ? fmtDay(m.charge_at.slice(0, 10)) : "–"}
               </dd>
             </div>
           </dl>

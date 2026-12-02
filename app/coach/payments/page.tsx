@@ -9,6 +9,7 @@ import { todayIn } from "@/lib/program";
 import Fold from "@/components/fold";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { PriceForm, SyncPanel } from "@/components/coach/payments-forms";
+import PauseControl from "@/components/coach/pause-control";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -141,6 +142,7 @@ export default async function PaymentsPage() {
                     )}
                     <span>Paid till <b className="text-ink">{fmtDay(c.paid_till)}</b></span>
                     {m && <StatusPill s={m} />}
+                    <PauseControl compact clientId={c.id} name={c.name} status={c.status} sub={m ? { status: m.status, method: m.payment_method } : null} />
                   </span>
                 </li>
               );
@@ -185,6 +187,7 @@ export default async function PaymentsPage() {
 function StatusPill({ s }: { s: SubRow }) {
   if (isOverdue(s)) return <Pill tone="amber">{s.status === "halted" ? "Halted" : "Retrying"}</Pill>;
   if (s.status === "active") return <Pill tone="done">Active</Pill>;
+  if (s.status === "paused") return <Pill tone="muted">Paused</Pill>;
   if (s.status === "authenticated") return <Pill>Starts {s.start_at ? fmtDay(s.start_at.slice(0, 10)) : "soon"}</Pill>;
   return <Pill tone="muted">{s.status[0].toUpperCase() + s.status.slice(1)}</Pill>;
 }
