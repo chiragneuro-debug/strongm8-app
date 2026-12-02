@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getEvent, listEvents, NotConnected } from "@/lib/google";
 import { razorpayConfigured } from "@/lib/razorpay";
 import { billingState, tidyClient } from "@/lib/billing";
-import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor } from "@/lib/notify";
+import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
 //  1. Email fallback: a message still unread after 10 minutes, to someone with
@@ -78,6 +78,11 @@ export async function GET(req: Request) {
           "Open the chat"
         );
         if (ok) out.emails++;
+        await logNotification(admin, {
+          userId: uid, kind: "messages", title: `New message from ${fromName}`, body: lines.slice(1).join(" "),
+          url: first.sender === "coach" ? "/chat" : `/coach/inbox/${first.client_id}`, emailed: ok, outcome: ok ? "email" : "failed",
+          error: ok ? null : "The email didn't send",
+        });
       }
       // Checked once, whatever happened: no repeat emails for the same messages.
       await admin.from("messages").update({ emailed_at: new Date().toISOString() }).in("id", msgs.map((m) => m.id));

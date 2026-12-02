@@ -53,6 +53,10 @@ export const AiIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M12 3v3M12 18v3M3 12h3M18 12h3M12 8l1.4 2.6L16 12l-2.6 1.4L12 16l-1.4-2.6L8 12l2.6-1.4z" /></svg>
 );
 
+export const BellIcon = ({ className }: P) => (
+  <svg {...base} className={className}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" /></svg>
+);
+
 export const FeedbackIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M12 4l2.3 4.8 5.2.7-3.8 3.6.9 5.2L12 15.8l-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" /></svg>
 );

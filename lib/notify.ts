@@ -121,6 +121,24 @@ export async function claimOnce(admin: Admin, userId: string, kind: string, ref:
   return (data ?? []).length > 0;
 }
 
+export type Outcome = "push" | "email" | "no_device" | "failed" | "off";
+
+/** Writes one row to the notifications log. Never throws: logging must not stop a send. */
+export async function logNotification(
+  admin: Admin,
+  e: { userId: string; kind: string; title: string; body?: string | null; url?: string | null; devices?: number; delivered?: number; emailed?: boolean; outcome: Outcome; error?: string | null }
+) {
+  try {
+    const { data: c } = await admin.from("clients").select("id").eq("auth_user_id", e.userId).maybeSingle();
+    await admin.from("notifications_sent").insert({
+      user_id: e.userId, client_id: c?.id ?? null, kind: e.kind, title: e.title.slice(0, 200), body: e.body?.slice(0, 500) ?? null, url: e.url ?? null,
+      devices: e.devices ?? 0, delivered: e.delivered ?? 0, emailed: !!e.emailed, outcome: e.outcome, error: e.error?.slice(0, 300) ?? null,
+    });
+  } catch (err) {
+    console.error("notifications_sent", (err as Error).message);
+  }
+}
+
 /**
  * Notifies one person, respecting their settings. With `emailNow`, sends an
  * email straight away if no phone got the push (used for a new week going live).
@@ -133,9 +151,14 @@ export async function notifyUser(
   opts: { once?: string; emailNow?: { subject: string; lines: string[]; button: string } } = {}
 ) {
   const settings = (await settingsFor(admin, [userId])).get(userId)!;
-  if (!settings[kind]) return { push: 0, email: false };
+  const log = { userId, kind, title: payload.title, body: payload.body, url: payload.url };
+  if (!settings[kind]) {
+    await logNotification(admin, { ...log, outcome: "off" });
+    return { push: 0, email: false };
+  }
   if (opts.once && !(await claimOnce(admin, userId, kind, opts.once, "push"))) return { push: 0, email: false };
-  const push = await sendPush(admin, userId, payload);
+  const report = await sendPushDetailed(admin, userId, payload);
+  const push = report.delivered;
   let email = false;
   if (push === 0 && opts.emailNow && settings.email && emailConfigured()) {
     const to = await emailOf(admin, userId);
@@ -143,6 +166,15 @@ export async function notifyUser(
       email = await sendEmail(to, opts.emailNow.subject, opts.emailNow.lines, payload.url, opts.emailNow.button);
     }
   }
+  const failed = report.errors.map((e) => `${e.host}${e.status ? ` ${e.status}` : ""}: ${e.message}`).join("; ") || null;
+  await logNotification(admin, {
+    ...log,
+    devices: report.devices,
+    delivered: push,
+    emailed: email,
+    outcome: push > 0 ? "push" : email ? "email" : report.devices > 0 ? "failed" : "no_device",
+    error: push > 0 ? null : failed ?? (report.configured ? null : "Push isn't set up on the server (VAPID keys missing)"),
+  });
   return { push, email };
 }
 
