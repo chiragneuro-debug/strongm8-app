@@ -589,11 +589,25 @@ function ExerciseLogger({
       ) : (
         // Chirag's prescription, big enough not to miss. Green = changed vs last week.
         <div className="mt-2">
-          <div className="grid grid-cols-3 gap-2">
-            <Target label="Sets" value={String(prescribed)} up={p.has("sets")} />
-            <Target label={timed ? "Time" : "Reps"} value={bySet ? "Per set" : ex.prescribed_reps ? fmtReps(ex.prescribed_reps).replace(/ reps$/, "") : "–"} up={p.has("reps")} />
-            <Target label="Load" value={bySet ? "Per set" : ex.prescribed_weight || "–"} up={p.has("weight")} />
-          </div>
+          {(() => {
+            const reps = splitTarget(bySet ? "Per set" : ex.prescribed_reps ? fmtReps(ex.prescribed_reps).replace(/ reps$/, "") : "–");
+            const load = splitTarget(bySet ? "Per set" : ex.prescribed_weight || "–");
+            return (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  <Target label="Sets" value={String(prescribed)} up={p.has("sets")} />
+                  <Target label={timed ? "Time" : "Reps"} value={reps.head} sub={short(reps.note)} up={p.has("reps")} />
+                  <Target label="Load" value={load.head} sub={short(load.note)} up={p.has("weight")} />
+                </div>
+                {(long(reps.note) || long(load.note)) && (
+                  <div className="mt-1.5 space-y-0.5 rounded-xl bg-navy-tint/60 px-2.5 py-1.5 text-sm text-ink">
+                    {long(reps.note) && <p><span className="font-semibold">{timed ? "Time" : "Reps"}:</span> {reps.note}</p>}
+                    {long(load.note) && <p><span className="font-semibold">Load:</span> {load.note}</p>}
+                  </div>
+                )}
+              </>
+            );
+          })()}
           {bySet && (
             <ol className="mt-1.5 flex flex-wrap gap-1.5 text-sm font-semibold text-ink">
               {targets.map((t, i) => (
@@ -1020,13 +1034,32 @@ function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; 
   );
 }
 
-function Target({ label, value, up }: { label: string; value: string; up: boolean }) {
+// Short extras ("Each side", "Per hand") sit inside the tile; longer ones get their own line
+const short = (n: string | null) => (n && n.length <= 14 ? n.toLowerCase() : null);
+const long = (n: string | null) => (n && n.length > 14 ? n : null);
+
+function Target({ label, value, sub, up }: { label: string; value: string; sub?: string | null; up: boolean }) {
   return (
     <div className={`rounded-xl px-2.5 py-2 ${up ? "bg-progressed" : "bg-navy-tint"}`}>
       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-      <p className="mt-0.5 text-lg font-bold leading-tight text-ink">{value}</p>
+      <p className={`mt-0.5 font-bold leading-tight text-ink ${value.length > 10 ? "text-base" : "text-lg"} line-clamp-2 break-words`}>{value}</p>
+      {sub && <p className="text-xs font-medium text-muted">{sub}</p>}
     </div>
   );
+}
+
+// A tile holds a short value only. "170 kg (or 80 kg if you use the other machine)"
+// → tile "170 kg", note "Or 80 kg if you use the other machine". Short values stay whole.
+function splitTarget(value: string): { head: string; note: string | null } {
+  const v = value.trim();
+  if (v.length <= 12) return { head: v, note: null };
+  const m = v.match(/^(.+?)\s*(?:\(|,|;|\s[-–—]\s|\s(?=or\s|if\s|per\s|each\s|until\s|with\s))/i);
+  const head = m?.[1]?.trim();
+  if (!head || head.length > 16) return { head: v.length <= 20 ? v : "See below", note: v.length <= 20 ? null : v };
+  let note = v.slice(m![0].length).trim().replace(/^[(,;\-–—\s]+/, "").replace(/\)\s*$/, "").trim();
+  if (!note) return { head, note: null };
+  note = note[0].toUpperCase() + note.slice(1);
+  return { head, note };
 }
 
 // "10 to 12" → 12, "8-10" → 10, "30s" → 30: the top of the prescribed range
