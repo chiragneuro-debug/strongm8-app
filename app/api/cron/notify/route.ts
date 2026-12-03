@@ -4,6 +4,7 @@ import { getEvent, listEvents, NotConnected } from "@/lib/google";
 import { razorpayConfigured } from "@/lib/razorpay";
 import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
+import { onboardingReminders } from "@/lib/onboarding-deadline";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -294,6 +295,16 @@ export async function GET(req: Request) {
     for (const f of (recent ?? []) as CheckinRow[]) await notifyCheckin(admin, f);
   } catch (e) {
     out.errors.push(`checkins: ${(e as Error).message}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. Onboarding: reminders for a step that's been sitting, and the 2-week
+  //    deadline from the onboarding call to the assessment call
+  // -------------------------------------------------------------------------
+  try {
+    out.reminders += await onboardingReminders(admin);
+  } catch (e) {
+    out.errors.push(`onboarding: ${(e as Error).message}`);
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

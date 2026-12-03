@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { assessmentTasks, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { assessmentTasks, foodAverageNumbers, foodAverages, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { daysBetween, deadlineFor, fmtDay, localDate } from "@/lib/onboarding-deadline";
 import { STATUS_LABEL } from "@/lib/status";
 import { fmtMoney } from "@/lib/money";
 import { Card, SectionTitle } from "@/components/ui";
@@ -19,6 +20,13 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
     sb.from("media_uploads").select("id, storage_path, mime_type, caption, created_at").eq("client_id", clientId).eq("kind", "assessment").order("created_at"),
     sb.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).in("call_type", ["onboarding", "assessment"]).order("starts_at"),
   ]);
+  const { data: cl } = await admin.from("clients").select("timezone").eq("id", clientId).single();
+  const tz = (cl?.timezone as string) || "Asia/Kolkata";
+  const deadline = ["pre_assessment", "in_assessment"].includes(status) ? deadlineFor(o, tz) : null;
+  const daysLeft = deadline ? daysBetween(localDate(new Date(), tz), deadline) : null;
+  // Height and weight from their fitness tests, for the call notes
+  const { data: a1 } = await admin.from("assessments").select("id, assessment_results ( test_name, value, unit )").eq("client_id", clientId).eq("number", 1).maybeSingle();
+  const tested = new Map(((a1?.assessment_results ?? []) as { test_name: string; value: string; unit: string | null }[]).map((r) => [r.test_name, `${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}`]));
   const files = (media ?? []) as { id: string; storage_path: string; mime_type: string | null; caption: string | null; created_at: string }[];
   const { data: signed } = files.length ? await sb.storage.from("client-media").createSignedUrls(files.map((f) => f.storage_path), 3600) : { data: [] };
   const url = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
@@ -28,15 +36,25 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
 
   const steps: [string, string | null, string?][] = [
     ["Onboarding fee paid", o.fee_paid_at, o.fee_amount_minor ? fmtMoney(o.fee_amount_minor, o.fee_currency ?? "INR") : undefined],
-    ["Registration form", o.registration_at],
+    ["About you (registration and health)", o.registration_at, o.parq_flagged ? (o.parq_cleared_at ? "had yes answers: cleared" : "has YES answers: review") : undefined],
     ["Onboarding call", o.onboarding_call_done_at, onbCall && !o.onboarding_call_done_at ? `booked ${when(onbCall.starts_at)}` : undefined],
-    ...assessmentTasks(o).map((t) => [t.label, (t.done ? (t.key === "health" ? o.parq_at : t.key === "tests" ? o.tests_at : t.key === "labs" ? o.labs_at : t.key === "food" ? o.food_log_at : o.workout_logs_at) : null) as string | null, t.key === "health" && o.parq_flagged ? (o.parq_cleared_at ? "had yes answers: cleared" : "has YES answers: review") : t.key === "labs" && (o.labs as { skipped?: boolean } | null)?.skipped ? "skipped for now" : undefined] as [string, string | null, string?]),
+    ...assessmentTasks(o, "pre_assessment").map((t) => [t.label, (t.done ? (t.key === "health" ? o.parq_at : t.key === "tests" ? o.tests_at : t.key === "labs" ? o.labs_at : t.key === "food" ? o.food_log_at : o.workout_logs_at) : null) as string | null, t.key === "health" && o.parq_flagged ? (o.parq_cleared_at ? "had yes answers: cleared" : "has YES answers: review") : t.key === "labs" && (o.labs as { skipped?: boolean } | null)?.skipped ? "skipped for now" : undefined] as [string, string | null, string?]),
     ["Assessment call", o.assessment_call_done_at, assCall && !o.assessment_call_done_at ? `booked ${when(assCall.starts_at)}` : undefined],
     ["Plan ready", o.plan_ready_at],
   ];
   const reg = (o.registration ?? {}) as Record<string, string>;
   const parq = o.parq as { main: Record<string, { yes: boolean; note: string }>; followups: Record<string, boolean> } | null;
   const food = (o.food_log ?? []) as FoodDay[];
+  const foodAvg = foodAverages(food);
+  const avgs = foodAverageNumbers(food);
+  const suggested: Record<string, string> = {
+    training_age: [reg.experience, reg.exercise].filter(Boolean).join(". "),
+    comorbidities: reg.medical ?? "", injuries: reg.injuries ?? "", sleep: reg.sleep ?? "", diet: reg.diet ?? "", supplements: reg.supplements ?? "",
+    schedule: reg.work ?? "",
+    calories: avgs.calories ? `~${avgs.calories} kcal a day (${food.length}-day food log)` : "",
+    protein: avgs.protein ? `~${avgs.protein} g a day (${food.length}-day food log)` : "",
+    height: tested.get("Height") ?? "", weight: tested.get("Weight") ?? "",
+  };
   const workouts = o.workout_logs as { sessions: { date: string | null; title: string | null; exercises: { name: string; sets: string }[] }[]; notes: string | null; none: boolean } | null;
 
   return (
@@ -55,17 +73,31 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
           <div className="mt-4 flex flex-col gap-2">
             {status === "onboarded" && <CoachStepButton clientId={clientId} step="onboarding_call_done" label="Onboarding call done: open their assessments" needsLevel={!level} />}
             {status === "pre_assessment" && o.parq_flagged && !o.parq_cleared_at && <CoachStepButton clientId={clientId} step="clear_parq" label="Health answers reviewed: open the fitness tests" />}
-            {status === "in_assessment" && <CoachStepButton clientId={clientId} step="assessment_call_done" label="Assessment call done" />}
+            {deadline && daysLeft !== null && (
+              <p className={`rounded-lg px-2.5 py-1.5 text-xs ${daysLeft < 0 ? "bg-red-50 text-red-800" : daysLeft <= 3 ? "bg-amber-tint text-ink" : "bg-paper text-muted"}`}>
+                Assessment call due by {fmtDay(deadline)} ({daysLeft > 0 ? `${daysLeft} days left` : daysLeft === 0 ? "today" : `${-daysLeft} days overdue`}). They get reminders a week before, 3 days before and on the day.
+              </p>
+            )}
+            {(status === "in_assessment" || status === "pre_assessment") && (
+              <CoachStepButton clientId={clientId} step="assessment_call_done" label={status === "pre_assessment" ? "Assessment call done (some assessments missing)" : "Assessment call done"} />
+            )}
+            {deadline && daysLeft !== null && daysLeft <= 3 && (
+              <div className="grid grid-cols-2 gap-2">
+                <CoachStepButton clientId={clientId} step="extend_deadline" label="Give one more week" variant="outline" />
+                <CoachStepButton clientId={clientId} step="release" label="Pass their place on" variant="danger"
+                  confirmText="Pass their place to someone on the waitlist? They'll be marked Cancelled and told the fee isn't refundable after the onboarding call." />
+              </div>
+            )}
             {status === "post_assessment" && !o.plan_ready_at && (
               <>
-                <p className="text-xs text-muted">Build and publish their Week 1 in the Program tab, then:</p>
-                <CoachStepButton clientId={clientId} step="plan_ready" label="Plan ready: let them subscribe" />
+                <p className="text-xs text-muted">Build and publish their Week 1 in the Program tab: publishing tells them the plan is ready and asks them to subscribe.</p>
+                <CoachStepButton clientId={clientId} step="plan_ready" label="Plan ready without publishing" variant="outline" />
               </>
             )}
             {status === "post_assessment" && o.plan_ready_at && <p className="text-sm text-muted">Waiting for them to subscribe. They become Active as soon as they do.</p>}
           </div>
         </Card>
-        <IntakeForm clientId={clientId} initial={(o.intake ?? {}) as Record<string, string>} level={level} />
+        <IntakeForm clientId={clientId} initial={(o.intake ?? {}) as Record<string, string>} suggested={suggested} level={level} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
@@ -106,12 +138,17 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
         )}
         {food.length > 0 && (
           <Card>
-            <SectionTitle>4-day food log</SectionTitle>
+            <SectionTitle>{food.length}-day food log</SectionTitle>
+            {foodAvg && <p className="mb-2 text-sm font-semibold text-ink">Average: {foodAvg}</p>}
             <div className="flex flex-col gap-3 text-sm">
               {food.map((d) => (
                 <div key={d.date}>
-                  <p className="font-semibold text-ink">{d.date}{d.calories ? ` · ${d.calories} kcal` : ""}{d.protein ? ` · P ${d.protein} g` : ""}</p>
-                  {(["breakfast", "lunch", "dinner", "snacks"] as const).map((m) => d.meals[m] ? <p key={m} className="text-ink/85"><span className="text-muted">{m}:</span> {d.meals[m]}</p> : null)}
+                  <p className="font-semibold text-ink">
+                    {new Date(d.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}
+                    {d.calories ? ` · ${d.calories} kcal` : ""}{d.protein ? ` · P ${d.protein}` : ""}{d.carbs ? ` · C ${d.carbs}` : ""}{d.fat ? ` · F ${d.fat}` : ""}{d.fiber ? ` · Fibre ${d.fiber}` : ""}
+                  </p>
+                  {d.notes && <p className="whitespace-pre-line text-ink/85">{d.notes}</p>}
+                  {d.meals && (["breakfast", "lunch", "dinner", "snacks"] as const).map((m) => d.meals?.[m] ? <p key={m} className="text-ink/85"><span className="text-muted">{m}:</span> {d.meals[m]}</p> : null)}
                 </div>
               ))}
             </div>

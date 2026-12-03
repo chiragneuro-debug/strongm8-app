@@ -30,13 +30,16 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
     title: "Getting started: the usual timeline",
     body: (
       <ol className="list-decimal space-y-1.5 pl-5">
-        <li><b>Onboarding fee and a short registration form</b> (today, a few minutes).</li>
+        <li><b>Onboarding fee and an &ldquo;About you&rdquo; form</b> (today, about 10 minutes): your routine, training and health, in one go.</li>
         <li><b>Onboarding call, 30 minutes.</b> Your training history, health, injuries, goals, lifestyle and food habits. Book it in the app.</li>
         <li>
-          <b>Assessments, at your own pace (usually 1–2 weeks):</b> a health questionnaire, fitness tests for your level, blood tests and a body scan if you can
-          get them, a 4-day food log and your recent workouts. The app explains every step.
+          <b>Assessments:</b> blood tests and a body scan if you can get them, a 3-day food log and your recent workouts. You can start these straight after
+          registering. The fitness tests for your level open after the onboarding call. The app explains every step.
         </li>
-        <li><b>Assessment call, 30 minutes.</b> We go through your results, set your goals and agree the plan.</li>
+        <li>
+          <b>Assessment call, 30 minutes, within 2 weeks of the onboarding call.</b> We go through your results, set your goals and agree the plan. If it
+          isn&apos;t booked by then, your place may go to someone on the waitlist.
+        </li>
         <li><b>Week 1.</b> You subscribe weekly, your first plan appears in the app, and we&apos;re off.</li>
       </ol>
     ),

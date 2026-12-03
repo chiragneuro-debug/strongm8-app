@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { submitParq, type ParqAnswers } from "@/app/actions/assessments";
 
 // The Physical Activity Readiness Questionnaire, as on the Assessments sheet.
-const MAIN: { key: string; q: string; note?: boolean }[] = [
+export const MAIN: { key: string; q: string; note?: boolean }[] = [
   { key: "heart_bp", q: "Has your doctor ever said that you have a heart condition OR high blood pressure?" },
   { key: "chest_pain", q: "Do you feel pain in your chest at rest, during your daily activities of living, OR when you do physical activity?" },
   { key: "dizziness", q: "Do you lose balance because of dizziness OR have you lost consciousness in the last 12 months?" },
@@ -14,7 +14,7 @@ const MAIN: { key: string; q: string; note?: boolean }[] = [
   { key: "bone_joint", q: "Do you currently have (or have had within the past 12 months) a bone, joint, or soft tissue (muscle, ligament, or tendon) problem that could be made worse by becoming more physically active?", note: true },
 ];
 
-const FOLLOW: { key: string; q: string; subs: { key: string; q: string }[] }[] = [
+export const FOLLOW: { key: string; q: string; subs: { key: string; q: string }[] }[] = [
   { key: "f1", q: "Do you have arthritis, osteoporosis or back problems?", subs: [
     { key: "f1a", q: "Do you have difficulty controlling your condition with medications or other physician-prescribed therapies?" },
     { key: "f1b", q: "Do you have joint problems causing pain, a recent fracture or fracture caused by osteoporosis or cancer, displaced vertebra (e.g. spondylolisthesis), and/or spondylolysis/pars defect?" },
@@ -68,7 +68,7 @@ const FOLLOW: { key: string; q: string; subs: { key: string; q: string }[] }[] =
   ] },
 ];
 
-function YesNo({ value, onChange }: { value: boolean | undefined; onChange: (v: boolean) => void }) {
+export function YesNo({ value, onChange }: { value: boolean | undefined; onChange: (v: boolean) => void }) {
   return (
     <div className="mt-2 flex gap-2" role="radiogroup">
       {[["Yes", true], ["No", false]].map(([l, v]) => (
@@ -81,19 +81,18 @@ function YesNo({ value, onChange }: { value: boolean | undefined; onChange: (v: 
   );
 }
 
-export default function ParqForm({ initial }: { initial: ParqAnswers | null }) {
-  const router = useRouter();
-  const [main, setMain] = useState<ParqAnswers["main"]>(initial?.main ?? {});
-  const [fu, setFu] = useState<Record<string, boolean>>(initial?.followups ?? {});
-  const [decl, setDecl] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+/** The questions themselves, shared by the About you form and this page. */
+export function ParqFields({
+  main, setMain, fu, setFu,
+}: {
+  main: ParqAnswers["main"];
+  setMain: (m: ParqAnswers["main"]) => void;
+  fu: Record<string, boolean>;
+  setFu: (f: Record<string, boolean>) => void;
+}) {
   const anyYes = Object.values(main).some((x) => x.yes);
-  const allAnswered = MAIN.every((m) => main[m.key] !== undefined);
-
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-ink/85">Please read each question carefully and answer honestly. A &ldquo;yes&rdquo; doesn&apos;t stop you training: it means I&apos;ll check a few things with you first.</p>
+    <>
       {MAIN.map((m, i) => (
         <div key={m.key} className="rounded-2xl border border-line bg-white p-4">
           <p className="text-[15px] text-ink">{i + 1}. {m.q}</p>
@@ -104,7 +103,6 @@ export default function ParqForm({ initial }: { initial: ParqAnswers | null }) {
           )}
         </div>
       ))}
-
       {anyYes && (
         <div className="flex flex-col gap-3">
           <p className="mt-2 font-semibold text-ink">A few follow-up questions</p>
@@ -113,16 +111,33 @@ export default function ParqForm({ initial }: { initial: ParqAnswers | null }) {
               <p className="text-[15px] text-ink">{i + 1}. {f.q}</p>
               <YesNo value={fu[f.key]} onChange={(v) => setFu({ ...fu, [f.key]: v })} />
               {fu[f.key] &&
-                f.subs.map((s, j) => (
-                  <div key={s.key} className="mt-3 border-l-2 border-line pl-3">
-                    <p className="text-sm text-ink/85">{i + 1}{String.fromCharCode(97 + j)}. {s.q}</p>
-                    <YesNo value={fu[s.key]} onChange={(v) => setFu({ ...fu, [s.key]: v })} />
+                f.subs.map((sub, j) => (
+                  <div key={sub.key} className="mt-3 border-l-2 border-line pl-3">
+                    <p className="text-sm text-ink/85">{i + 1}{String.fromCharCode(97 + j)}. {sub.q}</p>
+                    <YesNo value={fu[sub.key]} onChange={(v) => setFu({ ...fu, [sub.key]: v })} />
                   </div>
                 ))}
             </div>
           ))}
         </div>
       )}
+    </>
+  );
+}
+
+export default function ParqForm({ initial }: { initial: ParqAnswers | null }) {
+  const router = useRouter();
+  const [main, setMain] = useState<ParqAnswers["main"]>(initial?.main ?? {});
+  const [fu, setFu] = useState<Record<string, boolean>>(initial?.followups ?? {});
+  const [decl, setDecl] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const allAnswered = MAIN.every((m) => main[m.key] !== undefined);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-ink/85">Please read each question carefully and answer honestly. A &ldquo;yes&rdquo; doesn&apos;t stop you training: it means I&apos;ll check a few things with you first.</p>
+      <ParqFields main={main} setMain={setMain} fu={fu} setFu={setFu} />
 
       <label className="mt-2 flex items-start gap-2 rounded-2xl bg-paper p-4 text-sm text-ink">
         <input type="checkbox" className="mt-0.5" checked={decl} onChange={(e) => setDecl(e.target.checked)} />

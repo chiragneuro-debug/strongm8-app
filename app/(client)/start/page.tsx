@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireClient } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/program";
-import { assessmentTasks, feeQuote, getOnboarding } from "@/lib/onboarding";
+import { feeQuote, getOnboarding } from "@/lib/onboarding";
 import { billingState } from "@/lib/billing";
 import { fmtMoney } from "@/lib/money";
 import { isOnboarding } from "@/lib/status";
@@ -11,7 +11,8 @@ import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import NextCall from "@/components/next-call";
 import OnboardingGuide from "@/components/onboarding-guide";
 import PayFee from "@/components/onboarding/pay-fee";
-import RegistrationForm from "@/components/onboarding/registration-form";
+import AboutYouForm from "@/components/onboarding/about-you-form";
+import Steps from "@/components/onboarding/steps";
 import CheckoutButton from "@/components/billing/checkout-button";
 
 export const dynamic = "force-dynamic";
@@ -86,70 +87,19 @@ export default async function StartPage() {
           <>
             <Done>Onboarding fee paid. Thank you!</Done>
             <Card>
-              <SectionTitle>Registration</SectionTitle>
-              <p className="text-sm text-muted">A few details so I can prepare for your onboarding call. It takes about 5 minutes.</p>
-            </Card>
-            <RegistrationForm initial={{ name: client.name, email: (c?.email as string) ?? "", phone: (c?.phone as string) ?? "" }} />
-          </>
-        )}
-
-        {/* 2. Onboarded: book the onboarding call */}
-        {client.status === "onboarded" && (
-          <>
-            <Done>Onboarding fee paid</Done>
-            <Done>Registration done</Done>
-            <Card className="border-navy/30">
-              <SectionTitle>Book your onboarding call</SectionTitle>
-              <p className="mb-3 text-sm text-ink/85">30 minutes with me on Google Meet: your history, health, goals and routine. Once we&apos;ve spoken, your assessments unlock here.</p>
-              <NextCall clientId={client.id} timeZone={client.timezone} />
-            </Card>
-          </>
-        )}
-
-        {/* 3. Pre-assessment: the assessments */}
-        {client.status === "pre_assessment" && (
-          <>
-            <Card className="border-navy/30">
-              <SectionTitle>Your assessments</SectionTitle>
-              <p className="mb-3 text-sm text-ink/85">
-                Do these at your own pace (most people take 1–2 weeks). When they&apos;re all done, you&apos;ll be asked to book your assessment call.
+              <SectionTitle>About you</SectionTitle>
+              <p className="text-sm text-muted">
+                Your routine, training and health, all in one go, so I can prepare for your onboarding call. It takes about 10 minutes. Then you can book the
+                call and start your assessments straight away.
               </p>
-              <ul className="divide-y divide-line">
-                {assessmentTasks(o).map((t) => (
-                  <li key={t.key}>
-                    {t.locked ? (
-                      <div className="flex items-center justify-between py-3 text-muted">
-                        <span>{t.label}</span>
-                        <span className="text-xs">{t.key === "tests" && o.parq_flagged ? "After Chirag reviews your health answers" : "After the health questionnaire"}</span>
-                      </div>
-                    ) : (
-                      <Link href={t.href} className="flex items-center justify-between py-3">
-                        <span className={t.done ? "text-muted" : "font-medium text-ink"}>
-                          {t.done && <span className="mr-1.5 font-bold text-done">✓</span>}
-                          {t.label}
-                        </span>
-                        <span className="text-sm text-navy">{t.done ? "Review" : "Start"} →</span>
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
             </Card>
-            {o.parq_flagged && !o.parq_cleared_at && (
-              <Card className="border-amber/60 bg-amber-tint text-sm text-ink">
-                You answered yes to one or more health questions. Chirag will review them (and may ask you a few questions in Chat) before you do the fitness tests.
-              </Card>
-            )}
+            <AboutYouForm initial={{ name: client.name, email: (c?.email as string) ?? "", phone: (c?.phone as string) ?? "" }} />
           </>
         )}
 
-        {/* 4. In-assessment: book the assessment call */}
-        {client.status === "in_assessment" && (
-          <Card className="border-navy/30">
-            <SectionTitle>Assessments done ✓ Book your assessment call</SectionTitle>
-            <p className="mb-3 text-sm text-ink/85">30 minutes with me: we go through your results, set your goals and agree your plan.</p>
-            <NextCall clientId={client.id} timeZone={client.timezone} />
-          </Card>
+        {/* 2–4. One checklist from registration to the assessment call */}
+        {["onboarded", "pre_assessment", "in_assessment"].includes(client.status) && (
+          <Steps clientId={client.id} status={client.status} o={o} today={today} timeZone={client.timezone} />
         )}
 
         {/* 5. Post-assessment: plan in progress, then subscribe */}

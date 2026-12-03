@@ -48,3 +48,16 @@ export async function readWorkoutLog(admin: Admin, clientId: string, mediaId: st
     }),
   });
 }
+
+export type FoodReading = { date: string | null; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null; notes: string | null };
+
+/** A screenshot of a calorie-tracking app's day → the day's totals. */
+export async function readFoodLog(admin: Admin, clientId: string, mediaId: string) {
+  const n = (description: string) => ({ type: ["number", "null"], description });
+  return readFileJson<FoodReading>({
+    system: SYSTEM,
+    file: await fileFor(admin, clientId, mediaId),
+    task: "This is a screenshot of one day in a calorie-tracking app (or a photo of a written food diary). Give the day's TOTALS eaten (not the goals or what's remaining): calories in kcal, protein, carbs, fat and fibre in grams. Give the date as YYYY-MM-DD if shown. In notes, list the foods briefly, e.g. 'Breakfast: 2 eggs, toast; Lunch: dal, rice'. Leave out anything not shown.",
+    schema: obj({ date: nullableStr("YYYY-MM-DD"), calories: n("kcal"), protein: n("g"), carbs: n("g"), fat: n("g"), fiber: n("g"), notes: nullableStr() }),
+  });
+}

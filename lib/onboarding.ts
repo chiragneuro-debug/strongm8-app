@@ -15,8 +15,34 @@ export type Onboarding = {
   food_log: FoodDay[] | null; food_log_at: string | null;
   workout_logs: Record<string, unknown> | null; workout_logs_at: string | null;
   assessments_done_at: string | null; assessment_call_done_at: string | null; plan_ready_at: string | null;
+  assessment_deadline: string | null; released_at: string | null;
 };
-export type FoodDay = { date: string; meals: { breakfast: string; lunch: string; dinner: string; snacks: string }; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null };
+/** One day of the onboarding food log: totals (typed or read from a screenshot), with meals as optional notes. Older logs have meals. */
+export type FoodDay = {
+  date: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null;
+  notes?: string | null; files?: string[]; meals?: { breakfast: string; lunch: string; dinner: string; snacks: string };
+};
+
+/** Average daily totals over the food log, e.g. "2,150 kcal · P 95 g · C 260 g · F 70 g". */
+export function foodAverages(days: FoodDay[]) {
+  const avg = (k: "calories" | "protein" | "carbs" | "fat" | "fiber") => {
+    const v = days.map((d) => d[k]).filter((x): x is number => typeof x === "number" && x > 0);
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  };
+  const a = { calories: avg("calories"), protein: avg("protein"), carbs: avg("carbs"), fat: avg("fat"), fiber: avg("fiber") };
+  const parts = [a.calories && `${a.calories.toLocaleString("en-IN")} kcal`, a.protein && `P ${a.protein} g`, a.carbs && `C ${a.carbs} g`, a.fat && `F ${a.fat} g`, a.fiber && `Fibre ${a.fiber} g`].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+export function foodAverageNumbers(days: FoodDay[]) {
+  const avg = (k: "calories" | "protein") => {
+    const v = days.map((d) => d[k]).filter((x): x is number => typeof x === "number" && x > 0);
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  };
+  return { calories: avg("calories"), protein: avg("protein") };
+}
+
+/** Labs, food and workouts open as soon as they've registered; the fitness tests wait for the onboarding call (where the level is set). */
+export const ASSESSMENTS_OPEN = ["onboarded", "pre_assessment"];
 
 export async function getOnboarding(admin: Admin, clientId: string): Promise<Onboarding> {
   const { data } = await admin.from("onboarding").select("*").eq("client_id", clientId).maybeSingle();
@@ -25,15 +51,24 @@ export async function getOnboarding(admin: Admin, clientId: string): Promise<Onb
   return made as Onboarding;
 }
 
-/** The pre-assessment tasks, and whether each is done. Tests wait until a "yes" on the health questionnaire is cleared. */
-export function assessmentTasks(o: Onboarding) {
-  const testsLocked = !o.parq_at || (o.parq_flagged && !o.parq_cleared_at);
+/**
+ * The assessment tasks, and whether each is done. The health questions are
+ * part of "About you" now, so they only show here for anyone registered
+ * before that. Tests wait for the onboarding call, and for a "yes" on the
+ * health questions to be cleared.
+ */
+export function assessmentTasks(o: Onboarding, status: string) {
+  const lockedWhy =
+    status !== "pre_assessment" && !o.tests_at ? "After your onboarding call"
+    : !o.parq_at ? "After the health questionnaire"
+    : o.parq_flagged && !o.parq_cleared_at ? "After Chirag reviews your health answers"
+    : null;
   return [
-    { key: "health", label: "Health questionnaire", href: "/start/health", done: !!o.parq_at, locked: false },
-    { key: "tests", label: "Fitness tests", href: "/start/tests", done: !!o.tests_at, locked: testsLocked },
-    { key: "labs", label: "Blood tests and body scan (DEXA)", href: "/start/labs", done: !!o.labs_at, locked: false },
-    { key: "food", label: "4-day food log", href: "/start/food", done: !!o.food_log_at, locked: false },
-    { key: "workouts", label: "Your recent workouts", href: "/start/workouts", done: !!o.workout_logs_at, locked: false },
+    ...(o.parq_at ? [] : [{ key: "health", label: "Health questionnaire", href: "/start/health", done: false, locked: false, lockedWhy: null as string | null }]),
+    { key: "tests", label: "Fitness tests", href: "/start/tests", done: !!o.tests_at, locked: !!lockedWhy, lockedWhy },
+    { key: "labs", label: "Blood tests and body scan (DEXA)", href: "/start/labs", done: !!o.labs_at, locked: false, lockedWhy: null },
+    { key: "food", label: "3-day food log", href: "/start/food", done: !!o.food_log_at, locked: false, lockedWhy: null },
+    { key: "workouts", label: "Your recent workouts", href: "/start/workouts", done: !!o.workout_logs_at, locked: false, lockedWhy: null },
   ];
 }
 
@@ -57,7 +92,7 @@ export async function advance(admin: Admin, clientId: string) {
     await admin.from("clients").update({ status: "onboarded" }).eq("id", clientId);
     await notifyCoach(admin, `onb-onboarded:${clientId}`, `${c.name} is onboarded`, "Fee paid and registration done. They'll book the onboarding call next.", `/coach/clients/${clientId}?tab=onboarding`);
   }
-  if (c.status === "pre_assessment" && assessmentTasks(o).every((t) => t.done)) {
+  if (c.status === "pre_assessment" && assessmentTasks(o, "pre_assessment").every((t) => t.done)) {
     const now = new Date().toISOString();
     await admin.from("onboarding").update({ assessments_done_at: now, updated_at: now }).eq("client_id", clientId);
     await admin.from("clients").update({ status: "in_assessment" }).eq("id", clientId);

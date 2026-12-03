@@ -19,3 +19,13 @@ export const QUESTIONS: Q[] = [
   { key: "email", label: "Please enter your email address", kind: "text", required: true, type: "email" },
   { key: "phone", label: "Please enter a valid phone number (with country code)", kind: "text", required: true, type: "tel" },
 ];
+
+/**
+ * The "About you" form (2026-12-03): registration and the health questionnaire
+ * in one, each thing asked once. Name, email and phone are confirmed at the
+ * top; medical conditions and injuries come from the health questions (plus
+ * one box for anything else), so they aren't asked twice.
+ */
+export const ABOUT_KEYS = ["age", "work", "sleep", "smoke_drink", "diet", "experience", "exercise", "supplements"];
+export const ABOUT_QUESTIONS: Q[] = ABOUT_KEYS.map((k) => QUESTIONS.find((q) => q.key === k)!);
+export const HEALTH_OTHER: Q = { key: "health_other", label: "Past injuries or surgeries, or anything else about your health I should know (optional)", kind: "area" };

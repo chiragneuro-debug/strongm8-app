@@ -1,15 +1,15 @@
 "use server";
 
 // The client's pre-assessment steps: health questionnaire, fitness tests,
-// blood tests / body scan, 4-day food log, recent workouts. Each saves, then
+// blood tests / body scan, 3-day food log, recent workouts. Each saves, then
 // advance() moves them to In-Assessment once everything is in.
 
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { advance, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { advance, ASSESSMENTS_OPEN, getOnboarding, type FoodDay } from "@/lib/onboarding";
 import { coachUserIds, notifyUser } from "@/lib/notify";
-import { readLabReport, readWorkoutLog, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
+import { readFoodLog, readLabReport, readWorkoutLog, type FoodReading, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
 import { aiConfigured } from "@/lib/ai/claude";
 
 async function me() {
@@ -18,7 +18,7 @@ async function me() {
   const admin = createAdminClient();
   if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
   const { data: c } = await admin.from("clients").select("id, name, status").eq("id", viewer.client.id).single();
-  if (c?.status !== "pre_assessment") throw new Error("Your assessments aren't open right now.");
+  if (!ASSESSMENTS_OPEN.includes(c?.status as string)) throw new Error("Your assessments aren't open right now.");
   return { admin: admin as Admin, client: c as { id: string; name: string; status: string } };
 }
 
@@ -87,6 +87,7 @@ const TEST_SECTIONS = ["Vitals", "Muscular strength", "Power", "Muscular enduran
 export async function submitTests(input: { testedOn: string; results: Result[] }) {
   const { admin, client } = await me();
   const o = await getOnboarding(admin, client.id);
+  if (client.status !== "pre_assessment") throw new Error("The fitness tests open after your onboarding call.");
   if (!o.parq_at || (o.parq_flagged && !o.parq_cleared_at)) throw new Error("The fitness tests open after your health questionnaire is reviewed.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) throw new Error("Pick the date you did the tests.");
   if (input.results.filter((r) => r.value.trim()).length < 3) throw new Error("Please enter your results (at least 3 tests).");
@@ -121,15 +122,27 @@ export async function submitLabs(input: { results: Result[]; files: string[]; sk
 }
 
 // ---------------------------------------------------------------------------
-// 4-day food log, meal by meal (totals also go into the daily nutrition log)
+// 3-day food log: each day's totals, typed or read from a screenshot of their
+// tracking app, with meals as optional notes. Totals also go into the daily
+// nutrition log.
 // ---------------------------------------------------------------------------
+const isWeekend = (d: string) => [0, 6].includes(new Date(d + "T12:00:00Z").getUTCDay());
+
+export async function readFoodFile(mediaId: string): Promise<FoodReading> {
+  const { admin, client } = await me();
+  if (!aiConfigured()) throw new Error("Reading screenshots isn't switched on. Please type the totals in.");
+  return readFoodLog(admin, client.id, mediaId);
+}
+
 export async function submitFood(days: FoodDay[]) {
   const { admin, client } = await me();
-  const good = days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && Object.values(d.meals).some((m) => m.trim()));
-  if (good.length < 4) throw new Error("Please fill in 4 days, with what you ate each day.");
+  const good = days
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && (d.calories ?? 0) > 0)
+    .map((d) => ({ ...d, notes: d.notes?.trim().slice(0, 2000) || null, files: (d.files ?? []).slice(0, 10) }));
+  if (good.length < 3) throw new Error("Please add 3 days, each with its calories (typed, or read from a screenshot).");
   if (new Set(good.map((d) => d.date)).size < good.length) throw new Error("Each day needs a different date.");
+  if (!good.some((d) => isWeekend(d.date))) throw new Error("Please make one of the 3 days a Saturday or Sunday: weekends often look different.");
   for (const d of good) {
-    if (d.calories == null && d.protein == null) continue;
     await admin.from("nutrition_logs").upsert(
       { client_id: client.id, log_date: d.date, calories: d.calories, protein: d.protein, carbs: d.carbs, fat: d.fat, fiber: d.fiber, notes: "Onboarding food log" },
       { onConflict: "client_id,log_date" }

@@ -4,6 +4,7 @@
 // person's own login, so row-level security decides what they may do. The
 // service-role client is used only to look up who to notify.
 
+import { markPlanReady } from "@/lib/onboarding-steps";
 import { getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -252,11 +253,16 @@ export async function notifyWeekLive(weekId: string) {
     if (!admin) return;
     const { data: w } = await admin
       .from("weeks")
-      .select("id, status, week_number, programs!inner ( client_id, clients!inner ( name, auth_user_id ) )")
+      .select("id, status, week_number, programs!inner ( client_id, clients!inner ( name, auth_user_id, status ) )")
       .eq("id", weekId)
       .maybeSingle();
-    const week = w as unknown as { status: string; week_number: number; programs: { clients: { name: string; auth_user_id: string | null } } } | null;
+    const week = w as unknown as { status: string; week_number: number; programs: { client_id: string; clients: { name: string; auth_user_id: string | null; status: string } } } | null;
     if (!week || week.status !== "live" || !week.programs.clients.auth_user_id) return;
+    // Still onboarding: publishing their first week means the plan is ready (they subscribe to open it)
+    if (week.programs.clients.status === "post_assessment") {
+      await markPlanReady(admin, week.programs.client_id);
+      return;
+    }
     const first = week.programs.clients.name.trim().split(/\s+/)[0];
     await notifyUser(
       admin,
