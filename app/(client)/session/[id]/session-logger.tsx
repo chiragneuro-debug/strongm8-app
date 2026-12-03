@@ -2,9 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
-import { unlockChime } from "@/lib/rest-chime";
-import { useRestPush } from "@/lib/rest-push";
-import RestTimer from "@/components/rest-timer";
+import { endSession, startRest, touchSession, activeSession } from "@/lib/active-session";
 import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
 import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { exerciseSuggested } from "@/app/actions/suggest";
@@ -50,25 +48,21 @@ export default function SessionLogger({
   const videoInfo = useRef<Record<string, PickerExercise>>({});
   const videoInput = useRef<HTMLInputElement>(null);
   const [videoFiles, setVideoFiles] = useState<File[] | null>(null);
-  const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
-  // Sound needs a tap first on phones: any tap on this screen unlocks the chime
-  useEffect(() => {
-    const unlock = () => unlockChime();
-    document.addEventListener("pointerdown", unlock, { passive: true });
-    return () => document.removeEventListener("pointerdown", unlock);
-  }, []);
-
-  // Locked phone or app in the background: "Rest's over" comes as a notification
-  useRestPush(rest, `/session/${session.id}`);
 
   const doneCount = useRef<Record<string, number>>({});
   const [progress, setProgress] = useState({ done: 0, total: 0, exercisesDone: 0 });
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
 
   const planned = exercises.filter((e) => !e.added_by_client);
   const [added, setAdded] = useState<Exercise[]>(() => exercises.filter((e) => e.added_by_client));
   // Progress counts the planned sets only
   const totalSets = planned.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
   const plannedIds = new Set(planned.map((e) => e.id));
+  // The running session's set count follows this screen
+  useEffect(() => {
+    if (activeSession.get()?.id === session.id) touchSession({ id: session.id, label: session.label, done: progress.done, total: progress.total || totalSets });
+  }, [progress.done, progress.total, session.id, session.label, totalSets]);
   // Only one exercise open at a time to start with: the first one not finished
   // yet. When it's finished, the next one opens.
   const [openId, setOpenId] = useState<string | null>(() => {
@@ -113,7 +107,9 @@ export default function SessionLogger({
       lastTime={lastTime[ex.exercise_name] ?? []}
       lastDate={lastDate[ex.exercise_name]}
       onSaved={(s) => {
-        if (s && restsAfter(ex)) setRest({ until: Date.now() + s * 1000, total: s });
+        // This is now the running session (shown above the tab bar on other screens)
+        touchSession({ id: session.id, label: session.label, done: progressRef.current.done, total: progressRef.current.total || totalSets });
+        if (s && restsAfter(ex)) startRest(session.id, s);
       }}
       onProgress={(n) => report(ex.id, n)}
       onRemove={onRemove}
@@ -203,19 +199,12 @@ export default function SessionLogger({
           if (on) saveRow("session_completions", { client_id: clientId, session_id: session.id, completed_at: new Date().toISOString() }, "client_id,session_id", key);
           else deleteRow("session_completions", { client_id: clientId, session_id: session.id }, key);
           setMarked(on);
+          if (on) endSession(session.id);
         }}
       />
 
       {session.cooldown && <Cooldown text={session.cooldown} className="mt-4 rounded-xl bg-white px-4 py-3" />}
 
-      {rest && (
-        <RestTimer
-          until={rest.until}
-          total={rest.total}
-          onDone={() => setRest(null)}
-          onAdjust={(d) => setRest((r) => (r ? { until: Math.max(Date.now(), r.until + d * 1000), total: Math.max(1, r.total + d) } : r))}
-        />
-      )}
     </div>
   );
 }

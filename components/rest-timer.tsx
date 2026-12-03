@@ -8,22 +8,20 @@
 import { useEffect, useState } from "react";
 import { playChime, restSoundOn, setRestSound } from "@/lib/rest-chime";
 
-export default function RestTimer({ until, total, onDone, onAdjust }: { until: number; total: number; onDone: () => void; onAdjust: (deltaSecs: number) => void }) {
+// Each rest rings once, even if the timer moves between the session screen
+// and the dock above the tab bar
+const rung = new Set<number>();
+
+/** Seconds left, and how long ago it ended (when the app was in the background). Rings at the end. */
+export function useRestCountdown(until: number) {
   const [left, setLeft] = useState(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
-  const [sound, setSound] = useState(true);
-  useEffect(() => setSound(restSoundOn()), []);
-  // The bell on a locked phone comes as a notification: say so if they're off
-  const [noPush, setNoPush] = useState(false);
-  useEffect(() => setNoPush(typeof Notification === "undefined" || Notification.permission !== "granted"), []);
-  // How long ago the rest ended, when the app was in the background
   const [late, setLate] = useState(0);
   useEffect(() => {
-    let rang = false;
     const tick = () => {
       const s = Math.max(0, Math.ceil((until - Date.now()) / 1000));
       setLeft(s);
-      if (s === 0 && !rang) {
-        rang = true;
+      if (s === 0 && !rung.has(until)) {
+        rung.add(until);
         const ago = Math.floor((Date.now() - until) / 1000);
         setLate(ago);
         // Only ring if it's just happened (not when coming back to the app minutes later)
@@ -37,12 +35,28 @@ export default function RestTimer({ until, total, onDone, onAdjust }: { until: n
     const t = setInterval(tick, 250);
     return () => clearInterval(t);
   }, [until]);
-  // Stays up for a while once done, so it isn't missed; the next set closes it too
+  return { left, late };
+}
+
+/** Once a rest is over it stays up for 20 seconds, then closes (the next set closes it too). */
+export function useCloseAfterDone(done: boolean, onDone: () => void) {
   useEffect(() => {
-    if (left !== 0) return;
+    if (!done) return;
     const t = setTimeout(onDone, 20000);
     return () => clearTimeout(t);
-  }, [left, onDone]);
+  }, [done, onDone]);
+}
+
+export const lateText = (late: number) => (late >= 5 ? `Ended ${late < 60 ? `${late}s` : `${Math.floor(late / 60)} min`} ago. ` : "");
+
+export default function RestTimer({ until, total, onDone, onAdjust }: { until: number; total: number; onDone: () => void; onAdjust: (deltaSecs: number) => void }) {
+  const [sound, setSound] = useState(true);
+  useEffect(() => setSound(restSoundOn()), []);
+  // The bell on a locked phone comes as a notification: say so if they're off
+  const [noPush, setNoPush] = useState(false);
+  useEffect(() => setNoPush(typeof Notification === "undefined" || Notification.permission !== "granted"), []);
+  const { left, late } = useRestCountdown(until);
+  useCloseAfterDone(left === 0, onDone);
 
   const done = left === 0;
   const pct = total ? (left / total) * 100 : 0;
@@ -56,7 +70,7 @@ export default function RestTimer({ until, total, onDone, onAdjust }: { until: n
           {done ? (
             <>
               <p className="text-lg font-bold leading-tight">🔔 Rest&apos;s over</p>
-              <p className="text-sm text-white/90">{late >= 5 ? `Ended ${late < 60 ? `${late}s` : `${Math.floor(late / 60)} min`} ago. ` : ""}Time for your next set</p>
+              <p className="text-sm text-white/90">{lateText(late)}Time for your next set</p>
             </>
           ) : (
             <>

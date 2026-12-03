@@ -1,6 +1,7 @@
 import TabBar, { type Tab } from "@/components/tab-bar";
 import SyncStatus from "@/components/sync-status";
 import UploadBar from "@/components/upload-bar";
+import SessionDock from "@/components/session-dock";
 import AppRefresh from "@/components/app-refresh";
 import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -67,6 +68,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <SyncStatus />
       <UploadBar clientId={client.id} />
       <AppRefresh />
+      {!onboarding && <SessionDock />}
       <TabBar tabs={tabs} />
       <Suspense fallback={null}>
         <TourGate live={!onboarding && tourOn(client.name)} firstName={client.name.trim().split(/\s+/)[0]} />
