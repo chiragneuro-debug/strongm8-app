@@ -38,6 +38,17 @@ export function whatsNew(): NewThing[] {
       ),
     },
     {
+      icon: "🔔",
+      title: "A bell when your rest is up",
+      where: "Rest timer, after each set",
+      body: (
+        <>
+          When your rest ends you&apos;ll hear a bell and see <b>Rest&apos;s over</b>. With your phone locked, it comes as a notification instead, so turn
+          notifications on under Me. Tap 🔔 on the timer to switch the sound off.
+        </>
+      ),
+    },
+    {
       icon: "📅",
       title: "Missed a day? Fill it in later",
       where: "Today",
@@ -61,7 +72,7 @@ export function whatsNew(): NewThing[] {
       body: (
         <>
           Log your warm-up sets (they don&apos;t count toward your training volume). When Chirag sets a different target for each set, you&apos;ll see it per
-          set. In a superset, the rest timer starts after the last exercise of the pair. You can also change the rest timer, or add or remove 15 seconds.
+          set. In a superset, the rest timer starts after the last exercise of the pair. You can change the rest time too, or add or remove 15 seconds.
         </>
       ),
     },

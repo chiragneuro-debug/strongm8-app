@@ -26,7 +26,7 @@ export async function announceWhatsNew() {
       admin,
       c.auth_user_id,
       "messages",
-      { title: "New in the StrongM8 app", body: "Send all your videos at once, your targets filled in, missed days you can fill in later, and more.", url: "/whats-new", tag: "whats-new" },
+      { title: "New in the StrongM8 app", body: "Send all your videos at once, a bell when your rest is up, your targets filled in, and more.", url: "/whats-new", tag: "whats-new" },
       { once: `whats-new-${WHATS_NEW_VERSION}` }
     );
     if (r.push > 0 || r.email) out.notified++;

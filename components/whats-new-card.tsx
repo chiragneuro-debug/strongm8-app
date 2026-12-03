@@ -12,7 +12,7 @@ export default function WhatsNewCard() {
   return (
     <div className="rounded-2xl border border-navy/30 bg-navy-tint p-4">
       <p className="font-semibold text-ink">✨ New in the app</p>
-      <p className="mt-0.5 text-sm text-ink/80">Send all your videos at once, sound removed; your targets filled in for you; fill in missed days, and more.</p>
+      <p className="mt-0.5 text-sm text-ink/80">Send all your videos at once, a bell when your rest is up, your targets filled in for you, and more.</p>
       <div className="mt-3 flex items-center gap-4">
         <Link href="/whats-new" className="rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white">
           See what&apos;s new
