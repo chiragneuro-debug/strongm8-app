@@ -106,10 +106,11 @@ export function Trend({ points, unit }: { points: HistPoint[] | undefined; unit:
   const sy = (v: number) => (hi === lo ? H / 2 : P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P));
   const pts = vals.map((v, i) => (v == null ? null : `${sx(i)},${sy(v)}`)).filter(Boolean).join(" ");
   const first = points[0], last = points[points.length - 1];
-  const fmt = (p: HistPoint) => (weighted ? p.top ?? "–" : `${p.volume}`);
+  const secs = !weighted && first.volumeKind === "seconds";
+  const fmt = (p: HistPoint) => (weighted ? p.top ?? "–" : secs ? `${p.volume}s` : `${p.volume}`);
   return (
     <div className="mt-2 border-t border-line pt-2">
-      <Label>{weighted ? "Top set" : "Total reps"}, weeks {first.week}–{last.week}</Label>
+      <Label>{weighted ? "Top set" : secs ? "Total time" : "Total reps"}, weeks {first.week}–{last.week}</Label>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 h-9 w-full" preserveAspectRatio="none" aria-hidden>
         <polyline points={pts} fill="none" stroke="#2B4C7E" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         {vals.map((v, i) => (v == null ? null : <circle key={i} cx={sx(i)} cy={sy(v)} r="2.5" fill="#2B4C7E" />))}
