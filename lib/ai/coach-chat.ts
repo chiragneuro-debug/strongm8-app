@@ -50,7 +50,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     {
       week_id: S("The draft week's id."),
       exercise_id: S("The exercise id from the draft."),
-      exercise_name: NS("New exercise name (from the library when swapping), or null."),
+      exercise_name: NS("New exercise name: must be an exact exercise-library name. Or null."),
       sets: { type: ["integer", "null"], description: "New sets, or null." },
       reps: NS("New reps, or null."),
       weight: NS("New weight, or null."),
@@ -165,9 +165,12 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const patch: Record<string, unknown> = {};
       if (input.exercise_name != null) {
         patch.exercise_name = String(input.exercise_name).trim();
-        const { data: lib } = await admin.from("exercise_library").select("id, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
-        patch.exercise_library_id = lib?.id ?? null;
-        if (lib?.video_url) patch.video_link = lib.video_url;
+        const { data: lib } = await admin.from("exercise_library").select("id, name, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
+        // Planned exercises always come from the library
+        if (!lib) return { text: `"${input.exercise_name}" isn't in Chirag's exercise library, so nothing changed. Use search_exercise_library and pick an exact name.` };
+        patch.exercise_name = lib.name;
+        patch.exercise_library_id = lib.id;
+        patch.video_link = lib.video_url ?? null;
       }
       if (input.sets != null) patch.prescribed_sets = Number(input.sets);
       if (input.reps != null) patch.prescribed_reps = String(input.reps);

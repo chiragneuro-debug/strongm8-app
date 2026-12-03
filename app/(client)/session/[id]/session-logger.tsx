@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
 import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
-import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
+import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
+import { exerciseSuggested } from "@/app/actions/suggest";
 import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
 import { Cooldown } from "@/components/program-blocks";
@@ -589,7 +590,7 @@ function ExerciseLogger({
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
-            How to
+            Exercise demo
           </a>
         )}
         <FormVideoButton
@@ -852,24 +853,42 @@ function CompleteSession({ done, total, marked, onMark }: { done: number; total:
 
 type LibraryItem = { id: string; name: string; pattern: string | null; video_url: string | null };
 
-// Add an exercise that isn't in the plan, with a clear warning first.
+// Add an exercise that isn't in the plan, with a clear warning first. Clients
+// pick from Chirag's exercise library; if theirs isn't there they can suggest
+// it: it's saved on this session only, and Chirag decides whether it joins the
+// library.
 function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; library: LibraryItem[]; count: number; onAdd: (ex: Exercise) => void }) {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<LibraryItem | null>(null);
+  const [suggest, setSuggest] = useState(false);
   const [sets, setSets] = useState("3");
-  const match = library.find((l) => l.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const choices = useMemo(() => library.filter((l) => l.pattern != null), [library]);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = words.length ? choices.filter((l) => words.every((w) => l.name.toLowerCase().includes(w))).slice(0, 8) : [];
+  const exact = choices.find((l) => l.name.trim().toLowerCase() === q.trim().toLowerCase());
+  const name = picked?.name ?? (suggest ? q.trim().replace(/\s+/g, " ") : "");
+
+  function reset() {
+    setQ("");
+    setPicked(null);
+    setSuggest(false);
+    setSets("3");
+    setOpen(false);
+  }
 
   function add() {
+    if (!name) return;
     const n = Math.max(1, Math.min(10, parseInt(sets, 10) || 1));
     const ex: Exercise = {
       id: crypto.randomUUID(),
-      pattern: match?.pattern ?? null,
-      exercise_name: match?.name ?? name.trim(),
+      pattern: picked?.pattern ?? null,
+      exercise_name: name,
       prescribed_sets: n,
       prescribed_reps: null,
       prescribed_weight: null,
       prescribed_rest: null,
-      video_link: match?.video_url ?? null,
+      video_link: picked?.video_url ?? null,
       instructions: null,
       coach_suggestion: null,
       record_video: false,
@@ -877,19 +896,20 @@ function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; 
       order_index: 1000 + count,
       added_by_client: true,
     };
+    const key = `ex:${ex.id}`;
     saveRow(
       "exercise_prescriptions",
       {
         id: ex.id, session_id: sessionId, exercise_name: ex.exercise_name, pattern: ex.pattern, video_link: ex.video_link,
-        exercise_library_id: match?.id ?? null, prescribed_sets: n, order_index: ex.order_index, added_by_client: true,
+        exercise_library_id: picked?.id ?? null, prescribed_sets: n, order_index: ex.order_index, added_by_client: true,
       },
       "id",
-      `ex:${ex.id}`
+      key
     );
+    // A suggestion: tell Chirag once it has reached the server
+    if (!picked) flush().then(() => (pendingRow(key) === undefined ? exerciseSuggested(ex.id) : undefined)).catch(() => {});
     onAdd(ex);
-    setName("");
-    setSets("3");
-    setOpen(false);
+    reset();
   }
 
   if (!open) {
@@ -906,21 +926,48 @@ function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; 
         Chirag didn&apos;t recommend it for this session. Only add it if you actually did it. Extra exercises can make your weekly volume harder to
         compare, so they&apos;re left out of that comparison.
       </p>
-      <div className="mt-3 grid grid-cols-[1fr_4.5rem] gap-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-muted">Exercise</span>
-          <input
-            list="exercise-library"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Start typing…"
-            className="w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy"
-          />
-          <datalist id="exercise-library">
-            {library.map((l) => <option key={l.id} value={l.name} />)}
-          </datalist>
-        </label>
-        <label className="flex flex-col gap-1">
+
+      {picked || suggest ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-ink">{name}</p>
+            {suggest && <p className="text-xs text-[#9A5419]">Not in Chirag&apos;s library yet: he&apos;ll be asked to add it.</p>}
+          </div>
+          <button onClick={() => { setPicked(null); setSuggest(false); }} className="shrink-0 text-sm font-medium text-navy">Change</button>
+        </div>
+      ) : (
+        <div className="mt-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold text-muted">Find the exercise</span>
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="e.g. row, squat, curl"
+              className="w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy"
+            />
+          </label>
+          {matches.length > 0 && (
+            <ul className="mt-1 divide-y divide-line overflow-hidden rounded-lg border border-line bg-white">
+              {matches.map((l) => (
+                <li key={l.id}>
+                  <button onClick={() => setPicked(l)} className="w-full px-3 py-2 text-left text-sm text-ink">
+                    {l.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {q.trim().length >= 3 && !exact && (
+            <button onClick={() => setSuggest(true)} className="mt-2 text-left text-sm font-medium text-navy">
+              Can&apos;t find it? Add &ldquo;{q.trim()}&rdquo; as a new exercise
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3 flex items-end justify-between gap-3">
+        <label className="flex w-20 flex-col gap-1">
           <span className="text-xs font-semibold text-muted">Sets</span>
           <input
             inputMode="numeric"
@@ -929,12 +976,12 @@ function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; 
             className="w-full rounded-lg border border-line bg-white px-3 py-2 text-center text-base outline-none focus:border-navy"
           />
         </label>
-      </div>
-      <div className="mt-3 flex justify-end gap-3">
-        <button onClick={() => setOpen(false)} className="text-sm text-muted">Cancel</button>
-        <button onClick={add} disabled={!name.trim()} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-          Add anyway
-        </button>
+        <div className="flex gap-3">
+          <button onClick={reset} className="text-sm text-muted">Cancel</button>
+          <button onClick={add} disabled={!name} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+            Add anyway
+          </button>
+        </div>
       </div>
     </div>
   );

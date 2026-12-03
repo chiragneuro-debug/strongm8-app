@@ -18,7 +18,7 @@ import type { HistPoint } from "@/lib/exercise-history";
 import { videoKey } from "@/lib/video";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 
-type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
+type LibItem = { id: string; name: string; pattern: string | null; movement?: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
 
 const PATTERNS = ["Squat", "Hinge", "Lunge", "Push", "Press", "Vertical Pull", "Horizontal Pull", "Accessory", "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Plyometrics", "Rehab"];
@@ -93,6 +93,9 @@ export default function WeekEditor({
   const savedIds = useRef(idsOf(initial));
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
   const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
+  const libById = useMemo(() => new Map(library.map((l) => [l.id, l])), [library]);
+  // Library exercises for a pattern ("Accessory" covers upper and lower body)
+  const forPattern = (p: string | null) => library.filter((l) => !!p && l.pattern === p);
   const live = status === "live";
 
   // Live preview of green highlights vs last week
@@ -216,20 +219,32 @@ export default function WeekEditor({
       }),
     }));
 
+  // Exercises come from the library: its name, link and video
+  function pickLib(si: number, xi: number, lib: LibItem) {
+    editExercise(si, xi, { exercise_name: lib.name, exercise_library_id: lib.id, video_link: lib.video_url ?? null });
+  }
   function pickName(si: number, xi: number, name: string) {
     const lib = libByName.get(name.trim().toLowerCase());
+    if (lib) pickLib(si, xi, lib);
+  }
+  function changePattern(si: number, xi: number, pattern: string) {
     const cur = w.sessions[si].exercises[xi];
-    editExercise(si, xi, {
-      exercise_name: name,
-      exercise_library_id: lib?.id ?? null,
-      video_link: lib?.video_url && (!cur.video_link || cur.exercise_library_id) ? lib.video_url : cur.video_link,
-    });
+    const lib = cur.exercise_library_id ? libById.get(cur.exercise_library_id) : undefined;
+    // Keep the exercise if it fits the new pattern; otherwise choose again
+    const keep = !cur.exercise_name || (lib && lib.pattern === pattern);
+    editExercise(si, xi, keep ? { pattern } : { pattern, exercise_name: "", exercise_library_id: null, video_link: null });
   }
 
   // Problems that block approval
   const problems: string[] = [];
   if (!w.start_date) problems.push("Set the week's start date.");
   w.sessions.forEach((s) => s.exercises.forEach((e, i) => !e.exercise_name.trim() && problems.push(`${s.label}: exercise ${i + 1} (${e.pattern}) has no exercise chosen.`)));
+  w.sessions.forEach((s) =>
+    s.exercises.forEach((e, i) => {
+      if (e.exercise_name.trim() && !(e.exercise_library_id && libById.has(e.exercise_library_id)))
+        problems.push(`${s.label}: exercise ${i + 1} "${e.exercise_name}" isn't from the library. Pick it from the list (or add it to the library first).`);
+    })
+  );
   if (!w.schedule.some((d) => d.session_id)) problems.push("No sessions are scheduled on any day.");
   // Sessions in the plan that aren't on any day: the client's schedule won't show them
   const unscheduled = w.sessions.filter((x) => !w.schedule.some((d) => d.session_id === x.id)).map((x) => x.label);
@@ -526,19 +541,46 @@ export default function WeekEditor({
                         {e.superset ? `${e.superset}${s.exercises.slice(0, xi + 1).filter((x) => x.superset === e.superset).length}` : xi + 1}
                       </span>
                       <div className="w-32 md:w-40">
-                        <select aria-label="Pattern" className={inp} value={e.pattern ?? ""} onChange={(ev) => editExercise(si, xi, { pattern: ev.target.value })}>
+                        <select aria-label="Pattern" className={inp} value={e.pattern ?? ""} onChange={(ev) => changePattern(si, xi, ev.target.value)}>
+                          {!e.pattern && <option value="">Pattern</option>}
                           {[e.pattern, ...PATTERNS].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => <option key={x!}>{x}</option>)}
                         </select>
                       </div>
                       <div className="order-last basis-full md:order-none md:basis-0 md:flex-1">
-                        <input
-                          aria-label="Exercise"
-                          className={`${inp} ${!e.exercise_name ? "border-amber" : ""}`}
-                          list={`lib-${e.pattern?.replace(/\s/g, "")}`}
-                          value={e.exercise_name}
-                          placeholder={`Choose a ${e.pattern ?? ""} exercise`}
-                          onChange={(ev) => pickName(si, xi, ev.target.value)}
-                        />
+                        {(() => {
+                          const opts = forPattern(e.pattern);
+                          const cur = e.exercise_library_id ? libById.get(e.exercise_library_id) : undefined;
+                          const value = cur ? cur.id : e.exercise_name ? "__unlisted" : "";
+                          // Accessories: upper and lower body in their own groups
+                          const groups = e.pattern === "Accessory"
+                            ? (["Upper Body Accessory", "Lower Body Accessory"] as const).map((g) => [g.replace(" Accessory", ""), opts.filter((l) => l.movement === g)] as const)
+                                .concat([["Other", opts.filter((l) => !l.movement?.endsWith("Accessory"))] as const])
+                            : [["", opts] as const];
+                          return (
+                            <select
+                              aria-label="Exercise"
+                              className={`${inp} ${!cur ? "border-amber" : ""}`}
+                              value={value}
+                              onChange={(ev) => {
+                                const lib = libById.get(ev.target.value);
+                                if (lib) pickLib(si, xi, lib);
+                              }}
+                            >
+                              <option value="" disabled>{e.pattern ? `Choose ${/^[AEIOU]/i.test(e.pattern) ? "an" : "a"} ${e.pattern} exercise (${opts.length})` : "Pick a pattern first"}</option>
+                              {value === "__unlisted" && <option value="__unlisted">{e.exercise_name} (not in the library)</option>}
+                              {cur && !opts.includes(cur) && <option value={cur.id}>{cur.name}</option>}
+                              {groups.map(([label, list]) =>
+                                !list.length ? null : label ? (
+                                  <optgroup key={label} label={label}>
+                                    {list.map((l) => <option key={l.id} value={l.id}>{l.name}{l.video_url ? "" : " (no video)"}</option>)}
+                                  </optgroup>
+                                ) : (
+                                  list.map((l) => <option key={l.id} value={l.id}>{l.name}{l.video_url ? "" : " (no video)"}</option>)
+                                )
+                              )}
+                            </select>
+                          );
+                        })()}
                       </div>
                       <div className="ml-auto flex shrink-0 items-center text-muted">
                         {e.exercise_name && history[videoKey(e.exercise_name)]?.length ? (
@@ -765,17 +807,12 @@ export default function WeekEditor({
           ))}
         </div>
 
-        {/* Exercise name suggestions, filtered by pattern */}
-        {Array.from(new Set([...PATTERNS, "Mobility"])).map((p) => (
-          <datalist key={p} id={`lib-${p.replace(/\s/g, "")}`}>
-            {library
-              .filter((l) => (l.pattern ?? "") === p)
-              .concat(p === "Mobility" ? [] : library.filter((l) => (l.pattern ?? "") !== p && l.pattern !== "Mobility"))
-              .map((l) => (
-                <option key={l.id} value={l.name}>{l.video_url ? "▶ " : ""}{l.pattern}</option>
-              ))}
-          </datalist>
-        ))}
+        {/* Mobility drill suggestions */}
+        <datalist id="lib-Mobility">
+          {library.filter((l) => l.pattern === "Mobility" || l.pattern === "Rehab").map((l) => (
+            <option key={l.id} value={l.name}>{l.video_url ? "▶ " : ""}{l.pattern}</option>
+          ))}
+        </datalist>
 
         {noVideo.length > 0 && (
           <p className="text-xs text-muted">No video link yet: {Array.from(new Set(noVideo)).join(", ")}.</p>

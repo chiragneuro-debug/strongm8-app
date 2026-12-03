@@ -329,6 +329,10 @@ on conflict (client_id, log_date) do update set calories = excluded.calories, pr
         w("""insert into public.goal_entries (client_id, description, horizon, category, order_index, status, evidence)
 select (select client_id from _imp), v.d::text, v.h::text, v.c::text, v.o::int, 'In progress', 'Imported from the Goals tab' from (values\n""" + values(grows) + ") v(d, h, c, o);")
     w(f"update public.clients set current_week = {latest}, phase = coalesce({q(last_phase)}, phase), updated_at = now() where id = (select client_id from _imp);")
+    # Every imported exercise takes the library's name, link and video where the
+    # name matches (migration 0024); the rest show under "Needs a decision" on
+    # the Library page for Chirag to link or add.
+    w("select public.link_to_library();")
     w("commit;")
 
     counts = {

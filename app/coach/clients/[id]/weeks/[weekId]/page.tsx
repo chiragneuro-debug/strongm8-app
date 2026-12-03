@@ -18,7 +18,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const prevWeek = prevRow ? await getFullWeek(prevRow.id) : null;
 
   const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }] = await Promise.all([
-    supabase.from("exercise_library").select("id, name, pattern, video_url, library_tab").order("name"),
+    supabase.from("exercise_library").select("id, name, pattern, movement, video_url, library_tab").order("name"),
     supabase.from("coach_notes").select("id, body").eq("week_id", week.id).eq("kind", "suggestion").is("resolved_at", null),
     week.template_id ? supabase.from("templates").select("name").eq("id", week.template_id).maybeSingle() : Promise.resolve({ data: null }),
     (() => {

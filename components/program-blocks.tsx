@@ -62,7 +62,7 @@ export function ExerciseItem({ ex, index, label, logged }: { ex: Exercise; index
       <div className="mt-1.5 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
-            How to
+            Exercise demo
           </a>
         )}
       </div>

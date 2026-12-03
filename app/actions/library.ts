@@ -15,6 +15,8 @@ export type LibraryInput = {
   measure: "reps" | "duration";
   video_url: string | null;
   notes: string | null;
+  /** Adding a name from "Needs a decision": link every planned exercise with this loose name to it */
+  linkKey?: string | null;
 };
 
 export async function saveLibraryExercise(input: LibraryInput): Promise<LibraryRow> {
@@ -46,6 +48,10 @@ export async function saveLibraryExercise(input: LibraryInput): Promise<LibraryR
     if (res.error.code === "23505") throw new Error(`"${name}" is already in the library.`);
     throw new Error(res.error.message);
   }
+  if (input.linkKey) {
+    const { error } = await sb.rpc("map_exercise_name", { p_key: input.linkKey, p_library_id: (res.data as LibraryRow).id });
+    if (error) throw new Error(`Added, but couldn't link the planned exercises: ${error.message}`);
+  }
   revalidatePath("/coach/library");
   return res.data as LibraryRow;
 }
@@ -59,6 +65,27 @@ export async function deleteLibraryExercise(id: string): Promise<void> {
   if (viewer?.role !== "coach") throw new Error("Please sign in again.");
   const sb = createClient();
   const { error } = await sb.from("exercise_library").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/coach/library");
+}
+
+/** "Same as …": every planned exercise with this loose name becomes the library exercise. */
+export async function mapExerciseName(key: string, libraryId: string): Promise<number> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Please sign in again.");
+  const sb = createClient();
+  const { data, error } = await sb.rpc("map_exercise_name", { p_key: key, p_library_id: libraryId });
+  if (error) throw new Error(error.message);
+  revalidatePath("/coach/library");
+  return (data as number) ?? 0;
+}
+
+/** "Ignore": keep this name out of the library and stop asking about it. */
+export async function ignoreExerciseName(key: string, name: string): Promise<void> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Please sign in again.");
+  const sb = createClient();
+  const { error } = await sb.from("exercise_name_reviews").upsert({ key, name, decision: "ignored", decided_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
   revalidatePath("/coach/library");
 }

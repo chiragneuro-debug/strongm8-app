@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { deleteLibraryExercise, saveLibraryExercise, type LibraryInput } from "@/app/actions/library";
+import { deleteLibraryExercise, ignoreExerciseName, mapExerciseName, saveLibraryExercise, type LibraryInput } from "@/app/actions/library";
 import { EQUIPMENT, MOVEMENTS, movementMatches, titleCase, type LibraryRow } from "@/lib/library";
 
 const inp = "w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy md:text-sm";
@@ -11,8 +11,22 @@ const CHIPS = [
   "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Mobility", "Plyometrics", "Rehab", "Technique",
 ];
 
-export default function LibraryList({ rows: initial, uses }: { rows: LibraryRow[]; uses: Record<string, number> }) {
+/** An exercise name used in clients' weeks that isn't in the library */
+export type Unlisted = { key: string; name: string; times: number; clients: string[]; suggested: boolean; pattern: string | null };
+
+export default function LibraryList({
+  rows: initial,
+  uses,
+  unlisted: initialUnlisted = [],
+  openReview = false,
+}: {
+  rows: LibraryRow[];
+  uses: Record<string, number>;
+  unlisted?: Unlisted[];
+  openReview?: boolean;
+}) {
   const [rows, setRows] = useState(initial);
+  const [unlisted, setUnlisted] = useState(initialUnlisted);
   const [q, setQ] = useState("");
   const [movement, setMovement] = useState<string | null>(null);
   const [equipment, setEquipment] = useState("");
@@ -49,6 +63,19 @@ export default function LibraryList({ rows: initial, uses }: { rows: LibraryRow[
 
   return (
     <div className="flex flex-col gap-3">
+      {unlisted.length > 0 && (
+        <Review
+          items={unlisted}
+          rows={rows}
+          open={openReview}
+          onDone={(key, msg, added) => {
+            setUnlisted((u) => u.filter((x) => x.key !== key));
+            if (added) setRows((rs) => [...rs, added].sort((a, b) => a.name.localeCompare(b.name)));
+            setFlash(msg);
+            setTimeout(() => setFlash(null), 3000);
+          }}
+        />
+      )}
       <div className="flex gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${rows.length} exercises`} className={inp} aria-label="Search exercises" />
         <button onClick={() => setEditing("new")} className="shrink-0 rounded-lg bg-navy px-3 text-sm font-semibold text-white">
@@ -146,12 +173,14 @@ export default function LibraryList({ rows: initial, uses }: { rows: LibraryRow[
 function Editor({
   row,
   uses = 0,
+  linkKey = null,
   onCancel,
   onSaved,
   onDeleted,
 }: {
   row: LibraryRow;
   uses?: number;
+  linkKey?: string | null;
   onCancel: () => void;
   onSaved: (r: LibraryRow) => void;
   onDeleted?: () => void;
@@ -167,7 +196,7 @@ function Editor({
     setBusy(true);
     setErr(null);
     try {
-      onSaved(await saveLibraryExercise(f));
+      onSaved(await saveLibraryExercise({ ...f, linkKey }));
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -283,5 +312,133 @@ function Editor({
         </div>
       )}
     </div>
+  );
+}
+
+// Names in clients' weeks that aren't in the library: exercises clients added
+// while logging, and names from imported programs. Each one: add it, say which
+// library exercise it is, or ignore it.
+function Review({
+  items,
+  rows,
+  open: startOpen,
+  onDone,
+}: {
+  items: Unlisted[];
+  rows: LibraryRow[];
+  open: boolean;
+  onDone: (key: string, msg: string, added?: LibraryRow) => void;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const suggested = items.filter((i) => i.suggested).length;
+  return (
+    <section className="rounded-2xl border border-amber bg-amber-tint/60 p-3">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-2 text-left" aria-expanded={open}>
+        <span className="text-sm font-semibold text-ink">
+          Needs a decision: {items.length} name{items.length === 1 ? "" : "s"} not in the library
+          {suggested > 0 && <span className="ml-1.5 rounded-full bg-amber px-2 py-0.5 text-xs text-white">{suggested} from clients</span>}
+        </span>
+        <span className="text-sm font-medium text-[#9A5419]">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <>
+          <p className="mt-1 text-xs text-ink/70">
+            These are in clients&apos; weeks but not in your library: exercises clients added themselves, and names from imported programs. Clients only see
+            library exercises when they add one, so nothing here is added until you say so.
+          </p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {items.map((it) => (
+              <ReviewItem key={it.key} it={it} rows={rows} onDone={onDone} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ReviewItem({ it, rows, onDone }: { it: Unlisted; rows: LibraryRow[]; onDone: (key: string, msg: string, added?: LibraryRow) => void }) {
+  const [mode, setMode] = useState<null | "add" | "same">(null);
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const target = rows.find((r) => r.name.toLowerCase() === pick.trim().toLowerCase());
+
+  async function act(fn: () => Promise<string>) {
+    setBusy(true);
+    setErr(null);
+    try {
+      onDone(it.key, await fn());
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const guess = (MOVEMENTS as readonly string[]).includes(it.pattern ?? "") ? it.pattern : null;
+  return (
+    <li className="rounded-xl border border-line bg-white p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="text-sm font-semibold text-ink">
+          {it.name}
+          {it.suggested && <span className="ml-1.5 rounded-full bg-amber-tint px-2 py-0.5 text-xs font-medium text-[#9A5419]">Client suggestion</span>}
+        </p>
+        <p className="text-xs text-muted">
+          {it.times} time{it.times === 1 ? "" : "s"} · {it.clients.slice(0, 3).join(", ")}
+          {it.clients.length > 3 ? ` +${it.clients.length - 3}` : ""}
+        </p>
+      </div>
+      {mode === null && (
+        <div className="mt-2 flex flex-wrap gap-2 text-sm">
+          <button onClick={() => setMode("add")} className="rounded-lg bg-navy px-3 py-1.5 font-semibold text-white">Add to library</button>
+          <button onClick={() => setMode("same")} className="rounded-lg border border-navy px-3 py-1.5 font-medium text-navy">Same as…</button>
+          <button
+            onClick={() => act(async () => (await ignoreExerciseName(it.key, it.name), `Ignored "${it.name}"`))}
+            disabled={busy}
+            className="rounded-lg px-3 py-1.5 text-muted"
+          >
+            Ignore
+          </button>
+        </div>
+      )}
+      {mode === "same" && (
+        <div className="mt-2 flex flex-col gap-2">
+          <input
+            autoFocus
+            list="library-names"
+            className={inp}
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+            placeholder="Type to find the library exercise"
+            aria-label="Library exercise"
+          />
+          <datalist id="library-names">
+            {rows.map((r) => <option key={r.id} value={r.name}>{r.movement ?? ""}</option>)}
+          </datalist>
+          <p className="text-xs text-muted">Every &ldquo;{it.name}&rdquo; in clients&apos; weeks becomes {target ? <b>{target.name}</b> : "that exercise"}, with its video.</p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => target && act(async () => { const n = await mapExerciseName(it.key, target.id); return `${n} planned exercise${n === 1 ? "" : "s"} now use ${target.name}`; })}
+              disabled={busy || !target}
+              className="rounded-lg bg-navy px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {busy ? "Linking…" : "Link them"}
+            </button>
+            <button onClick={() => setMode(null)} className="rounded-lg px-3 py-1.5 text-sm text-muted">Cancel</button>
+          </div>
+        </div>
+      )}
+      {mode === "add" && (
+        <div className="mt-2">
+          <Editor
+            row={{ id: "", name: titleCase(it.name.replace(/\s*\(.*\)\s*$/, "")), movement: guess, equipment: [], measure: "reps", video_url: null, notes: null, pattern: null, library_tab: null }}
+            linkKey={it.key}
+            onCancel={() => setMode(null)}
+            onSaved={(r) => onDone(it.key, `Added ${r.name} and linked it in clients' weeks`, r)}
+          />
+        </div>
+      )}
+      {err && <p className="mt-1 text-sm text-red-700">{err}</p>}
+    </li>
   );
 }
