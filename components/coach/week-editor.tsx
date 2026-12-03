@@ -15,6 +15,8 @@ import type { WeekReview } from "@/lib/ai/tasks";
 import CheckinEditor from "@/components/coach/checkin-editor";
 import ExerciseHistory from "@/components/coach/exercise-history";
 import type { HistPoint } from "@/lib/exercise-history";
+import type { LastWeek } from "@/lib/last-week";
+import { CardioAside, CardioButton, ExerciseAside, LastWeekCard } from "@/components/coach/last-week";
 import { videoKey } from "@/lib/video";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 
@@ -54,6 +56,7 @@ export default function WeekEditor({
   history = {},
   historyWeeks = [],
   unit = "kg",
+  lastWeek = null,
 }: {
   clientId: string;
   clientName: string;
@@ -71,6 +74,8 @@ export default function WeekEditor({
   history?: Record<string, HistPoint[]>;
   historyWeeks?: number[];
   unit?: string;
+  /** What the client did in the last live week (panels beside each exercise and cardio row) */
+  lastWeek?: LastWeek | null;
 }) {
   const router = useRouter();
   const [w, setW] = useState<EditableWeek>(initial);
@@ -369,6 +374,8 @@ export default function WeekEditor({
       )}
 
       <div className="flex flex-col gap-4">
+        {lastWeek && <LastWeekCard lw={lastWeek} />}
+
         {/* Week details */}
         <Fold
           desktopOpen
@@ -535,7 +542,8 @@ export default function WeekEditor({
                 const p = new Set(preview.sessions[si]?.exercises[xi]?.progressed_fields ?? []);
                 const g = (f: string) => inpG(p.has(f));
                 return (
-                  <li key={e.id} className={`flex flex-col gap-2 px-4 py-3 ${e.superset ? "border-l-4 border-l-[#2F8F83]" : ""}`}>
+                  <li key={e.id} className={`px-4 py-3 ${lastWeek ? "lg:grid lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-4" : ""} ${e.superset ? "border-l-4 border-l-[#2F8F83]" : ""}`}>
+                  <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`text-center text-xs font-bold ${e.superset ? "w-7 rounded bg-[#E6F2F0] py-0.5 text-[#2F8F83]" : "w-5 text-muted"}`} title={e.superset ? `Superset ${e.superset}` : undefined}>
                         {e.superset ? `${e.superset}${s.exercises.slice(0, xi + 1).filter((x) => x.superset === e.superset).length}` : xi + 1}
@@ -583,8 +591,8 @@ export default function WeekEditor({
                         })()}
                       </div>
                       <div className="ml-auto flex shrink-0 items-center text-muted">
-                        {e.exercise_name && history[videoKey(e.exercise_name)]?.length ? (
-                          <ExerciseHistory name={e.exercise_name} points={history[videoKey(e.exercise_name)]} weeks={historyWeeks} unit={unit} />
+                        {e.exercise_name && (history[videoKey(e.exercise_name)]?.length || lastWeek?.exercises[videoKey(e.exercise_name)]) ? (
+                          <ExerciseHistory name={e.exercise_name} points={history[videoKey(e.exercise_name)] ?? []} weeks={historyWeeks} unit={unit} last={lastWeek?.exercises[videoKey(e.exercise_name)]} lastWeekNumber={lastWeek?.weekNumber} />
                         ) : null}
                         {e.video_link ? (
                           <a href={e.video_link} target="_blank" rel="noreferrer" className="px-1.5 py-1 md:px-2 text-navy" title={e.video_link} aria-label="Open video">▶</a>
@@ -664,6 +672,8 @@ export default function WeekEditor({
                         {e.superset && e.superset === s.exercises[xi + 1].superset ? `Superset ${e.superset} with the next · Unlink` : "⇅ Superset with the next exercise"}
                       </button>
                     )}
+                  </div>
+                  {lastWeek && <ExerciseAside entries={e.exercise_name ? lastWeek.exercises[videoKey(e.exercise_name)] : undefined} points={e.exercise_name ? history[videoKey(e.exercise_name)] : undefined} unit={unit} />}
                   </li>
                 );
               })}
@@ -703,9 +713,13 @@ export default function WeekEditor({
               const a = live ? undefined : aiFor(review?.cardio, c.id);
               const cChanges = a ? ([a.duration && a.duration !== c.duration && a.duration, a.intensity && a.intensity !== c.intensity && a.intensity].filter(Boolean) as string[]) : [];
               return (
-                <div key={c.id} className="flex flex-col gap-1">
-                <p className="text-xs font-bold text-[#2F8F83]">C{i + 1}</p>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto]">
+                <div key={c.id} className={lastWeek ? "lg:grid lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-4" : ""}>
+                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex items-center gap-1">
+                  <p className="text-xs font-bold text-[#2F8F83]">C{i + 1}</p>
+                  {lastWeek && <CardioButton mode={c.mode} entries={c.mode ? lastWeek.cardio[videoKey(c.mode)] : undefined} unplanned={lastWeek.unplannedCardio.filter((u) => c.mode && videoKey(u.mode) === videoKey(c.mode))} weekNumber={lastWeek.weekNumber} />}
+                </div>
+                <div className={`grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto] ${lastWeek ? "lg:grid-cols-[5rem_1.6fr_7rem_1fr_5rem_auto]" : ""}`}>
                   <select className={inp} value={c.day_number ?? ""} onChange={(e) => set({ day_number: e.target.value ? Number(e.target.value) : null })} aria-label="Day">
                     <option value="">Any day</option>
                     {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>Day {n}</option>)}
@@ -714,7 +728,7 @@ export default function WeekEditor({
                   <input className={inpG(p.has("duration"))} value={c.duration ?? ""} onChange={(e) => set({ duration: e.target.value || null })} placeholder="30 minutes" aria-label="Duration" />
                   <input className={inp} value={c.intensity ?? ""} onChange={(e) => set({ intensity: e.target.value || null })} placeholder="Zone 2" aria-label="Intensity" />
                   <input className={inp} value={c.work_rest ?? ""} onChange={(e) => set({ work_rest: e.target.value || null })} placeholder="Work:rest" aria-label="Work to rest" />
-                  <AutoTextarea className={inp} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
+                  <AutoTextarea className={`${inp} ${lastWeek ? "lg:order-last lg:col-span-full" : ""}`} value={c.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || null })} placeholder="Instructions" aria-label="Instructions" />
                   <button onClick={() => edit((d) => ({ ...d, cardio: d.cardio.filter((_, j) => j !== i) }))} className="col-span-2 justify-self-end px-2 text-sm text-muted md:col-span-1" aria-label="Remove cardio">✕</button>
                 </div>
                 {a && (
@@ -730,6 +744,8 @@ export default function WeekEditor({
                     onDismiss={() => mark(c.id, "dismissed")}
                   />
                 )}
+                </div>
+                {lastWeek && <CardioAside entries={c.mode ? lastWeek.cardio[videoKey(c.mode)] : undefined} unplanned={lastWeek.unplannedCardio.filter((u) => c.mode && videoKey(u.mode) === videoKey(c.mode))} />}
                 </div>
               );
             })}

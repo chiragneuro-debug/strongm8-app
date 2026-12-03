@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getCoachClient, getFullWeek, getProgram } from "@/lib/coach";
+import { getCoachClient, getFullWeek, getProgram, getTargets, getWeekLogs } from "@/lib/coach";
+import { buildLastWeek, weeklyWeights, type LastWeek } from "@/lib/last-week";
 import type { EditableWeek, PrevWeekForCompare } from "@/lib/program-actions";
 import WeekEditor from "@/components/coach/week-editor";
 import type { AiDraft } from "@/components/coach/ai";
@@ -40,6 +41,25 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const { data: histSets } = histIds.length
     ? await supabase.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds").in("exercise_prescription_id", histIds)
     : { data: [] };
+  // What the client did in the last live week, for the panels beside the editor
+  const lastRow = histWeeks[histWeeks.length - 1];
+  let lastWeek: LastWeek | null = null;
+  if (lastRow) {
+    const lastFull = prevWeek?.id === lastRow.id ? prevWeek : await getFullWeek(lastRow.id);
+    if (lastFull) {
+      const chartWeeks = weeks.filter((x) => x.status === "live" && x.week_number <= lastRow.week_number && x.start_date).slice(-8);
+      const from = chartWeeks[0]?.start_date;
+      const [logs, targets, { data: wRows }] = await Promise.all([
+        getWeekLogs(client.id, lastFull),
+        getTargets(client.id),
+        from
+          ? supabase.from("weight_logs").select("log_date, weight").eq("client_id", client.id).gte("log_date", from).order("log_date")
+          : Promise.resolve({ data: [] as { log_date: string; weight: number }[] }),
+      ]);
+      lastWeek = buildLastWeek(lastFull, logs, targets as LastWeek["targets"], weeklyWeights(chartWeeks, (wRows ?? []) as { log_date: string; weight: number }[]), client.weight_unit ?? "kg");
+    }
+  }
+
   const history = exerciseHistory(
     histWeeks.map((x) => ({ week_number: x.week_number, exercises: hs.filter((s) => s.week_id === x.id).flatMap((s) => s.exercise_prescriptions) })),
     (histSets ?? []) as Parameters<typeof exerciseHistory>[1],
@@ -103,6 +123,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         history={history}
         historyWeeks={histWeeks.map((x) => x.week_number)}
         unit={client.weight_unit}
+        lastWeek={lastWeek}
       />
     </>
   );

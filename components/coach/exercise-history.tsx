@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LineChart } from "@/components/charts";
 import type { HistPoint } from "@/lib/exercise-history";
+import type { LastExercise } from "@/lib/last-week";
+import { LastExerciseSets } from "@/components/coach/last-week";
 
 /** "History" button on an exercise in the week editor, opening a swipeable sheet of its last 4 weeks. */
-export default function ExerciseHistory({ name, points, weeks, unit }: { name: string; points: HistPoint[]; weeks: number[]; unit: string }) {
+export default function ExerciseHistory({ name, points, weeks, unit, last, lastWeekNumber }: { name: string; points: HistPoint[]; weeks: number[]; unit: string; last?: LastExercise[]; lastWeekNumber?: number }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const strip = useRef<HTMLDivElement>(null);
@@ -54,17 +56,25 @@ export default function ExerciseHistory({ name, points, weeks, unit }: { name: s
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 md:items-center" onClick={() => setOpen(false)}>
-          <div role="dialog" aria-label={`${name}: last 4 weeks`} className="w-full max-w-md rounded-t-3xl bg-white p-4 pb-6 md:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label={`${name}: last 4 weeks`} className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 md:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-semibold text-ink">{name}</p>
                 <p className="text-xs text-muted">
-                  {points.length ? `Weeks ${points[0].week}–${points[points.length - 1].week}` : `Weeks ${weeks[0]}–${weeks[weeks.length - 1]}`} · swipe for more
+                  {points.length ? `Weeks ${points[0].week}–${points[points.length - 1].week} · swipe for more` : "No earlier weeks logged"}
                 </p>
               </div>
               <button onClick={() => setOpen(false)} className="text-sm text-muted" aria-label="Close">✕</button>
             </div>
 
+            {last && (
+              <div className="mb-3 rounded-xl bg-paper p-3">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Last week{lastWeekNumber ? ` (Week ${lastWeekNumber})` : ""}</p>
+                <LastExerciseSets entries={last} />
+              </div>
+            )}
+
+            {points.length > 0 && (<>
             <div
               ref={strip}
               onScroll={(e) => setPage(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
@@ -100,6 +110,7 @@ export default function ExerciseHistory({ name, points, weeks, unit }: { name: s
                 </li>
               ))}
             </ul>
+            </>)}
           </div>
         </div>,
         document.body
