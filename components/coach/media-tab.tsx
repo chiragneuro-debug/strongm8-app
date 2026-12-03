@@ -39,7 +39,7 @@ export default async function MediaTab({ clientId }: { clientId: string }) {
                       {x.duration_seconds ? ` · ${Math.round(x.duration_seconds)}s` : ""}
                     </p>
                   </div>
-                  {x.reviewed_at ? <Pill tone="muted">Reviewed</Pill> : <Pill tone="amber">To review</Pill>}
+                  {x.form_verdict === "approved" ? <Pill tone="done">✓ Form correct</Pill> : x.form_verdict === "needs_work" ? <Pill tone="amber">Needs improvement</Pill> : x.reviewed_at ? <Pill tone="muted">Reviewed</Pill> : <Pill tone="amber">To review</Pill>}
                 </Link>
               </li>
             ))}

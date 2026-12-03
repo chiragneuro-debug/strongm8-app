@@ -18,6 +18,7 @@ import type { HistPoint } from "@/lib/exercise-history";
 import type { LastWeek } from "@/lib/last-week";
 import { CardioAside, CardioButton, ExerciseAside, LastWeekCard } from "@/components/coach/last-week";
 import { videoKey } from "@/lib/video";
+import { REASON_LABEL, videoRequest, type FormStatus, type VideoReason } from "@/lib/form-checks";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 
 type LibItem = { id: string; name: string; pattern: string | null; movement?: string | null; video_url: string | null; library_tab: string | null };
@@ -30,6 +31,18 @@ const inp = `${base} bg-white`;
 // Same input, light green when the value was progressed vs last week
 const inpG = (progressed: boolean) => `${base} ${progressed ? "bg-progressed" : "bg-white"}`;
 const uuid = () => crypto.randomUUID();
+
+/** The coach's view of an exercise's form check: why a video is asked for, and its latest review. */
+function FormStatusLine({ status, reason }: { status: FormStatus | undefined; reason: VideoReason | null | undefined }) {
+  if (!status && !reason) return null;
+  return (
+    <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+      {reason && <span className="font-medium text-[#9A5419]">🎥 Video asked: {REASON_LABEL[reason]}</span>}
+      {status?.verdict === "approved" && <span className="font-medium text-done">✓ Form approved{status.week ? ` in Week ${status.week}` : ""}</span>}
+      {status?.verdict === "needs_work" && <span className="font-medium text-[#9A5419]">⚠️ Form needs improvement{status.note ? `: ${status.note}` : ""}{status.week ? ` (Week ${status.week})` : ""}</span>}
+    </p>
+  );
+}
 
 function blankExercise(order: number, pattern = "Accessory"): Exercise {
   return {
@@ -57,10 +70,16 @@ export default function WeekEditor({
   historyWeeks = [],
   unit = "kg",
   lastWeek = null,
+  forms = {},
+  doneBefore = [],
 }: {
   clientId: string;
   clientName: string;
   status: "draft" | "pending_approval" | "live";
+  /** Each exercise's latest form review, by loose name (lib/form-checks) */
+  forms?: Record<string, FormStatus>;
+  /** Loose names of exercises in earlier weeks: anything else is new and asks for a video */
+  doneBefore?: string[];
   templateName: string | null;
   templateWeek: number | null;
   initial: EditableWeek;
@@ -226,7 +245,10 @@ export default function WeekEditor({
 
   // Exercises come from the library: its name, link and video
   function pickLib(si: number, xi: number, lib: LibItem) {
-    editExercise(si, xi, { exercise_name: lib.name, exercise_library_id: lib.id, video_link: lib.video_url ?? null });
+    // Rule 1 (and the rest): a new exercise asks for a video; an approved one doesn't
+    const k = videoKey(lib.name);
+    const reason = videoRequest({ isNew: !doneBefore.includes(k), flagged: false, status: forms[k], asOf: w.start_date ?? new Date().toISOString().slice(0, 10) });
+    editExercise(si, xi, { exercise_name: lib.name, exercise_library_id: lib.id, video_link: lib.video_url ?? null, record_video: !!reason, video_reason: reason });
   }
   function pickName(si: number, xi: number, name: string) {
     const lib = libByName.get(name.trim().toLowerCase());
@@ -618,10 +640,11 @@ export default function WeekEditor({
                       <AutoTextarea aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
                       <input aria-label="Video link" className={inp} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
                       <label className="flex items-center gap-1.5 text-xs text-muted">
-                        <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked })} />
+                        <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked, video_reason: ev.target.checked ? e.video_reason ?? null : null })} />
                         Ask for a video
                       </label>
                     </div>
+                    <FormStatusLine status={e.exercise_name ? forms[videoKey(e.exercise_name)] : undefined} reason={e.record_video ? (e.video_reason as VideoReason | null | undefined) : null} />
                     {e.coach_suggestion && (
                       <p className="flex items-start justify-between gap-3 rounded-md bg-amber-tint px-2 py-1 text-xs text-ink">
                         <span><b>Suggestion:</b> {e.coach_suggestion}</span>

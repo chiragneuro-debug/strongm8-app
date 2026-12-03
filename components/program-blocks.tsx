@@ -1,3 +1,4 @@
+import { formLine } from "@/lib/form-checks";
 import Link from "next/link";
 import { exerciseLabels, fmtReps, fmtTarget, setTargets, variesBySet } from "@/lib/logging";
 import type { Cardio, Exercise, Mobility, Session } from "@/lib/program";
@@ -54,11 +55,7 @@ export function ExerciseItem({ ex, index, label, logged }: { ex: Exercise; index
         </ol>
       )}
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
-      {ex.record_video && (
-        <p className="mt-1.5 rounded-lg border-l-4 border-amber bg-amber-tint px-3 py-1.5 text-sm font-medium text-[#9A5419]">
-          🎥 Chirag has asked you to record this exercise.
-        </p>
-      )}
+      <FormLine ex={ex} />
       <div className="mt-1.5 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
@@ -67,6 +64,19 @@ export function ExerciseItem({ ex, index, label, logged }: { ex: Exercise; index
         )}
       </div>
     </li>
+  );
+}
+
+/** The exercise's form check: a video request (and why), "needs improvement", or "approved in Week N". */
+export function FormLine({ ex, compact = true }: { ex: Exercise; compact?: boolean }) {
+  const line = formLine(ex, ex.form);
+  if (!line) return null;
+  if (line.kind === "approved") return <p className="mt-1.5 text-xs font-semibold text-done">{line.text}</p>;
+  return (
+    <p className={`mt-1.5 rounded-lg border-l-4 border-amber bg-amber-tint px-3 ${compact ? "py-1.5" : "py-2"} text-sm font-medium text-[#9A5419]`}>
+      {line.kind === "ask" ? "🎥 " : "⚠️ "}
+      {line.text}
+    </p>
   );
 }
 

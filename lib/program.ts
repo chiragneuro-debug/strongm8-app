@@ -1,6 +1,7 @@
+import { formStatuses, type FormStatus } from "@/lib/form-checks";
 import { createClient } from "@/lib/supabase/server";
 import { fmtReps, type SetTarget } from "@/lib/logging";
-import { libraryVideos, withVideo } from "@/lib/video";
+import { libraryVideos, videoKey, withVideo } from "@/lib/video";
 
 export type Exercise = {
   id: string;
@@ -14,6 +15,10 @@ export type Exercise = {
   instructions: string | null;
   coach_suggestion: string | null;
   record_video: boolean;
+  /** Why a video is asked for: new / flagged / needs_work / due (lib/form-checks) */
+  video_reason?: string | null;
+  /** The exercise's latest form review (filled in when loaded for the client) */
+  form?: FormStatus;
   progressed_fields: string[];
   order_index: number;
   added_by_client?: boolean;
@@ -95,11 +100,11 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
   if (!week) return null;
   delete (week as { programs?: unknown }).programs;
 
-  const [sessions, schedule, cardio, mobility, library] = await Promise.all([
+  const [sessions, schedule, cardio, mobility, library, forms] = await Promise.all([
     supabase
       .from("sessions")
       .select(
-        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
+        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
       )
       .eq("week_id", week.id),
     supabase.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", week.id),
@@ -112,13 +117,14 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
       .select("id, set_label, set_note, exercise_name, sets, reps, video_link, progressed_fields, order_index")
       .eq("week_id", week.id),
     supabase.from("exercise_library").select("name, video_url").not("video_url", "is", null),
+    formStatuses(supabase, clientId),
   ]);
   // An exercise with no link of its own gets the library's video
   const videos = libraryVideos((library.data ?? []) as { name: string; video_url: string | null }[]);
 
   const sessionRows = ((sessions.data ?? []) as unknown as Session[])
     // The plan is the coach's: exercises a client added while logging only show on the session screen
-    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).map((e) => withVideo(e, videos)).sort(byOrder) }))
+    .map((s) => ({ ...s, exercise_prescriptions: s.exercise_prescriptions.filter((e) => !e.added_by_client).map((e) => ({ ...withVideo(e, videos), form: forms[videoKey(e.exercise_name)] })).sort(byOrder) }))
     .sort(byOrder);
 
   return {

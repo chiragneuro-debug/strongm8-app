@@ -10,7 +10,9 @@ import {
   clientReps, defaultSessionDays, progressedFields, progressedSimple, templateSlot,
   type TemplateStructure,
 } from "@/lib/progression";
-import { addDays, copyExtras, draftNextWeek, loadWeek, must, nextWeekNumber, uuid, type Ex, type SB } from "@/lib/week-draft";
+import { mentions, videoRequest } from "@/lib/form-checks";
+import { videoKey } from "@/lib/video";
+import { addDays, copyExtras, draftNextWeek, formCheckInputs, loadWeek, must, nextWeekNumber, uuid, type Ex, type SB } from "@/lib/week-draft";
 
 // ---------------------------------------------------------------------------
 // New 4-week block from a template
@@ -48,6 +50,15 @@ export async function createBlockFromTemplate(clientId: string, templateId: stri
     template_id: tpl.id, template_week: 1,
   }));
 
+  // Form checks for exercises carried over (blank slots get them when Chirag picks the exercise)
+  const video = prev ? await formCheckInputs(sb, program.id, prev.week.id, prev.week.start_date as string | null, prev.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id))) : null;
+  const asOf = startDate ?? new Date().toISOString().slice(0, 10);
+  const reasonFor = (name: string) => {
+    if (!name) return null;
+    const k = videoKey(name);
+    return videoRequest({ isNew: !video?.seen.has(k), flagged: !!video?.texts.some((t) => mentions(t, name)), status: video?.statuses[k], asOf });
+  };
+
   const sessionIds: string[] = [];
   for (const [si, ts] of wk1.sessions.entries()) {
     const sid = uuid();
@@ -70,7 +81,12 @@ export async function createBlockFromTemplate(clientId: string, templateId: stri
         exercise_library_id: carry?.exercise_library_id ?? null, video_link: carry?.video_link ?? null,
         instructions: carry?.instructions ?? null, prescribed_weight: carry?.prescribed_weight ?? null,
         prescribed_sets: parseInt(slot.sets, 10) || null, prescribed_reps: clientReps(slot.reps), prescribed_rest: slot.rest,
-        record_video: true, progressed_fields: [],
+        ...(() => {
+          const flaggedSet = !!carry && !!video?.flaggedIds.has(carry.id);
+          const r = flaggedSet ? "flagged" : reasonFor(carry?.exercise_name ?? "");
+          return { record_video: carry ? !!r : true, video_reason: carry ? r : null };
+        })(),
+        progressed_fields: [],
       };
     });
     must(await sb.from("exercise_prescriptions").insert(rows));

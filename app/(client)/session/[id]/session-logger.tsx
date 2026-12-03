@@ -8,6 +8,8 @@ import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { exerciseSuggested } from "@/app/actions/suggest";
 import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
+import { FormLine } from "@/components/program-blocks";
+import { approvedNoVideoNeeded, formLine } from "@/lib/form-checks";
 import VideoPicker, { type PickerExercise } from "@/components/video-picker";
 import { Cooldown } from "@/components/program-blocks";
 
@@ -302,8 +304,8 @@ function ExerciseLogger({
 
   const [rows, setRows] = useState<Draft[]>(initial);
   useEffect(() => {
-    onVideoInfo?.({ id: ex.id, name: ex.exercise_name, sets: rows, unit, timed });
-  }, [rows, unit, timed, ex.id, ex.exercise_name, onVideoInfo]);
+    onVideoInfo?.({ id: ex.id, name: ex.exercise_name, sets: rows, unit, timed, approved: approvedNoVideoNeeded(ex, ex.form) });
+  }, [rows, unit, timed, ex, onVideoInfo]);
 
   // Warm-up sets: Chirag's planned ones plus any the client adds. Not counted
   // as sets, and kept out of volume and progress.
@@ -669,11 +671,7 @@ function ExerciseLogger({
       )}
       <RestChooser open={restOpen} setOpen={setRestOpen} mine={myRest} plan={planRest} planText={ex.prescribed_rest} onChoose={chooseRest} />
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
-      {ex.record_video && (
-        <p className="mt-2 rounded-lg border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm font-medium text-[#9A5419]">
-          🎥 Chirag has asked you to record this exercise. Film one set and send it with “Record a video” below.
-        </p>
-      )}
+      <FormLine ex={ex} compact={false} />
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
@@ -687,7 +685,8 @@ function ExerciseLogger({
           sets={rows}
           unit={unit}
           timed={timed}
-          highlight={ex.record_video}
+          highlight={formLine(ex, ex.form)?.kind === "ask"}
+          approvedWeek={approvedNoVideoNeeded(ex, ex.form)}
         />
       </div>
 

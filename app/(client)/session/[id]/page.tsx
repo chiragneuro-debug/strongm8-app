@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Session } from "@/lib/program";
 import type { LoggedSet, LoggedWarmup } from "@/lib/logging";
 import SessionLogger from "./session-logger";
-import { libraryVideos, withVideo } from "@/lib/video";
+import { libraryVideos, videoKey, withVideo } from "@/lib/video";
+import { formStatuses } from "@/lib/form-checks";
 
 export default async function SessionPage({ params }: { params: { id: string } }) {
   const { client } = await requireClient();
@@ -15,7 +16,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const { data } = await supabase
     .from("sessions")
     .select(
-      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
+      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
     )
     .eq("id", params.id)
     .maybeSingle();
@@ -43,7 +44,8 @@ export default async function SessionPage({ params }: { params: { id: string } }
 
   // An exercise with no link of its own gets the library's video
   const videos = libraryVideos((library ?? []) as { name: string; video_url: string | null }[]);
-  const exercises = sorted.map((e) => withVideo(e, videos));
+  const forms = await formStatuses(supabase, client.id);
+  const exercises = sorted.map((e) => ({ ...withVideo(e, videos), form: forms[videoKey(e.exercise_name)] }));
 
   // Most recent previous session's sets, per exercise name
   const lastTime: Record<string, LoggedSet[]> = {};

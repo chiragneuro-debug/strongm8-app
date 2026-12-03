@@ -60,9 +60,7 @@ export async function sendMessage(input: { clientId?: string; body?: string; med
     .select(MSG_COLS)
     .single();
   if (error) throw new Error(error.message);
-  if (role === "coach" && input.replyToMediaId) {
-    await sb.from("media_uploads").update({ reviewed_at: new Date().toISOString() }).eq("id", input.replyToMediaId).is("reviewed_at", null);
-  }
+  // (Replying no longer marks a form video reviewed: Chirag gives it a verdict, see setFormReview)
   const text = body ? preview(body) : role === "coach" ? "Sent you a photo or video" : "Sent a photo or video";
   await safely(() =>
     notifyOtherSide(role, clientId, name, input.replyToMediaId ? `About your video: ${text}` : text, {
@@ -169,8 +167,49 @@ export async function setReviewed(mediaId: string, reviewed: boolean) {
   const viewer = await getViewer();
   if (viewer?.role !== "coach") throw new Error("Coach only.");
   const sb = createClient();
-  const { error } = await sb.from("media_uploads").update({ reviewed_at: reviewed ? new Date().toISOString() : null }).eq("id", mediaId);
+  const { error } = await sb
+    .from("media_uploads")
+    .update(reviewed ? { reviewed_at: new Date().toISOString() } : { reviewed_at: null, form_verdict: null, form_note: null, form_week: null })
+    .eq("id", mediaId);
   if (error) throw new Error(error.message);
+}
+
+/**
+ * Chirag's verdict on a form video: the form is correct, or it needs
+ * improvement (with a note). The exercise's status shows on the client's plan
+ * and on his drafts; a "needs improvement" note also goes to the client in
+ * Chat as a reply about the video.
+ */
+export async function setFormReview(mediaId: string, verdict: "approved" | "needs_work", note?: string) {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Coach only.");
+  const sb = createClient();
+  const { data: m } = await sb.from("media_uploads").select("client_id, caption, exercise_prescription_id").eq("id", mediaId).single();
+  if (!m) throw new Error("Video not found.");
+  let exercise: string | null = null;
+  let week: number | null = null;
+  if (m.exercise_prescription_id) {
+    const { data: ex } = await sb.from("exercise_prescriptions").select("exercise_name, sessions ( weeks ( week_number ) )").eq("id", m.exercise_prescription_id).maybeSingle();
+    const e = ex as unknown as { exercise_name: string; sessions: { weeks: { week_number: number } | null } | null } | null;
+    exercise = e?.exercise_name ?? null;
+    week = e?.sessions?.weeks?.week_number ?? null;
+  }
+  // A video sent without an exercise: its caption starts with the exercise name ("Goblet Squat · Set 2 …")
+  exercise ??= (m.caption as string | null)?.split(" · ")[0]?.trim() || null;
+  if (!exercise) throw new Error("This video isn't linked to an exercise, so it can't be approved for one.");
+  if (week == null) {
+    const { data: c } = await sb.from("clients").select("current_week").eq("id", m.client_id).single();
+    week = (c?.current_week as number | null) ?? null;
+  }
+  const text = note?.trim() || null;
+  const { error } = await sb
+    .from("media_uploads")
+    .update({ reviewed_at: new Date().toISOString(), form_verdict: verdict, form_note: verdict === "needs_work" ? text : null, form_exercise: exercise, form_week: week })
+    .eq("id", mediaId);
+  if (error) throw new Error(error.message);
+  let message: MessageRow | null = null;
+  if (verdict === "needs_work" && text) message = await sendMessage({ clientId: m.client_id as string, body: `Form needs improvement: ${text}`, replyToMediaId: mediaId });
+  return { exercise, week, message };
 }
 
 export async function deleteMedia(mediaId: string) {

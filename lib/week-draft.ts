@@ -3,6 +3,8 @@
 // so it takes whichever Supabase client the caller has. Every new week starts
 // as a DRAFT: clients only see a week once the coach approves it.
 
+import { formStatuses, isProblem, mentions, problemSentences, videoRequest } from "@/lib/form-checks";
+import { videoKey } from "@/lib/video";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   clientReps, progressedFields, templateSlot, twoForTwo, topOfRange,
@@ -26,12 +28,12 @@ export function must<T>(res: { data: T; error: { message: string } | null }): T 
 }
 
 export const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
 
 export type Ex = {
   id: string; session_id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null;
   prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; video_link: string | null;
-  instructions: string | null; coach_suggestion: string | null; record_video: boolean; progressed_fields: string[];
+  instructions: string | null; coach_suggestion: string | null; record_video: boolean; video_reason?: string | null; progressed_fields: string[];
   order_index: number; template_slot: string | null; exercise_library_id: string | null; added_by_client?: boolean;
   set_plan: SetTarget[] | null; warmup_sets: SetTarget[]; superset: string | null;
 };
@@ -128,6 +130,11 @@ export async function draftNextWeek(sb: SB, weekId: string) {
     }
   }
 
+  // Form checks: which exercises need a video this week (lib/form-checks)
+  const asOf = src.week.start_date ? addDays(src.week.start_date, 7) : new Date().toISOString().slice(0, 10);
+  const video = await formCheckInputs(sb, src.week.program_id, src.week.id, src.week.start_date, exIds);
+  if (video.unmatchedProblem) notes.push(`They flagged a problem with an exercise in their check-in but it doesn't name one this week ("${video.unmatchedProblem}"). Tick "Ask for a video" on it.`);
+
   const newWeekId = uuid();
   must(await sb.from("weeks").insert({
     id: newWeekId, program_id: src.week.program_id, week_number: number, phase_label: src.week.phase_label, status: "draft",
@@ -159,9 +166,16 @@ export async function draftNextWeek(sb: SB, weekId: string) {
         : !lastSet(e.id) && anyLogged
           ? "Not logged last week: hold."
           : null;
+      const k = videoKey(e.exercise_name);
+      const reason = videoRequest({
+        isNew: !video.seen.has(k),
+        flagged: video.flaggedIds.has(e.id) || video.texts.some((t) => mentions(t, e.exercise_name)),
+        status: video.statuses[k],
+        asOf,
+      });
       return {
         id: uuid(), session_id: sid, pattern: e.pattern, exercise_name: e.exercise_name, exercise_library_id: e.exercise_library_id,
-        video_link: e.video_link, instructions: e.instructions, record_video: e.record_video, order_index: e.order_index,
+        video_link: e.video_link, instructions: e.instructions, record_video: !!reason, video_reason: reason, order_index: e.order_index,
         template_slot: e.template_slot, prescribed_rest: slot?.rest ?? e.prescribed_rest, ...next,
         // Set-by-set targets carry over unless the template changes the sets or reps
         set_plan: e.set_plan && next.prescribed_sets === e.prescribed_sets && next.prescribed_reps === e.prescribed_reps ? e.set_plan : null,
@@ -211,3 +225,34 @@ async function weeksMobilityUnchanged(sb: SB, programId: string, uptoWeek: numbe
   return count;
 }
 
+
+/**
+ * What the form-check rules need: each exercise's latest verdict, the
+ * exercises done in earlier weeks, and what the client flagged as a problem
+ * in the week just finished (set notes, the check-in comment, call notes).
+ */
+export async function formCheckInputs(sb: SB, programId: string, weekId: string, weekStart: string | null, exIds: string[]) {
+  const { client_id: clientId } = must(await sb.from("programs").select("client_id").eq("id", programId).single()) as { client_id: string };
+  const since = weekStart ? addDays(weekStart, -1) : new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10);
+  const [statuses, seenRows, notesRows, fbRows, callRows] = await Promise.all([
+    formStatuses(sb, clientId),
+    sb.from("sessions").select("exercise_prescriptions ( exercise_name ), weeks!inner ( program_id )").eq("weeks.program_id", programId),
+    exIds.length ? sb.from("logged_sets").select("exercise_prescription_id, notes").in("exercise_prescription_id", exIds).not("notes", "is", null) : Promise.resolve({ data: [] }),
+    sb.from("weekly_feedback").select("exercise_problems, exercise_problems_comment").eq("week_id", weekId),
+    sb.from("call_notes").select("body").eq("client_id", clientId).gte("call_at", since),
+  ]);
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const s of (seenRows.data ?? []) as { exercise_prescriptions: { exercise_name: string }[] }[])
+    for (const e of s.exercise_prescriptions ?? []) {
+      const k = videoKey(e.exercise_name);
+      if (!seen.has(k)) names.push(e.exercise_name);
+      seen.add(k);
+    }
+  const flaggedIds = new Set(((notesRows.data ?? []) as { exercise_prescription_id: string; notes: string | null }[]).filter((n) => isProblem(n.notes)).map((n) => n.exercise_prescription_id));
+  const fb = ((fbRows.data ?? []) as { exercise_problems: boolean | null; exercise_problems_comment: string | null }[])[0];
+  // The check-in's "problems with exercises" comment counts whole; call notes only where a sentence describes a problem
+  const texts = [fb?.exercise_problems ? fb.exercise_problems_comment ?? "" : "", ...((callRows.data ?? []) as { body: string }[]).flatMap((c) => problemSentences(c.body))].filter(Boolean);
+  const unmatchedProblem = fb?.exercise_problems && fb.exercise_problems_comment && !names.some((k) => mentions(fb.exercise_problems_comment!, k)) ? fb.exercise_problems_comment.slice(0, 160) : null;
+  return { statuses, seen, flaggedIds, texts, unmatchedProblem };
+}

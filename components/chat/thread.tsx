@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
-import { markThreadRead, registerUpload, sendMessage, setReviewed } from "@/app/actions/chat";
+import { markThreadRead, registerUpload, sendMessage, setFormReview, setReviewed } from "@/app/actions/chat";
 import { isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
 
 type Me = "client" | "coach";
@@ -143,7 +143,6 @@ export default function ChatThread({
     try {
       const m = await sendMessage({ clientId: me === "coach" ? clientId : undefined, body: text, replyToMediaId: replyTo ?? undefined });
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-      if (replyTo) setMedia((prev) => ({ ...prev, [replyTo]: { ...prev[replyTo], reviewed_at: prev[replyTo].reviewed_at ?? new Date().toISOString() } }));
       setText("");
       setReplyTo(null);
     } catch (e) {
@@ -184,10 +183,27 @@ export default function ChatThread({
     }
   }
 
-  async function toggleReviewed(id: string) {
-    const now = media[id]?.reviewed_at ? null : new Date().toISOString();
-    setMedia((prev) => ({ ...prev, [id]: { ...prev[id], reviewed_at: now } }));
-    await setReviewed(id, !!now).catch(() => {});
+  // Form review: correct, or needs improvement (with a note that goes to the client)
+  const [improving, setImproving] = useState<{ id: string; note: string } | null>(null);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  async function review(id: string, verdict: "approved" | "needs_work", note?: string) {
+    setReviewing(id);
+    setError(null);
+    try {
+      const r = await setFormReview(id, verdict, note);
+      setMedia((prev) => ({ ...prev, [id]: { ...prev[id], reviewed_at: new Date().toISOString(), form_verdict: verdict, form_note: verdict === "needs_work" ? note?.trim() || null : null, form_week: r.week } }));
+      if (r.message) setMessages((prev) => (prev.some((x) => x.id === r.message!.id) ? prev : [...prev, r.message!]));
+      setImproving(null);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReviewing(null);
+    }
+  }
+  async function undoReview(id: string) {
+    setMedia((prev) => ({ ...prev, [id]: { ...prev[id], reviewed_at: null, form_verdict: null, form_note: null, form_week: null } }));
+    await setReviewed(id, false).catch(() => {});
     router.refresh();
   }
 
@@ -245,14 +261,50 @@ export default function ChatThread({
                   </p>
                 </div>
               </div>
-              {me === "coach" && md?.kind === "form_video" && !mine && (
-                <div className="mt-1 flex gap-3 pl-1 text-xs">
-                  <button onClick={() => setReplyTo(md.id)} className="font-medium text-navy">
-                    Reply about this video
-                  </button>
-                  <button onClick={() => toggleReviewed(md.id)} className={md.reviewed_at ? "text-muted" : "font-medium text-amber"}>
-                    {md.reviewed_at ? "Reviewed ✓ (undo)" : "Mark reviewed"}
-                  </button>
+              {md?.kind === "form_video" && md.form_verdict && (
+                <p className={`mt-1 text-xs font-medium ${mine ? "self-end pr-1" : "pl-1"} ${md.form_verdict === "approved" ? "text-done" : "text-[#9A5419]"}`}>
+                  {md.form_verdict === "approved"
+                    ? `✓ Form approved${md.form_week ? ` in Week ${md.form_week}` : ""}`
+                    : `Form needs improvement${md.form_note && me === "coach" ? `: ${md.form_note}` : ""}`}
+                  {me === "coach" && (
+                    <button onClick={() => undoReview(md.id)} className="ml-2 font-normal text-muted underline">
+                      change
+                    </button>
+                  )}
+                </p>
+              )}
+              {me === "coach" && md?.kind === "form_video" && !mine && !md.form_verdict && (
+                <div className="mt-1 flex flex-col gap-1.5 pl-1 text-xs">
+                  {improving?.id === md.id ? (
+                    <div className="flex max-w-[85%] flex-col gap-1.5 rounded-xl border border-amber/50 bg-amber-tint p-2">
+                      <textarea
+                        autoFocus
+                        rows={2}
+                        value={improving.note}
+                        onChange={(e) => setImproving({ id: md.id, note: e.target.value })}
+                        placeholder="What should they work on? They'll see this in Chat and on their plan."
+                        className="w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink"
+                      />
+                      <div className="flex gap-3">
+                        <button disabled={reviewing === md.id || !improving.note.trim()} onClick={() => review(md.id, "needs_work", improving.note)} className="rounded-lg bg-amber px-3 py-1.5 font-semibold text-white disabled:opacity-50">
+                          {reviewing === md.id ? "Saving…" : "Send"}
+                        </button>
+                        <button onClick={() => setImproving(null)} className="text-muted">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button disabled={reviewing === md.id} onClick={() => review(md.id, "approved")} className="rounded-lg border border-done/40 bg-done-tint px-2.5 py-1 font-semibold text-done disabled:opacity-50">
+                        ✓ Form correct
+                      </button>
+                      <button onClick={() => setImproving({ id: md.id, note: "" })} className="rounded-lg border border-amber/50 bg-amber-tint px-2.5 py-1 font-semibold text-[#9A5419]">
+                        Needs improvement
+                      </button>
+                      <button onClick={() => setReplyTo(md.id)} className="font-medium text-navy">
+                        Reply
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </li>

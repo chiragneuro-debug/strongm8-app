@@ -24,11 +24,14 @@ export type MediaRow = {
   pose: string | null;
   taken_on: string | null;
   reviewed_at: string | null;
+  form_verdict?: "approved" | "needs_work" | null;
+  form_note?: string | null;
+  form_week?: number | null;
   created_at: string;
 };
 
 export const MSG_COLS = "id, client_id, sender, body, media_upload_id, reply_to_media_id, read_at, created_at";
 export const MEDIA_COLS =
-  "id, client_id, kind, storage_path, mime_type, size_bytes, duration_seconds, caption, set_number, exercise_prescription_id, pose, taken_on, reviewed_at, created_at";
+  "id, client_id, kind, storage_path, mime_type, size_bytes, duration_seconds, caption, set_number, exercise_prescription_id, pose, taken_on, reviewed_at, form_verdict, form_note, form_week, created_at";
 
 export type NotificationSettings = { messages: boolean; new_week: boolean; reminders: boolean; email: boolean; reminder_hour: number };

@@ -9,6 +9,8 @@ import type { AiDraft } from "@/components/coach/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
 import { asQuestions } from "@/lib/checkin";
 import { exerciseHistory } from "@/lib/exercise-history";
+import { formStatuses } from "@/lib/form-checks";
+import { videoKey } from "@/lib/video";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -59,6 +61,14 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
       lastWeek = buildLastWeek(lastFull, logs, targets as LastWeek["targets"], weeklyWeights(chartWeeks, (wRows ?? []) as { log_date: string; weight: number }[]), client.weight_unit ?? "kg");
     }
   }
+
+  // Form checks: each exercise's latest review, and what they've done before (a new exercise asks for a video)
+  const earlier = weeks.filter((x) => x.week_number < week.week_number).map((x) => x.id);
+  const [forms, { data: earlierEx }] = await Promise.all([
+    formStatuses(supabase, client.id),
+    earlier.length ? supabase.from("sessions").select("exercise_prescriptions ( exercise_name )").in("week_id", earlier) : Promise.resolve({ data: [] }),
+  ]);
+  const doneBefore = Array.from(new Set(((earlierEx ?? []) as { exercise_prescriptions: { exercise_name: string }[] }[]).flatMap((s) => s.exercise_prescriptions.map((e) => videoKey(e.exercise_name)))));
 
   const history = exerciseHistory(
     histWeeks.map((x) => ({ week_number: x.week_number, exercises: hs.filter((s) => s.week_id === x.id).flatMap((s) => s.exercise_prescriptions) })),
@@ -124,6 +134,8 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         historyWeeks={histWeeks.map((x) => x.week_number)}
         unit={client.weight_unit}
         lastWeek={lastWeek}
+        forms={forms}
+        doneBefore={doneBefore}
       />
     </>
   );

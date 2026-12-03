@@ -10,9 +10,13 @@ import { enqueueVideos } from "@/lib/upload-queue";
 import { tooBig, tooLong } from "@/lib/upload";
 
 export type SetInfo = { amount: string; weight: string; saved: boolean };
-export type PickerExercise = { id: string; name: string; sets: SetInfo[]; unit: string; timed: boolean };
+export type PickerExercise = {
+  id: string; name: string; sets: SetInfo[]; unit: string; timed: boolean;
+  /** Form approved and no rule asks for a video (lib/form-checks): the client is asked if they still want to send it */
+  approved?: { week: number | null } | null;
+};
 
-type Clip = { file: File; url: string; exerciseId: string; setNo: number; note: string; problem: string | null };
+type Clip = { file: File; url: string; exerciseId: string; setNo: number; note: string; problem: string | null; keep?: boolean };
 
 const MUTE_KEY = "sm8:video-mute";
 
@@ -72,6 +76,10 @@ export default function VideoPicker({
   }, []);
 
   const ok = clips.filter((c) => !c.problem);
+  // Every clip removed: nothing left to send
+  useEffect(() => {
+    if (!clips.length) onClose();
+  }, [clips.length, onClose]);
   const edit = (k: number, patch: Partial<Clip>) => setClips((cs) => cs.map((c, j) => (j === k ? { ...c, ...patch } : c)));
 
   async function send() {
@@ -124,6 +132,20 @@ export default function VideoPicker({
                           </option>
                         ))}
                       </select>
+                      {ex?.approved && !c.keep && (
+                        <div className="mt-1.5 rounded-lg border border-done/30 bg-done-tint px-2.5 py-2 text-sm text-ink">
+                          Chirag has approved your form{ex.approved.week ? ` (Week ${ex.approved.week})` : ""} and currently doesn&apos;t need to see a video for this exercise. Do you
+                          still want to send it for review?
+                          <span className="mt-1.5 flex gap-3">
+                            <button onClick={() => edit(k, { keep: true })} className="rounded-md bg-navy px-2.5 py-1 text-xs font-semibold text-white">
+                              Yes, send it
+                            </button>
+                            <button onClick={() => setClips((cs) => cs.filter((_, j) => j !== k))} className="text-xs font-medium text-muted">
+                              No, remove it
+                            </button>
+                          </span>
+                        </div>
+                      )}
                       {ex && ex.sets.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1">
                           <span className="mr-0.5 text-xs text-muted">Set</span>
