@@ -10,6 +10,8 @@ import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/upload";
 // live in the app. Skippable; can be replayed from Me.
 
 export const TOUR_KEY = "sm8-tour-done-v1";
+// Updated 2026-12-03 with the features added since the beta started. Clients
+// who already saw the tour get the What's new card on Today instead.
 
 type TabKey = "today" | "plan" | "progress" | "chat" | "me" | null;
 type Step = { tab: TabKey; title: string; body: ReactNode; visual: ReactNode };
@@ -108,7 +110,12 @@ function steps(first: string): Step[] {
     {
       tab: "today",
       title: "Today",
-      body: <>What&apos;s on for today: your session, cardio and mobility, plus your daily weigh-in and food log. Weigh yourself in the morning, before food.</>,
+      body: (
+        <>
+          What&apos;s on for today: your session, cardio and mobility, plus your daily weigh-in and food log. Weigh yourself in the morning, before food.{" "}
+          <b>Missed a day?</b> Tap any of the last 7 days to fill it in.
+        </>
+      ),
       visual: (
         <Phone>
           <p className="mb-1.5 text-left text-[10px] font-semibold uppercase tracking-wide text-muted">Day 3 of Week 12</p>
@@ -128,6 +135,11 @@ function steps(first: string): Step[] {
               <span className="rounded border border-line px-1 py-0.5">Protein</span>
             </div>
           </MiniCard>
+          <div className="mt-1.5 flex justify-between gap-0.5 text-[9px] text-muted">
+            {["Th", "Fr", "Sa", "Su", "Mo", "Tu", "We"].map((d, k) => (
+              <span key={d} className={`flex-1 rounded py-0.5 ${k === 6 ? "bg-navy text-white" : k === 3 ? "border border-amber text-amber" : "border border-line"}`}>{d}</span>
+            ))}
+          </div>
         </Phone>
       ),
     },
@@ -136,18 +148,27 @@ function steps(first: string): Step[] {
       title: "Plan and logging",
       body: (
         <>
-          <b>Plan</b> shows your whole week. Open a session to log each set: reps, weight and how many reps you had left (RIR). <b>Same as last time</b> fills in
-          last week&apos;s numbers. It saves as you go, even without signal.
+          <b>Plan</b> shows your whole week. Open a session: your targets sit at the top of each exercise and the boxes come filled in with your plan. Hit it?
+          Just tap ✓. Warm-ups, supersets and adding an exercise you did are all there too. It saves as you go, even without signal.
         </>
       ),
       visual: (
         <Phone>
           <MiniCard>
-            <b>Goblet Squat</b> · 3 sets · 10 to 12 reps
+            <b>Goblet Squat</b>
+            <div className="mt-1 grid grid-cols-3 gap-1 text-center">
+              {[["3", "sets"], ["10–12", "reps"], ["16", "kg"]].map(([v, l]) => (
+                <span key={l} className="rounded-md bg-navy-tint py-0.5">
+                  <b className="block text-[13px] text-navy">{v}</b>
+                  <span className="text-[9px] text-muted">{l}</span>
+                </span>
+              ))}
+            </div>
             <div className="mt-1.5 grid grid-cols-[1.4rem_1fr_1fr_1fr_1.2rem] items-center gap-1 text-[10px]">
               <span className="text-muted">Set</span><span className="text-muted">Reps</span><span className="text-muted">kg</span><span className="text-muted">RIR</span><span />
               <span>1</span><span className="rounded border border-line px-1">12</span><span className="rounded border border-line px-1">16</span><span className="rounded border border-line px-1">2</span><span className="font-bold text-done">✓</span>
               <span>2</span><span className="rounded border border-line px-1">11</span><span className="rounded border border-line px-1">16</span><span className="rounded border border-line px-1">2</span><span className="font-bold text-done">✓</span>
+              <span>3</span><span className="rounded border border-line px-1 text-muted">12</span><span className="rounded border border-line px-1 text-muted">16</span><span className="rounded border border-line px-1 text-muted">2</span><span className="text-muted">✓</span>
             </div>
             <MiniButton tone="outline">Same as last time</MiniButton>
           </MiniCard>
@@ -156,20 +177,29 @@ function steps(first: string): Step[] {
     },
     {
       tab: "plan",
-      title: "Record form videos in the app",
+      title: "Send form videos in the app",
       body: (
         <>
-          On any exercise, tap <b>Record a video</b> (or <b>Send a video</b>). Film a set or pick a clip from your phone: it goes straight to Chirag, labelled with the
-          exercise and set. No WhatsApp needed. <b>Videos can be up to {fmtDuration(MAX_VIDEO_SECONDS)} long.</b>
+          Tap <b>Send videos</b> at the top of a session and pick all your clips at once, then choose the exercise and set for each. Sound is removed for you, and
+          they upload in the background while you keep logging. Up to {fmtDuration(MAX_VIDEO_SECONDS)} each. No WhatsApp needed.
         </>
       ),
       visual: (
         <Phone>
           <MiniCard>
-            <b>Romanian Deadlift</b> · 3 sets · 10 to 12 reps
-            <br />
-            <MiniButton tone="amber">● Record a video</MiniButton>
-            <p className="mt-1.5 text-[10px] text-muted">Pick the set it&apos;s from, add a note, send.</p>
+            <b>Send 3 videos</b>
+            {[["Romanian Deadlift", "2"], ["Goblet Squat", "3"], ["Leg Press", "1"]].map(([n, set]) => (
+              <div key={n} className="mt-1 flex items-center gap-1.5 text-[10px]">
+                <span className="h-5 w-4 shrink-0 rounded bg-ink/80" />
+                <span className="flex-1 truncate">{n}</span>
+                <span className="text-muted">Set {set}</span>
+              </div>
+            ))}
+            <div className="mt-1.5 flex items-center justify-between text-[10px]">
+              <span>Remove sound</span>
+              <span className="relative h-3.5 w-6 rounded-full bg-navy"><span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-white" /></span>
+            </div>
+            <MiniButton>Send 3 videos</MiniButton>
           </MiniCard>
         </Phone>
       ),
@@ -211,7 +241,12 @@ function steps(first: string): Step[] {
     {
       tab: "progress",
       title: "Progress",
-      body: <>Your week at a glance: consistency, weight trend and strength, plus Chirag&apos;s weekly note on how it went. Your profile and fitness test results are here too.</>,
+      body: (
+        <>
+          Your week at a glance: consistency, weight trend and Chirag&apos;s weekly note. <b>Your lifts</b> compares every exercise with the last 4 weeks. Your
+          fitness tests, and how to do each retest, are here too.
+        </>
+      ),
       visual: (
         <Phone>
           <MiniCard>
@@ -226,6 +261,13 @@ function steps(first: string): Step[] {
                 <span className="h-1.5 flex-1 rounded bg-paper"><span className={`block h-1.5 rounded ${(v as number) >= 80 ? "bg-navy" : "bg-amber"}`} style={{ width: `${v}%` }} /></span>
               </div>
             ))}
+          </MiniCard>
+          <MiniCard className="mt-1.5">
+            <b>Your lifts</b>
+            <div className="mt-0.5 flex items-center justify-between text-[10px]">
+              <span>Goblet Squat · best 16 kg × 12</span>
+              <span className="rounded bg-done-tint px-1 font-semibold text-done">▲ up</span>
+            </div>
           </MiniCard>
         </Phone>
       ),

@@ -74,6 +74,16 @@ export default async function MePage() {
           </Card>
         </Link>}
 
+        <Link href="/whats-new" className="block">
+          <Card className="flex items-center justify-between">
+            <span>
+              <span className="block font-semibold text-ink">What&apos;s new</span>
+              <span className="block text-sm text-muted">What&apos;s changed in the app</span>
+            </span>
+            <span className="text-navy">→</span>
+          </Card>
+        </Link>
+
         <Link href="/photos" className="block">
           <Card className="flex items-center justify-between">
             <span>
