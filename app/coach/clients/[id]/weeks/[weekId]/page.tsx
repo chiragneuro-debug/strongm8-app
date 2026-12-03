@@ -59,7 +59,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
     sessions: week.sessions.map((s) => ({
       id: s.id, label: s.label, order_index: s.order_index, warmup: s.warmup, cooldown: s.cooldown,
       // Exercises the client added while logging stay out of the editor (shown in the week review instead)
-      exercises: s.exercise_prescriptions.filter((e) => !e.added_by_client).map(({ session_id: _sid, added_by_client: _a, ...e }) => e),
+      exercises: s.exercise_prescriptions.filter((e) => !e.added_by_client).map(({ session_id: _sid, added_by_client: _a, ...e }) => ({ ...e, set_plan: e.set_plan ?? null, warmup_sets: e.warmup_sets ?? [], superset: e.superset ?? null })),
     })),
     schedule: Array.from({ length: 7 }, (_, i) => {
       const d = week.schedule.find((x) => x.day_number === i + 1);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getEvent, listEvents, NotConnected } from "@/lib/google";
 import { razorpayConfigured } from "@/lib/razorpay";
+import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
@@ -278,6 +279,21 @@ export async function GET(req: Request) {
     } catch (e) {
       out.errors.push(`billing: ${(e as Error).message}`);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // 6. Weekly check-ins sent in the last 2 days: the coach hears about each one
+  //    (the app already sends this the moment it's sent; this catches check-ins
+  //    that were sent offline). Once per check-in.
+  // -------------------------------------------------------------------------
+  try {
+    const { data: recent } = await admin
+      .from("weekly_feedback")
+      .select("id, client_id, week_id, resistance_done, cardio_done, mobility_done, exercise_problems")
+      .gte("submitted_at", new Date(Date.now() - 2 * 86400000).toISOString());
+    for (const f of (recent ?? []) as CheckinRow[]) await notifyCheckin(admin, f);
+  } catch (e) {
+    out.errors.push(`checkins: ${(e as Error).message}`);
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

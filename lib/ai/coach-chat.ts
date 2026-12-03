@@ -46,7 +46,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   tool("search_exercise_library", "Find exercises in Chirag's exercise library (names to use for swaps).", { query: S("Part of an exercise name or pattern, e.g. 'row' or 'hinge'.") }),
   tool(
     "update_draft_exercise",
-    "Change one exercise in a DRAFT week. Pass null for anything to keep. Weight as a short client-facing value like '16 kg dumbbells'; reps like '8 to 10'.",
+    "Change one exercise in a DRAFT week. Pass null for anything to keep. If the draft shows it as SET BY SET, change reps/weight through set_plan. Weight as a short client-facing value like '16 kg dumbbells'; reps like '8 to 10'.",
     {
       week_id: S("The draft week's id."),
       exercise_id: S("The exercise id from the draft."),
@@ -56,6 +56,11 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       weight: NS("New weight, or null."),
       rest: NS("New rest, e.g. '90s', or null."),
       instructions: NS("New instructions for the client, or null."),
+      set_plan: {
+        type: ["array", "null"],
+        items: { type: "object", properties: { reps: NS("Reps for this set."), weight: NS("Weight for this set.") }, required: ["reps", "weight"], additionalProperties: false },
+        description: "Per-set targets, one per working set, to plan the sets differently (e.g. 10 @ 20 kg, 8 @ 22.5 kg, 6 @ 25 kg); it sets the number of sets too. [] makes every set the same again. Null to keep. Exercises marked SET BY SET must be changed this way, not with reps/weight.",
+      },
     }
   ),
   tool(
@@ -149,13 +154,13 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
     }
     case "search_exercise_library": {
       const q = String(input.query).replace(/[%_,()]/g, " ").trim();
-      const { data } = await admin.from("exercise_library").select("name, pattern, library_tab").or(`name.ilike.%${q}%,pattern.ilike.%${q}%`).order("name").limit(40);
+      const { data } = await admin.from("exercise_library").select("name, pattern, movement, equipment, library_tab").or(`name.ilike.%${q}%,pattern.ilike.%${q}%,movement.ilike.%${q}%`).order("name").limit(40);
       return { text: JSON.stringify(data ?? []) };
     }
     case "update_draft_exercise": {
       const w = await draftWeek(admin, String(input.week_id));
-      const { data: ex } = await admin.from("exercise_prescriptions").select("id, exercise_name, sessions!inner ( week_id, label )").eq("id", String(input.exercise_id)).maybeSingle();
-      const e = ex as unknown as { id: string; exercise_name: string; sessions: { week_id: string; label: string } } | null;
+      const { data: ex } = await admin.from("exercise_prescriptions").select("id, exercise_name, prescribed_sets, set_plan, sessions!inner ( week_id, label )").eq("id", String(input.exercise_id)).maybeSingle();
+      const e = ex as unknown as { id: string; exercise_name: string; prescribed_sets: number | null; set_plan: { reps: string | null; weight: string | null }[] | null; sessions: { week_id: string; label: string } } | null;
       if (!e || e.sessions.week_id !== w.id) throw new Error("That exercise isn't in this draft.");
       const patch: Record<string, unknown> = {};
       if (input.exercise_name != null) {
@@ -169,6 +174,20 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       if (input.weight != null) patch.prescribed_weight = String(input.weight);
       if (input.rest != null) patch.prescribed_rest = String(input.rest);
       if (input.instructions != null) patch.instructions = String(input.instructions);
+      const plan = input.set_plan as { reps: string | null; weight: string | null }[] | null;
+      if (plan != null) {
+        if (plan.length) {
+          patch.set_plan = plan.slice(0, 12).map((t) => ({ reps: t.reps?.trim() || null, weight: t.weight?.trim() || null }));
+          patch.prescribed_sets = Math.min(plan.length, 12);
+        } else patch.set_plan = null;
+      } else if (e.set_plan?.length) {
+        if (input.reps != null || input.weight != null)
+          return { text: `${e.exercise_name} is planned set by set (${e.set_plan.length} sets), so a single reps/weight would be hidden. Send set_plan with every set instead (or [] to make every set the same). Nothing changed.` };
+        if (input.sets != null) {
+          const n = Number(input.sets);
+          patch.set_plan = Array.from({ length: n }, (_, i) => e.set_plan![i] ?? e.set_plan![e.set_plan!.length - 1]);
+        }
+      }
       if (!Object.keys(patch).length) return { text: "Nothing to change." };
       const { error } = await admin.from("exercise_prescriptions").update(patch).eq("id", e.id);
       if (error) throw new Error(error.message);

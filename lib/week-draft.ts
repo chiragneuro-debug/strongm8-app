@@ -9,6 +9,7 @@ import {
   type TemplateStructure,
 } from "@/lib/progression";
 import { asAnswers, asQuestions, painFreeTwoWeeks } from "@/lib/checkin";
+import type { SetTarget } from "@/lib/logging";
 
 export type SB = SupabaseClient;
 export const uuid = () => crypto.randomUUID();
@@ -25,13 +26,14 @@ export function must<T>(res: { data: T; error: { message: string } | null }): T 
 }
 
 export const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
 
 export type Ex = {
   id: string; session_id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null;
   prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; video_link: string | null;
   instructions: string | null; coach_suggestion: string | null; record_video: boolean; progressed_fields: string[];
   order_index: number; template_slot: string | null; exercise_library_id: string | null; added_by_client?: boolean;
+  set_plan: SetTarget[] | null; warmup_sets: SetTarget[]; superset: string | null;
 };
 export type Sess = { id: string; label: string; order_index: number; warmup: string | null; cooldown: string | null; exercise_prescriptions: Ex[] };
 
@@ -161,6 +163,9 @@ export async function draftNextWeek(sb: SB, weekId: string) {
         id: uuid(), session_id: sid, pattern: e.pattern, exercise_name: e.exercise_name, exercise_library_id: e.exercise_library_id,
         video_link: e.video_link, instructions: e.instructions, record_video: e.record_video, order_index: e.order_index,
         template_slot: e.template_slot, prescribed_rest: slot?.rest ?? e.prescribed_rest, ...next,
+        // Set-by-set targets carry over unless the template changes the sets or reps
+        set_plan: e.set_plan && next.prescribed_sets === e.prescribed_sets && next.prescribed_reps === e.prescribed_reps ? e.set_plan : null,
+        warmup_sets: e.warmup_sets ?? [], superset: e.superset ?? null,
         coach_suggestion: suggestion,
         progressed_fields: progressedFields(e, next),
       };

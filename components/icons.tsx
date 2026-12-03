@@ -60,3 +60,7 @@ export const BellIcon = ({ className }: P) => (
 export const FeedbackIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M12 4l2.3 4.8 5.2.7-3.8 3.6.9 5.2L12 15.8l-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" /></svg>
 );
+
+export const LibraryIcon = ({ className }: P) => (
+  <svg {...base} className={className}><path d="M3 9.5v5M6 7v10M6 12h12M18 7v10M21 9.5v5" /></svg>
+);

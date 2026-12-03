@@ -7,7 +7,8 @@ import type { Admin } from "@/lib/supabase/admin";
 // check-ins, weight and food, recent chat and coach notes. Coach-only data
 // (notes, health register) goes to Claude but never to the client.
 
-type Ex = { id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; order_index: number; added_by_client?: boolean; coach_suggestion?: string | null; template_slot?: string | null };
+type Ex = { id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; order_index: number; added_by_client?: boolean; coach_suggestion?: string | null; template_slot?: string | null;
+  set_plan?: { reps: string | null; weight: string | null }[] | null; warmup_sets?: { reps: string | null; weight: string | null }[] | null; superset?: string | null };
 type Sess = { id: string; label: string; order_index: number; exercise_prescriptions: Ex[] };
 type Cardio = { id: string; day_number: number | null; mode: string; type: string | null; duration: string | null; work_rest: string | null; intensity: string | null; order_index: number };
 type Mob = { id: string; set_label: string; exercise_name: string; sets: number | null; reps: string | null; order_index: number };
@@ -18,13 +19,22 @@ export type WeekFull = {
 };
 
 const WEEK_SELECT =
-  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
+  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot, set_plan, warmup_sets, superset ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
 
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 const d = (iso: string) => iso.slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 const age = (dob: string | null) => (dob ? Math.floor((Date.now() - Date.parse(dob)) / (365.25 * 86400000)) : null);
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+type Target = { reps: string | null; weight: string | null };
+const fmtTargets = (xs: Target[], e: Ex) => xs.map((t, i) => `S${i + 1} ${t.reps ?? e.prescribed_reps ?? "?"}${(t.weight ?? e.prescribed_weight) ? ` @ ${t.weight ?? e.prescribed_weight}` : ""}`).join("; ");
+/** Set-by-set targets, warm-ups and superset, when the exercise has them */
+const extras = (e: Ex) =>
+  [
+    e.set_plan?.length ? `SET BY SET: ${fmtTargets(e.set_plan, e)}` : null,
+    e.warmup_sets?.length ? `warm-up: ${e.warmup_sets.map((w) => `${w.reps ?? "?"}${w.weight ? ` @ ${w.weight}` : ""}`).join("; ")}` : null,
+    e.superset ? `superset ${e.superset}` : null,
+  ].filter(Boolean).join(" | ");
 
 export async function loadWeeks(admin: Admin, clientId: string) {
   const { data: prog } = await admin.from("programs").select("id").eq("client_id", clientId).eq("is_active", true).maybeSingle();
@@ -90,7 +100,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     admin.from("coach_notes").select("kind, body, note_date, source, resolved_at").eq("client_id", clientId).order("note_date", { ascending: false }).limit(40),
     admin.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", clientId).maybeSingle(),
     admin.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).gte("starts_at", daysAgo(35)).order("starts_at"),
-    opts.library ? admin.from("exercise_library").select("name, pattern, library_tab").order("name") : Promise.resolve({ data: null }),
+    opts.library ? admin.from("exercise_library").select("name, pattern, movement, library_tab").order("name") : Promise.resolve({ data: null }),
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
     admin.from("life_events").select("kind, label, starts_on, ends_on, status").eq("client_id", clientId).neq("status", "dismissed").gte("starts_on", d(daysAgo(180))).order("starts_on"),
     admin.from("call_notes").select("call_title, call_at, body").eq("client_id", clientId).gte("call_at", daysAgo(35)).order("call_at", { ascending: false }).limit(3),
@@ -163,7 +173,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       for (const e of s.exercise_prescriptions) {
         const ls = (setsBy.get(e.id) ?? []).sort((a, b) => a.set_number - b.set_number);
         const plan = e.added_by_client ? "ADDED BY CLIENT (not in plan)" : `${e.prescribed_sets ?? "?"} × ${e.prescribed_reps ?? "?"}${e.prescribed_weight ? ` @ ${e.prescribed_weight}` : ""}${e.prescribed_rest ? `, rest ${e.prescribed_rest}` : ""}`;
-        push(`- ${e.pattern ? `[${e.pattern}] ` : ""}${e.exercise_name}: ${plan}`);
+        const x = e.added_by_client ? "" : extras(e);
+        push(`- ${e.pattern ? `[${e.pattern}] ` : ""}${e.exercise_name}: ${plan}${x ? ` | ${x}` : ""}`);
         push(ls.length ? `  logged ${ls[0].session_date}: ${ls.map((x) => `S${x.set_number} ${fmtSet(x, e.prescribed_weight)}`).join("; ")}` : "  not logged");
       }
     }
@@ -216,10 +227,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       const t = tpl.data as { name: string; level: string; phase: string; days_per_week: number | null };
       push(`Template: ${t.name} (${t.level}, ${t.phase}${t.days_per_week ? `, ${t.days_per_week}-day` : ""}), template week ${draft.template_week ?? "–"} of 4. Sets/reps/rest already follow that template week.`);
     } else push("No template attached: sets/reps were copied from last week.");
+    push("SET BY SET means Chirag planned each working set separately (S1, S2 ...); those per-set targets are what the client sees, and they override the plain reps/weight. Supersets (same letter) are done back to back. Warm-up sets never count as working sets.");
     for (const s of draft.sessions) {
       push(`### ${s.label} (id ${s.id})`);
       for (const e of s.exercise_prescriptions.filter((x) => !x.added_by_client))
-        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
+        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${extras(e) ? ` | ${extras(e)}` : ""}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
     }
     const dq = asQuestions(draft.checkin_questions);
     push("### Personal check-in questions (YOUR CHECK-IN THIS WEEK)");
@@ -278,9 +290,13 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(ns.length ? ns.map((n) => `${n.note_date} [${n.kind}${n.resolved_at ? ", resolved" : ""}]${n.source ? ` (${n.source})` : ""}: ${clean(n.body).slice(0, 600)}`).join("\n") : "None.");
 
   if (lib.data) {
-    const items = lib.data as { name: string; pattern: string | null; library_tab: string | null }[];
+    const items = lib.data as { name: string; pattern: string | null; movement: string | null; library_tab: string | null }[];
     const groups = new Map<string, string[]>();
-    for (const i of items) groups.set(i.pattern ?? i.library_tab ?? "Other", [...(groups.get(i.pattern ?? i.library_tab ?? "Other") ?? []), i.name]);
+    for (const i of items) {
+      if (i.movement === "Technique") continue;
+      const g = i.movement ?? i.pattern ?? i.library_tab ?? "Other";
+      groups.set(g, [...(groups.get(g) ?? []), i.name]);
+    }
     push("\n## Exercise library (pick swaps from here, exact names)");
     for (const [g, names] of groups) push(`${g}: ${names.join("; ")}`);
   }

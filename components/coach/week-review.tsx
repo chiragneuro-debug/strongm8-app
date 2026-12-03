@@ -1,5 +1,5 @@
 import type { FullWeek, WeekLogs } from "@/lib/coach";
-import { fmtSet } from "@/lib/logging";
+import { exerciseLabels, fmtSet, fmtTarget, setTargets, variesBySet } from "@/lib/logging";
 import { prescriptionLine } from "@/lib/program";
 import { Card, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
@@ -21,6 +21,7 @@ export default function WeekReview({
   targets: { calories_min: number | null; calories_max: number | null; protein_g: number | null } | null;
 }) {
   const setsFor = (exId: string) => logs.sets.filter((s) => s.exercise_prescription_id === exId).sort((a, b) => a.set_number - b.set_number);
+  const warmupsFor = (exId: string) => (logs.warmups ?? []).filter((s) => s.exercise_prescription_id === exId).sort((a, b) => a.set_number - b.set_number);
   const sessionDone = (s: FullWeek["sessions"][number]) => {
     const planned = s.exercise_prescriptions.filter((e) => !e.added_by_client);
     const total = planned.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
@@ -93,20 +94,40 @@ export default function WeekReview({
           })()}
         >
           <ul className="divide-y divide-line">
-            {s.exercise_prescriptions.map((e) => {
+            {s.exercise_prescriptions.map((e, xi, all) => {
               const sets = setsFor(e.id);
+              const warm = warmupsFor(e.id);
+              const label = exerciseLabels(all)[xi];
               const notes = sets.filter((x) => x.notes).map((x) => `S${x.set_number}: ${x.notes}`);
               return (
                 <li key={e.id} className="grid gap-x-4 gap-y-0.5 px-4 py-2.5 text-sm md:grid-cols-[1.2fr_1fr_1.4fr]">
                   <div>
                     <p className="font-medium text-ink">
+                      {e.superset && <span className="mr-1.5 text-xs font-bold text-[#2F8F83]">{label}</span>}
                       {e.exercise_name || <span className="text-muted">(no exercise)</span>}
                       <span className="ml-1.5 text-xs font-normal text-muted">{e.pattern}</span>
                     </p>
                     {e.added_by_client && <p className="text-xs font-semibold text-[#9A5419]">Added by client</p>}
                   </div>
-                  <p className="text-ink/70">{prescriptionLine(e)}</p>
+                  <div className="text-ink/70">
+                    {variesBySet(e) ? (
+                      <p>
+                        {[`${e.prescribed_sets} sets`, e.prescribed_rest && `${e.prescribed_rest} rest`].filter(Boolean).join(" · ")}
+                        <span className="block text-xs">Set by set: {setTargets(e).map(fmtTarget).join(" · ")}</span>
+                      </p>
+                    ) : (
+                      <p>{prescriptionLine(e)}</p>
+                    )}
+                    {(e.warmup_sets?.length ?? 0) > 0 && (
+                      <p className="text-xs text-[#9A5419]">Warm-up: {e.warmup_sets!.map((w) => fmtTarget(w)).join(" · ")}</p>
+                    )}
+                  </div>
                   <div>
+                    {warm.length > 0 && (
+                      <p className="text-xs text-[#9A5419]">
+                        <span className="font-semibold">Warm-up</span> {warm.map((x) => fmtSet(x)).join("  ·  ")}
+                      </p>
+                    )}
                     {sets.length === 0 ? (
                       <span className="text-muted">Not logged</span>
                     ) : (

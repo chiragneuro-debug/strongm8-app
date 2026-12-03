@@ -16,11 +16,12 @@ import CheckinEditor from "@/components/coach/checkin-editor";
 import ExerciseHistory from "@/components/coach/exercise-history";
 import type { HistPoint } from "@/lib/exercise-history";
 import { videoKey } from "@/lib/video";
+import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 
 type LibItem = { id: string; name: string; pattern: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
 
-const PATTERNS = ["Squat", "Hinge", "Lunge", "Push", "Press", "Vertical Pull", "Horizontal Pull", "Accessory", "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Plyometric", "Shoulder rehab"];
+const PATTERNS = ["Squat", "Hinge", "Lunge", "Push", "Press", "Vertical Pull", "Horizontal Pull", "Accessory", "Anterior Core", "Lateral Core", "Posterior Core", "Rotation", "Plyometrics", "Rehab"];
 // 16px text on phones stops iOS zooming in when a field is tapped
 const base = "w-full min-w-0 rounded-md border border-line px-2 py-1.5 text-base outline-none focus:border-navy md:text-sm";
 const inp = `${base} bg-white`;
@@ -33,6 +34,7 @@ function blankExercise(order: number, pattern = "Accessory"): Exercise {
     id: uuid(), pattern, exercise_name: "", prescribed_sets: 3, prescribed_reps: "10 to 12", prescribed_weight: null,
     prescribed_rest: "60s", video_link: null, instructions: null, coach_suggestion: null, record_video: true,
     progressed_fields: [], order_index: order, template_slot: null, exercise_library_id: null,
+    set_plan: null, warmup_sets: [], superset: null,
   };
 }
 
@@ -117,7 +119,20 @@ export default function WeekEditor({
         const j = xi + dir;
         if (j < 0 || j >= ex.length) return s;
         [ex[xi], ex[j]] = [ex[j], ex[xi]];
-        return { ...s, exercises: ex };
+        // Superset letters follow what's next to what after the move
+        return { ...s, exercises: relabel(ex, linkedFlags(ex)) };
+      }),
+    }));
+
+  // Link an exercise to the next one as a superset, or undo that link
+  const setLink = (si: number, xi: number, on: boolean) =>
+    edit((d) => ({
+      ...d,
+      sessions: d.sessions.map((s, i) => {
+        if (i !== si) return s;
+        const linked = linkedFlags(s.exercises);
+        linked[xi] = on;
+        return { ...s, exercises: relabel(s.exercises, linked) };
       }),
     }));
 
@@ -159,7 +174,7 @@ export default function WeekEditor({
   function removeExercise(si: number, xi: number) {
     const e = w.sessions[si].exercises[xi];
     if (logged.has(e.id) && !confirm(`${clientName} has already logged sets for ${e.exercise_name}. Removing it deletes those logs. Remove anyway?`)) return;
-    edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, exercises: s.exercises.filter((_, j) => j !== xi) } : s)) }));
+    edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, exercises: relabel(s.exercises.filter((_, j) => j !== xi), linkedFlags(s.exercises.filter((_, j) => j !== xi))) } : s)) }));
   }
 
   // One-line summaries for the folded cards
@@ -399,9 +414,11 @@ export default function WeekEditor({
                 const p = new Set(preview.sessions[si]?.exercises[xi]?.progressed_fields ?? []);
                 const g = (f: string) => inpG(p.has(f));
                 return (
-                  <li key={e.id} className="flex flex-col gap-2 px-4 py-3">
+                  <li key={e.id} className={`flex flex-col gap-2 px-4 py-3 ${e.superset ? "border-l-4 border-l-[#2F8F83]" : ""}`}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="w-5 text-center text-xs font-bold text-muted">{xi + 1}</span>
+                      <span className={`text-center text-xs font-bold ${e.superset ? "w-7 rounded bg-[#E6F2F0] py-0.5 text-[#2F8F83]" : "w-5 text-muted"}`} title={e.superset ? `Superset ${e.superset}` : undefined}>
+                        {e.superset ? `${e.superset}${s.exercises.slice(0, xi + 1).filter((x) => x.superset === e.superset).length}` : xi + 1}
+                      </span>
                       <div className="w-32 md:w-40">
                         <select aria-label="Pattern" className={inp} value={e.pattern ?? ""} onChange={(ev) => editExercise(si, xi, { pattern: ev.target.value })}>
                           {[e.pattern, ...PATTERNS].filter((x, i, a) => x && a.indexOf(x) === i).map((x) => <option key={x!}>{x}</option>)}
@@ -432,11 +449,15 @@ export default function WeekEditor({
                       </div>
                     </div>
                     <div className="grid grid-cols-3 gap-2 md:grid-cols-[4.5rem_8rem_6rem_1fr]">
-                      <Field label="Sets"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_sets: ev.target.value ? parseInt(ev.target.value, 10) || null : null })} /></Field>
+                      <Field label="Sets"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => {
+                        const n = ev.target.value ? parseInt(ev.target.value, 10) || null : null;
+                        editExercise(si, xi, { prescribed_sets: n, set_plan: resizePlan(e.set_plan, n) });
+                      }} /></Field>
                       <Field label="Reps"><input className={g("reps")} value={e.prescribed_reps ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_reps: ev.target.value })} /></Field>
                       <Field label="Rest"><input className={inp} value={e.prescribed_rest ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_rest: ev.target.value || null })} /></Field>
                       <Field label="Weight" className="col-span-3 md:col-span-1"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></Field>
                     </div>
+                    <SetPlan ex={e} onChange={(patch) => editExercise(si, xi, patch)} />
                     <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-center">
                       <AutoTextarea aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
                       <input aria-label="Video link" className={inp} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
@@ -460,6 +481,7 @@ export default function WeekEditor({
                         a.reps && a.reps !== e.prescribed_reps && `${a.reps} reps`,
                         a.weight && a.weight !== e.prescribed_weight && a.weight,
                         a.rest && a.rest !== e.prescribed_rest && `rest ${a.rest}`,
+                        a.set_plan?.length && `set by set: ${a.set_plan.map((t) => `${t.reps ?? e.prescribed_reps ?? "?"}${t.weight ? ` @ ${t.weight}` : ""}`).join(", ")}`,
                       ].filter(Boolean) as string[];
                       return (
                         <AiSuggestion
@@ -469,11 +491,16 @@ export default function WeekEditor({
                           applied={aiDone[e.id] === "applied"}
                           onApply={() => {
                             if (a.swap_to) pickName(si, xi, a.swap_to);
+                            // A per-set plan from the AI replaces the sets; a plain reps/weight
+                            // change on a set-by-set exercise makes every set the same again.
+                            const sets = a.set_plan?.length ? a.set_plan.length : a.sets ?? e.prescribed_sets;
+                            const plan = a.set_plan?.length ? a.set_plan : a.reps || a.weight ? null : resizePlan(e.set_plan, sets);
                             editExercise(si, xi, {
-                              ...(a.sets != null ? { prescribed_sets: a.sets } : {}),
+                              ...(sets != null ? { prescribed_sets: sets } : {}),
                               ...(a.reps ? { prescribed_reps: a.reps } : {}),
                               ...(a.weight ? { prescribed_weight: a.weight } : {}),
                               ...(a.rest ? { prescribed_rest: a.rest } : {}),
+                              set_plan: plan,
                             });
                             mark(e.id, "applied");
                           }}
@@ -481,6 +508,14 @@ export default function WeekEditor({
                         />
                       );
                     })()}
+                    {xi < s.exercises.length - 1 && (
+                      <button
+                        onClick={() => setLink(si, xi, !(e.superset && e.superset === s.exercises[xi + 1].superset))}
+                        className="self-start text-xs font-medium text-[#2F8F83]"
+                      >
+                        {e.superset && e.superset === s.exercises[xi + 1].superset ? `Superset ${e.superset} with the next · Unlink` : "⇅ Superset with the next exercise"}
+                      </button>
+                    )}
                   </li>
                 );
               })}

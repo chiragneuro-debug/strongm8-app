@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
-import { fmtReps, fmtSet, isTimed, num, restSeconds, type LoggedSet } from "@/lib/logging";
+import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
@@ -10,8 +10,10 @@ import { Cooldown } from "@/components/program-blocks";
 
 type Unit = "kg" | "lb";
 type Draft = { amount: string; weight: string; rir: string; notes: string; saved: boolean };
+type WarmDraft = { amount: string; weight: string; saved: boolean };
 
 const setKey = (exId: string, n: number) => `set:${exId}:${n}`;
+const warmKey = (exId: string, n: number) => `warm:${exId}:${n}`;
 
 export default function SessionLogger({
   clientId,
@@ -21,6 +23,7 @@ export default function SessionLogger({
   exercises,
   library,
   logged,
+  warmups = [],
   lastTime,
   lastDate,
   markedComplete,
@@ -32,6 +35,7 @@ export default function SessionLogger({
   exercises: Exercise[];
   library: LibraryItem[];
   logged: LoggedSet[];
+  warmups?: LoggedWarmup[];
   lastTime: Record<string, LoggedSet[]>;
   lastDate: Record<string, string>;
   markedComplete: boolean;
@@ -57,20 +61,28 @@ export default function SessionLogger({
       exercisesDone: planned.filter((e) => (doneCount.current[e.id] ?? 0) >= (e.prescribed_sets ?? 1)).length,
     });
   };
+  const labels = exerciseLabels(planned);
+  // In a superset, rest comes after the last exercise of the group
+  const restsAfter = (ex: Exercise) => {
+    if (!ex.superset) return true;
+    const i = planned.findIndex((e) => e.id === ex.id);
+    return planned[i + 1]?.superset !== ex.superset;
+  };
   const logger = (ex: Exercise, i: number, onRemove?: () => void) => (
     <ExerciseLogger
       key={ex.id}
       ex={ex}
       clientId={clientId}
       index={i}
+      label={labels[i] ?? String(i + 1)}
+      warmups={warmups.filter((l) => l.exercise_prescription_id === ex.id)}
       defaultUnit={defaultUnit}
       timezone={clientTimezone}
       logged={logged.filter((l) => l.exercise_prescription_id === ex.id)}
       lastTime={lastTime[ex.exercise_name] ?? []}
       lastDate={lastDate[ex.exercise_name]}
-      onSaved={() => {
-        const s = restSeconds(ex.prescribed_rest);
-        if (s) setRest({ until: Date.now() + s * 1000, total: s });
+      onSaved={(s) => {
+        if (s && restsAfter(ex)) setRest({ until: Date.now() + s * 1000, total: s });
       }}
       onProgress={(n) => report(ex.id, n)}
       onRemove={onRemove}
@@ -132,7 +144,14 @@ export default function SessionLogger({
 
       {session.cooldown && <Cooldown text={session.cooldown} className="mt-4 rounded-xl bg-white px-4 py-3" />}
 
-      {rest && <RestTimer until={rest.until} total={rest.total} onDone={() => setRest(null)} />}
+      {rest && (
+        <RestTimer
+          until={rest.until}
+          total={rest.total}
+          onDone={() => setRest(null)}
+          onAdjust={(d) => setRest((r) => (r ? { until: Math.max(Date.now(), r.until + d * 1000), total: Math.max(1, r.total + d) } : r))}
+        />
+      )}
     </div>
   );
 }
@@ -141,6 +160,8 @@ function ExerciseLogger({
   ex,
   clientId,
   index,
+  label,
+  warmups,
   defaultUnit,
   timezone,
   logged,
@@ -153,18 +174,45 @@ function ExerciseLogger({
   ex: Exercise;
   clientId: string;
   index: number;
+  label: string;
+  warmups: LoggedWarmup[];
   defaultUnit: Unit;
   timezone: string;
   logged: LoggedSet[];
   lastTime: LoggedSet[];
   lastDate?: string;
-  onSaved: () => void;
+  /** A working set was saved: start a rest of this many seconds (null: no timer) */
+  onSaved: (restSecs: number | null) => void;
   onProgress: (done: number) => void;
   onRemove?: () => void;
 }) {
   const timed = isTimed(ex.prescribed_reps);
   const prescribed = ex.prescribed_sets ?? 1;
   const p = new Set(ex.progressed_fields);
+  const targets = setTargets(ex);
+  const bySet = variesBySet(ex);
+  const target = (i: number) => targets[i] ?? { reps: ex.prescribed_reps, weight: ex.prescribed_weight };
+
+  // The client's own rest for this exercise (this phone), else Chirag's
+  const restKey = `rest:${ex.id}`;
+  const planRest = restSeconds(ex.prescribed_rest);
+  const [myRest, setMyRest] = useState<number | null>(null);
+  const [restOpen, setRestOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(restKey);
+      if (v != null) setMyRest(Number(v));
+    } catch {}
+  }, [restKey]);
+  const chooseRest = (secs: number | null) => {
+    setMyRest(secs);
+    setRestOpen(false);
+    try {
+      if (secs == null) localStorage.removeItem(restKey);
+      else localStorage.setItem(restKey, String(secs));
+    } catch {}
+  };
+  const restNow = myRest ?? planRest;
   // Each exercise starts in the unit it was last logged in (or the plan's unit),
   // so "50 lb" in the plan is never saved as 50 kg.
   const [unit, setUnit] = useState<Unit>(() => startUnit(logged, lastTime, ex.prescribed_weight, defaultUnit));
@@ -191,6 +239,58 @@ function ExerciseLogger({
   }, [logged, prescribed, timed]);
 
   const [rows, setRows] = useState<Draft[]>(initial);
+
+  // Warm-up sets: Chirag's planned ones plus any the client adds. Not counted
+  // as sets, and kept out of volume and progress.
+  const planWarm = ex.warmup_sets ?? [];
+  // "20 kg" → "20": the number in Chirag's planned warm-up weight
+  const planWarmWeight = (k: number) => planWarm[k]?.weight?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".") ?? "";
+  const [warm, setWarm] = useState<WarmDraft[]>(() => {
+    const count = Math.max(planWarm.length, warmups.reduce((m, l) => Math.max(m, l.set_number), 0));
+    return Array.from({ length: count }, (_, k) => {
+      const l = warmups.find((x) => x.set_number === k + 1);
+      return l
+        ? { amount: String((timed ? l.duration_seconds : l.reps_logged) ?? ""), weight: l.weight_logged != null ? String(l.weight_logged) : "", saved: true }
+        : { amount: "", weight: "", saved: false };
+    });
+  });
+  useEffect(() => {
+    setWarm((cur) =>
+      cur.map((r, k) => {
+        const pending = pendingRow(warmKey(ex.id, k + 1));
+        if (pending === undefined) return r;
+        if (pending === null) return { ...r, saved: false };
+        const amt = timed ? pending.duration_seconds : pending.reps_logged;
+        return { amount: amt != null ? String(amt) : "", weight: pending.weight_logged != null ? String(pending.weight_logged) : "", saved: true };
+      })
+    );
+  }, [ex.id, timed]);
+  const editWarm = (k: number, patch: Partial<WarmDraft>) => setWarm((ws) => ws.map((w, j) => (j === k ? { ...w, ...patch, saved: patch.saved ?? false } : w)));
+  function saveWarm(k: number) {
+    const w = warm[k];
+    const amount = num(w.amount);
+    if (amount == null) return;
+    const weight = w.weight.trim() === "" ? planWarmWeight(k) : w.weight;
+    saveRow(
+      "logged_warmups",
+      {
+        exercise_prescription_id: ex.id,
+        set_number: k + 1,
+        reps_logged: timed ? null : Math.round(amount),
+        duration_seconds: timed ? Math.round(amount) : null,
+        weight_logged: num(weight),
+        weight_unit: unit,
+        session_date: localDate(timezone),
+      },
+      "exercise_prescription_id,set_number",
+      warmKey(ex.id, k + 1)
+    );
+    editWarm(k, { weight, saved: true });
+  }
+  function undoWarm(k: number) {
+    deleteRow("logged_warmups", { exercise_prescription_id: ex.id, set_number: k + 1 }, warmKey(ex.id, k + 1));
+    editWarm(k, { saved: false });
+  }
   const savedCount = rows.filter((r) => r.saved).length;
   const finished = savedCount >= prescribed;
   // Finished exercises fold to one line; tap to open again
@@ -279,6 +379,13 @@ function ExerciseLogger({
 
   // Suggested weight for a set: earlier set today, else same set last time.
   const suggestedWeight = (i: number) => {
+    // Planned set by set: this set's own planned weight (when it's in the unit shown)
+    if (bySet) {
+      const w = target(i).weight;
+      const n = w?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
+      const u = /\blbs?\b/i.test(w ?? "") ? "lb" : /\bkg\b/i.test(w ?? "") ? "kg" : unit;
+      if (n && u === unit) return n;
+    }
     for (let j = i - 1; j >= 0; j--) if (rows[j].weight) return rows[j].weight;
     const w = lastInUnit(i + 1)?.weight;
     return w != null ? String(w) : "";
@@ -320,8 +427,8 @@ function ExerciseLogger({
         reps: timed ? null : num(r.amount),
         weight: num(weight),
         unit,
-        prescribedReps: ex.prescribed_reps,
-        prescribedWeight: ex.prescribed_weight,
+        prescribedReps: target(i).reps,
+        prescribedWeight: target(i).weight,
         previousWeight: previousWeight(i),
       });
       if (check) {
@@ -339,7 +446,7 @@ function ExerciseLogger({
     saveRow("logged_sets", rowFor(i, r, weight, i === latest && note.trim() ? note.trim() : null), "exercise_prescription_id,set_number", setKey(ex.id, i + 1));
     if (i === latest && note.trim()) moveNoteTo(i);
     update(i, { amount: r.amount, weight, saved: true });
-    onSaved();
+    onSaved(restNow);
   }
 
   // "Keep 40 reps": save exactly what was typed, and don't ask again for these numbers
@@ -403,7 +510,7 @@ function ExerciseLogger({
   const header = (
     <div className="flex items-start justify-between gap-2">
       <p className="font-semibold text-ink">
-        <span className="mr-2 text-muted">{index + 1}</span>
+        <span className={`mr-2 ${ex.superset ? "font-bold text-[#2F8F83]" : "text-muted"}`}>{label}</span>
         {ex.exercise_name}
       </p>
       <span className="flex shrink-0 items-center gap-2">
@@ -421,7 +528,7 @@ function ExerciseLogger({
         <button onClick={() => setOpen(true)} className={`w-full rounded-2xl border border-line p-4 text-left ${finished ? "bg-paper" : "bg-white"}`}>
           <div className="flex items-center justify-between gap-2">
             <p className={`font-semibold ${finished ? "text-muted" : "text-ink"}`}>
-              {finished ? <span className="mr-2 font-bold text-done">✓</span> : <span className="mr-2 text-muted">{index + 1}</span>}
+              {finished ? <span className="mr-2 font-bold text-done">✓</span> : <span className="mr-2 text-muted">{label}</span>}
               {ex.exercise_name}
             </p>
             <span className="shrink-0 text-xs text-muted">{finished ? `${savedCount} sets` : `${savedCount} of ${prescribed} sets`} · Show</span>
@@ -452,21 +559,27 @@ function ExerciseLogger({
       ) : (
         <p className="mt-1 text-sm text-ink/80">
           <span className={p.has("sets") ? "rounded bg-progressed px-1" : ""}>{prescribed} sets</span>
-          {ex.prescribed_reps && (
+          {!bySet && ex.prescribed_reps && (
             <>
               {" · "}
               <span className={p.has("reps") ? "rounded bg-progressed px-1" : ""}>{fmtReps(ex.prescribed_reps)}</span>
             </>
           )}
-          {ex.prescribed_weight && (
+          {!bySet && ex.prescribed_weight && (
             <>
               {" · "}
               <span className={p.has("weight") ? "rounded bg-progressed px-1" : ""}>{ex.prescribed_weight}</span>
             </>
           )}
-          {ex.prescribed_rest && ` · ${ex.prescribed_rest} rest`}
+          {bySet && <span className="block text-ink/80">{targets.map((t, i) => `${i + 1}: ${fmtTarget(t)}`).join(" · ")}</span>}
         </p>
       )}
+      {ex.superset && (
+        <p className="mt-0.5 text-xs text-[#2F8F83]">
+          Superset {ex.superset}: one set of each {ex.superset} exercise back to back, then rest.
+        </p>
+      )}
+      <RestChooser open={restOpen} setOpen={setRestOpen} mine={myRest} plan={planRest} planText={ex.prescribed_rest} onChoose={chooseRest} />
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
@@ -515,6 +628,52 @@ function ExerciseLogger({
           <span>RIR</span>
           <span />
         </div>
+        {warm.length > 0 && (
+          <ul className="mt-1 flex flex-col gap-1.5 border-b border-dashed border-line pb-1.5">
+            {warm.map((w, k) => (
+              <li key={`w${k}`} className={`grid grid-cols-[2rem_1fr_1fr_3.5rem_2.75rem] items-center gap-2 rounded-xl px-1 py-1 ${w.saved ? "bg-amber-tint" : ""}`}>
+                <span className="text-center text-xs font-semibold text-[#9A5419]">W{k + 1}</span>
+                <input
+                  aria-label={`Warm-up ${k + 1} ${timed ? "seconds" : "reps"}`}
+                  inputMode="numeric"
+                  value={w.amount}
+                  placeholder={placeholderAmount(planWarm[k]?.reps ?? null)}
+                  onChange={(e) => editWarm(k, { amount: e.target.value })}
+                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
+                />
+                <input
+                  aria-label={`Warm-up ${k + 1} weight in ${unit}`}
+                  inputMode="decimal"
+                  value={w.weight}
+                  placeholder={planWarmWeight(k) || "–"}
+                  onChange={(e) => editWarm(k, { weight: e.target.value })}
+                  className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
+                />
+                {!w.saved && k >= planWarm.length ? (
+                  <button onClick={() => setWarm((ws) => ws.filter((_, j) => j !== k))} aria-label={`Remove warm-up ${k + 1}`} className="text-sm text-muted">
+                    ✕
+                  </button>
+                ) : (
+                  <span className="text-center text-[11px] text-[#9A5419]">warm-up</span>
+                )}
+                {w.saved ? (
+                  <button onClick={() => undoWarm(k)} aria-label={`Undo warm-up ${k + 1}`} className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber text-white">
+                    ✓
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => saveWarm(k)}
+                    disabled={num(w.amount) == null}
+                    aria-label={`Save warm-up ${k + 1}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border-2 border-amber text-amber disabled:border-line disabled:text-line"
+                  >
+                    ✓
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         <ul className="mt-1 flex flex-col gap-1.5">
           {rows.map((r, i) => (
             <li key={i}>
@@ -527,7 +686,7 @@ function ExerciseLogger({
                   aria-label={`Set ${i + 1} ${timed ? "seconds" : "reps"}`}
                   inputMode="numeric"
                   value={r.amount}
-                  placeholder={placeholderAmount(ex.prescribed_reps)}
+                  placeholder={placeholderAmount(target(i).reps)}
                   onChange={(e) => update(i, { amount: e.target.value })}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
@@ -596,12 +755,17 @@ function ExerciseLogger({
           ))}
         </ul>
         <div className="mt-2 flex items-center justify-between gap-3">
-          <button
-            onClick={() => setRows((rs) => [...rs, { amount: "", weight: "", rir: "", notes: "", saved: false }])}
-            className="text-sm font-medium text-navy"
-          >
-            + Add a set
-          </button>
+          <span className="flex gap-4">
+            <button
+              onClick={() => setRows((rs) => [...rs, { amount: "", weight: "", rir: "", notes: "", saved: false }])}
+              className="text-sm font-medium text-navy"
+            >
+              + Add a set
+            </button>
+            <button onClick={() => setWarm((ws) => [...ws, { amount: "", weight: "", saved: false }])} className="text-sm font-medium text-[#9A5419]">
+              + Warm-up
+            </button>
+          </span>
           {!noteOpen && (
             <button onClick={() => setNoteOpen(true)} className="text-sm text-muted">
               + Note for Chirag
@@ -780,7 +944,66 @@ function fmtDay(d: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(d + "T12:00:00"));
 }
 
-function RestTimer({ until, total, onDone }: { until: number; total: number; onDone: () => void }) {
+const REST_CHOICES = [30, 45, 60, 90, 120, 150, 180, 240];
+const fmtRest = (s: number) => (s <= 90 ? `${s}s` : s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} min` : `${s / 60} min`);
+
+// "Rest 90s · Change": the client can pick their own rest for this exercise
+// (saved on this phone), or switch the timer off; "Chirag's" goes back.
+function RestChooser({
+  open,
+  setOpen,
+  mine,
+  plan,
+  planText,
+  onChoose,
+}: {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  mine: number | null;
+  plan: number | null;
+  planText: string | null;
+  onChoose: (secs: number | null) => void;
+}) {
+  const now = mine ?? plan;
+  return (
+    <div className="mt-1 text-sm">
+      <button onClick={() => setOpen(!open)} className="text-ink/80" aria-expanded={open}>
+        <span className="text-muted">Rest timer:</span>{" "}
+        <span className="font-medium">{now ? fmtRest(now) : "off"}</span>
+        {mine != null && plan != null && mine !== plan && <span className="text-muted"> (yours; Chirag&apos;s {planText ?? fmtRest(plan)})</span>}
+        <span className="ml-1.5 font-medium text-navy">{open ? "Done" : "Change"}</span>
+      </button>
+      {open && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {REST_CHOICES.map((c) => (
+            <button
+              key={c}
+              onClick={() => onChoose(c)}
+              aria-pressed={now === c}
+              className={`rounded-full border px-2.5 py-1 text-[13px] ${now === c ? "border-navy bg-navy text-white" : "border-line bg-white text-ink"}`}
+            >
+              {fmtRest(c)}
+            </button>
+          ))}
+          <button
+            onClick={() => onChoose(0)}
+            aria-pressed={now === 0}
+            className={`rounded-full border px-2.5 py-1 text-[13px] ${mine === 0 ? "border-navy bg-navy text-white" : "border-line bg-white text-ink"}`}
+          >
+            Off
+          </button>
+          {mine != null && (
+            <button onClick={() => onChoose(null)} className="rounded-full px-2.5 py-1 text-[13px] font-medium text-navy">
+              Back to Chirag&apos;s{planText ? ` (${planText})` : ""}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RestTimer({ until, total, onDone, onAdjust }: { until: number; total: number; onDone: () => void; onAdjust: (deltaSecs: number) => void }) {
   const [left, setLeft] = useState(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
   useEffect(() => {
     const t = setInterval(() => {
@@ -808,6 +1031,16 @@ function RestTimer({ until, total, onDone }: { until: number; total: number; onD
             <div className="h-1 rounded-full bg-amber transition-[width]" style={{ width: `${pct}%` }} />
           </div>
         </div>
+        {left > 0 && (
+          <>
+            <button onClick={() => onAdjust(-15)} aria-label="15 seconds less" className="rounded-lg bg-white/15 px-2.5 py-2 text-sm font-medium tabular-nums">
+              −15
+            </button>
+            <button onClick={() => onAdjust(15)} aria-label="15 seconds more" className="rounded-lg bg-white/15 px-2.5 py-2 text-sm font-medium tabular-nums">
+              +15
+            </button>
+          </>
+        )}
         <button onClick={onDone} className="rounded-lg bg-white/15 px-3 py-2 text-sm font-medium">
           {left === 0 ? "Close" : "Skip"}
         </button>

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { pendingRow, saveRow } from "@/lib/outbox";
+import { flush, pendingRow, saveRow } from "@/lib/outbox";
+import { checkinSent } from "@/app/actions/checkin";
 import { answered as personalAnswered, type CheckinAnswer, type CheckinAnswers, type CheckinQuestion } from "@/lib/checkin";
 
 export type FeedbackValues = {
@@ -139,6 +140,10 @@ export default function FeedbackForm({
       row.checkin_answers = clean;
     }
     saveRow("weekly_feedback", row, "client_id,week_id", key);
+    // Tell Chirag once it's on the server (offline: the 15-minute job does it later)
+    flush()
+      .then(() => (pendingRow(key) === undefined ? checkinSent(weekId) : undefined))
+      .catch(() => {});
     setSent(true);
     window.scrollTo({ top: 0 });
   }

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { Session } from "@/lib/program";
-import type { LoggedSet } from "@/lib/logging";
+import type { LoggedSet, LoggedWarmup } from "@/lib/logging";
 import SessionLogger from "./session-logger";
 import { libraryVideos, withVideo } from "@/lib/video";
 
@@ -15,7 +15,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const { data } = await supabase
     .from("sessions")
     .select(
-      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client )"
+      "id, label, order_index, warmup, cooldown, week_id, weeks ( week_number ), exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
     )
     .eq("id", params.id)
     .maybeSingle();
@@ -27,7 +27,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const names = Array.from(new Set(sorted.map((e) => e.exercise_name)));
 
   const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
-  const [{ data: logged }, { data: history }, { data: library }, { data: completion }] = await Promise.all([
+  const [{ data: logged }, { data: history }, { data: library }, { data: completion }, { data: warmups }] = await Promise.all([
     supabase.from("logged_sets").select(cols).in("exercise_prescription_id", ids),
     supabase
       .from("logged_sets")
@@ -38,6 +38,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
       .limit(400),
     supabase.from("exercise_library").select("id, name, pattern, video_url").order("name"),
     supabase.from("session_completions").select("session_id").eq("client_id", client.id).eq("session_id", session.id).maybeSingle(),
+    supabase.from("logged_warmups").select("exercise_prescription_id, set_number, reps_logged, duration_seconds, weight_logged, weight_unit").in("exercise_prescription_id", ids),
   ]);
 
   // An exercise with no link of its own gets the library's video
@@ -67,6 +68,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
         exercises={exercises}
         library={(library ?? []) as { id: string; name: string; pattern: string | null; video_url: string | null }[]}
         logged={(logged ?? []) as LoggedSet[]}
+        warmups={(warmups ?? []) as LoggedWarmup[]}
         lastTime={lastTime}
         lastDate={lastDate}
         markedComplete={!!completion}

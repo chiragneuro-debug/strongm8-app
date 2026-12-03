@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Cardio, Exercise, Mobility, ScheduleDay, Session } from "@/lib/program";
-import type { LoggedSet } from "@/lib/logging";
+import type { LoggedSet, LoggedWarmup } from "@/lib/logging";
 
 // Server-side loaders for the coach console. The coach's RLS policies give
 // full access, including draft weeks and coach-only tables.
@@ -55,7 +55,7 @@ export type FullWeek = WeekRow & { sessions: FullSession[]; schedule: ScheduleDa
 const WEEK_COLS =
   "id, program_id, week_number, phase_label, status, start_date, concerns, warmup_notes, important_instructions, client_note, checkin_questions, published_at, template_id, template_week";
 const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
 
 const byOrder = (a: { order_index: number }, b: { order_index: number }) => a.order_index - b.order_index;
 
@@ -117,6 +117,8 @@ export type WeekLogs = {
   unplannedCardio: WeekLogs["cardio"];
   /** sessions the client marked complete (possibly with sets skipped) */
   markedComplete: string[];
+  /** warm-up sets the client logged (never counted as working sets or volume) */
+  warmups: LoggedWarmup[];
 };
 
 function addDays(date: string, n: number) {
@@ -129,7 +131,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
   const supabase = createClient();
   const exIds = week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
   const dates = week.start_date ? Array.from({ length: 7 }, (_, i) => addDays(week.start_date!, i)) : [];
-  const [sets, cardio, mobility, weights, nutrition, feedback, unplanned, marked] = await Promise.all([
+  const [sets, cardio, mobility, weights, nutrition, feedback, unplanned, marked, warmups] = await Promise.all([
     exIds.length
       ? supabase
           .from("logged_sets")
@@ -168,6 +170,12 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     week.sessions.length
       ? supabase.from("session_completions").select("session_id").eq("client_id", clientId).in("session_id", week.sessions.map((s) => s.id))
       : Promise.resolve({ data: [] }),
+    exIds.length
+      ? supabase
+          .from("logged_warmups")
+          .select("exercise_prescription_id, set_number, reps_logged, duration_seconds, weight_logged, weight_unit")
+          .in("exercise_prescription_id", exIds)
+      : Promise.resolve({ data: [] }),
   ]);
   return {
     sets: (sets.data ?? []) as LoggedSet[],
@@ -179,6 +187,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     dates,
     unplannedCardio: (unplanned.data ?? []) as WeekLogs["cardio"],
     markedComplete: ((marked.data ?? []) as { session_id: string }[]).map((r) => r.session_id),
+    warmups: (warmups.data ?? []) as LoggedWarmup[],
   };
 }
 

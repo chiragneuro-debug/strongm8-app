@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { fmtReps } from "@/lib/logging";
+import { fmtReps, type SetTarget } from "@/lib/logging";
 import { libraryVideos, withVideo } from "@/lib/video";
 
 export type Exercise = {
@@ -17,6 +17,11 @@ export type Exercise = {
   progressed_fields: string[];
   order_index: number;
   added_by_client?: boolean;
+  /** Per-set targets when the sets differ (null: all the same) */
+  set_plan?: SetTarget[] | null;
+  warmup_sets?: SetTarget[];
+  /** Same letter = done back to back */
+  superset?: string | null;
 };
 
 export type Session = {
@@ -94,7 +99,7 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
     supabase
       .from("sessions")
       .select(
-        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client )"
+        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
       )
       .eq("week_id", week.id),
     supabase.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", week.id),

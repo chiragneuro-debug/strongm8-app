@@ -18,7 +18,7 @@ export type WeekReview = {
   overall: string;
   flags: string[];
   client_note: string | null;
-  exercises: { id: string; verdict: "Progress" | "Hold" | "Deload" | "Changed"; reasoning: string; sets: number | null; reps: string | null; weight: string | null; rest: string | null; swap_to: string | null }[];
+  exercises: { id: string; verdict: "Progress" | "Hold" | "Deload" | "Changed"; reasoning: string; sets: number | null; reps: string | null; weight: string | null; rest: string | null; swap_to: string | null; set_plan?: { reps: string | null; weight: string | null }[] | null }[];
   cardio: { id: string; verdict: "Progress" | "Hold" | "Reduce" | "Changed"; reasoning: string; duration: string | null; intensity: string | null }[];
   mobility: { id: string; verdict: "Hold" | "Progress" | "Change"; reasoning: string; sets: number | null; reps: string | null; swap_to: string | null }[];
   /** Personal check-in questions: keep, drop or add */
@@ -64,6 +64,12 @@ const WEEK_SCHEMA: JsonSchema = obj({
       weight: nullableStr("New short weight value, e.g. '16 kg dumbbells', or null to keep."),
       rest: nullableStr("New rest, e.g. '90s', or null to keep."),
       swap_to: nullableStr("Exact exercise-library name to swap to, or null."),
+      set_plan: {
+        type: ["array", "null"],
+        items: obj({ reps: nullableStr("Reps for this set, e.g. '8'."), weight: nullableStr("Weight for this set, e.g. '22.5 kg'.") }),
+        description:
+          "Per-set targets, one entry per working set, when the sets should differ (e.g. ramping up, a top set and back-off sets). If the draft exercise is already SET BY SET and you change its reps or weight, send the full new set_plan rather than reps/weight. Null to keep the draft's set structure.",
+      },
     }),
     "One entry for every draft exercise."
   ),
@@ -170,7 +176,7 @@ export async function reviewWeek(admin: Admin, weekId: string) {
     admin,
     { client_id: clientId, kind: "week_plan", week_id: weekId },
     { focusWeekId: prev?.id, weeksBack: 4, draftWeekId: weekId, library: true },
-    `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses).`,
+    `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Exercises marked SET BY SET have per-set targets: compare each logged set with its own target, and when you change one, send the whole set_plan. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses).`,
     WEEK_SCHEMA,
     "high",
     (data) => ({ ...data, basis })
