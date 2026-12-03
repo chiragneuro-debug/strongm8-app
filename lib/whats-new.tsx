@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/upload";
+import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/video-limits";
 
 // What's new in the app, for the clients testing it. Bump WHATS_NEW_VERSION
 // when adding a batch: the Today card shows again until they've opened it,
