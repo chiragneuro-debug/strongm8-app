@@ -12,11 +12,17 @@ import { createClient } from "@/lib/supabase/client";
 
 const BUCKET = "client-media";
 export const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50);
-// Beta (Supabase free plan, 50 MB per file): videos up to 30 seconds. After
-// the move to Supabase Pro, raise NEXT_PUBLIC_MAX_UPLOAD_MB and this limit
-// (NEXT_PUBLIC_MAX_VIDEO_SECONDS) in Vercel; every message below follows them.
+// Limits are set in Vercel (NEXT_PUBLIC_MAX_UPLOAD_MB, NEXT_PUBLIC_MAX_VIDEO_SECONDS;
+// Supabase Pro since 2026-12-03). Every message below follows them. Keep the
+// upload limit under the client-media bucket's own file size limit (200 MB).
 export const MAX_VIDEO_SECONDS = Number(process.env.NEXT_PUBLIC_MAX_VIDEO_SECONDS ?? 30);
-export const VIDEO_LIMIT_TEXT = `Videos can be up to ${MAX_VIDEO_SECONDS} seconds during the beta.`;
+export const VIDEO_LIMIT_TEXT = `Videos can be up to ${fmtDuration(MAX_VIDEO_SECONDS)} long.`;
+
+/** 30 → "30 seconds", 60 → "1 minute", 90 → "90 seconds", 120 → "2 minutes" */
+export function fmtDuration(secs: number) {
+  if (secs >= 60 && secs % 60 === 0) return secs === 60 ? "1 minute" : `${secs / 60} minutes`;
+  return `${secs} seconds`;
+}
 
 /** A clear message when a video runs longer than the limit, else null. */
 export async function tooLong(file: File): Promise<string | null> {
