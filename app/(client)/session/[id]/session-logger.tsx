@@ -52,9 +52,22 @@ export default function SessionLogger({
   // Progress counts the planned sets only
   const totalSets = planned.reduce((n, e) => n + (e.prescribed_sets ?? 1), 0);
   const plannedIds = new Set(planned.map((e) => e.id));
+  // Only one exercise open at a time to start with: the first one not finished
+  // yet. When it's finished, the next one opens.
+  const [openId, setOpenId] = useState<string | null>(() => {
+    const firstOpen = planned.find((e) => logged.filter((l) => l.exercise_prescription_id === e.id).length < (e.prescribed_sets ?? 1));
+    return firstOpen?.id ?? null;
+  });
   const report = (exId: string, done: number) => {
     if (!plannedIds.has(exId)) return;
     const ex = planned.find((e) => e.id === exId);
+    const before = doneCount.current[exId];
+    const sets = ex?.prescribed_sets ?? 1;
+    if (before !== undefined && before < sets && done >= sets) {
+      const i = planned.findIndex((e) => e.id === exId);
+      const next = planned.slice(i + 1).find((e) => (doneCount.current[e.id] ?? 0) < (e.prescribed_sets ?? 1));
+      if (next) setOpenId(next.id);
+    }
     doneCount.current[exId] = Math.min(done, ex?.prescribed_sets ?? 1);
     setProgress({
       done: Object.values(doneCount.current).reduce((a, b) => a + b, 0),
@@ -87,6 +100,8 @@ export default function SessionLogger({
       }}
       onProgress={(n) => report(ex.id, n)}
       onRemove={onRemove}
+      startOpen={ex.added_by_client || ex.id === openId}
+      openNow={ex.id === openId}
     />
   );
 
@@ -171,6 +186,8 @@ function ExerciseLogger({
   onSaved,
   onProgress,
   onRemove,
+  startOpen,
+  openNow,
 }: {
   ex: Exercise;
   clientId: string;
@@ -186,6 +203,10 @@ function ExerciseLogger({
   onSaved: (restSecs: number | null) => void;
   onProgress: (done: number) => void;
   onRemove?: () => void;
+  /** Open when the session page opens (the first exercise not finished yet) */
+  startOpen: boolean;
+  /** Becomes true when the exercise before this one is finished */
+  openNow: boolean;
 }) {
   const timed = isTimed(ex.prescribed_reps);
   const prescribed = ex.prescribed_sets ?? 1;
@@ -294,8 +315,9 @@ function ExerciseLogger({
   }
   const savedCount = rows.filter((r) => r.saved).length;
   const finished = savedCount >= prescribed;
-  // Finished exercises fold to one line; tap to open again
-  const [open, setOpenState] = useState(!finished);
+  // Only the exercise the client is on starts open; finished ones fold to one
+  // line. Tap any of them to open it.
+  const [open, setOpenState] = useState(startOpen && !finished);
   // Remember a client's own fold/unfold for this exercise on this phone
   const foldKey = `fold:${ex.id}`;
   const setOpen = (v: boolean) => {
@@ -310,6 +332,10 @@ function ExerciseLogger({
       if (saved) setOpenState(saved === "open");
     } catch {}
   }, [foldKey]);
+  useEffect(() => {
+    if (openNow && !finished) setOpenState(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openNow]);
   const wasFinished = useRef(finished);
   useEffect(() => {
     if (finished && !wasFinished.current) setOpen(false);
@@ -378,19 +404,22 @@ function ExerciseLogger({
     return { amount: (timed ? prev.duration_seconds : prev.reps_logged) ?? null, weight: w };
   };
 
-  // Suggested weight for a set: earlier set today, else same set last time.
+  // What a set's boxes suggest: Chirag's prescription for that set (top of the
+  // rep range, the prescribed load). Without a prescribed load: an earlier set
+  // today, else the same set last time. "Same as last time" fills in last week's.
+  const suggestedAmount = (i: number) => placeholderAmount(target(i).reps).replace("–", "");
   const suggestedWeight = (i: number) => {
-    // Planned set by set: this set's own planned weight (when it's in the unit shown)
-    if (bySet) {
-      const w = target(i).weight;
-      const n = w?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
-      const u = /\blbs?\b/i.test(w ?? "") ? "lb" : /\bkg\b/i.test(w ?? "") ? "kg" : unit;
-      if (n && u === unit) return n;
-    }
+    const w = target(i).weight;
+    const n = w?.match(/\d+(?:[.,]\d+)?/)?.[0].replace(",", ".");
+    const u = /\blbs?\b/i.test(w ?? "") ? "lb" : /\bkg\b/i.test(w ?? "") ? "kg" : unit;
+    if (n && u === unit) return n;
+    if (n && u !== unit) return String(convert(Number(n), u, unit));
     for (let j = i - 1; j >= 0; j--) if (rows[j].weight) return rows[j].weight;
-    const w = lastInUnit(i + 1)?.weight;
-    return w != null ? String(w) : "";
+    const lw = lastInUnit(i + 1)?.weight;
+    return lw != null ? String(lw) : "";
   };
+  /** An untouched reps box means the suggested reps shown in it */
+  const withAmount = (i: number, r: Draft): Draft => (r.amount.trim() === "" ? { ...r, amount: suggestedAmount(i) } : r);
 
   function rowFor(i: number, r: Draft, weight: string, notes: string | null) {
     const amount = num(r.amount);
@@ -418,7 +447,7 @@ function ExerciseLogger({
   };
 
   function save(i: number) {
-    const r = rows[i];
+    const r = withAmount(i, rows[i]);
     if (num(r.amount) == null) return;
     // An untouched weight box means "the suggested weight" shown in it.
     const weight = r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
@@ -452,7 +481,7 @@ function ExerciseLogger({
 
   // "Keep 40 reps": save exactly what was typed, and don't ask again for these numbers
   function keep(i: number) {
-    const r = rows[i];
+    const r = withAmount(i, rows[i]);
     const weight = r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
     kept.current[i] = `${r.amount}|${weight}|${unit}`;
     commit(i, r, weight);
@@ -460,7 +489,7 @@ function ExerciseLogger({
 
   // "Yes, 12 reps at 40 kg": save the corrected numbers
   function applyFix(i: number, fix: NonNullable<SetCheck["fix"]>) {
-    const r = rows[i];
+    const r = withAmount(i, rows[i]);
     const amount = fix.reps != null ? String(fix.reps) : r.amount;
     const weight = fix.weight != null ? String(fix.weight) : r.weight.trim() === "" ? suggestedWeight(i) : r.weight;
     commit(i, { ...r, amount, weight }, weight);
@@ -558,22 +587,23 @@ function ExerciseLogger({
           )}
         </p>
       ) : (
-        <p className="mt-1 text-sm text-ink/80">
-          <span className={p.has("sets") ? "rounded bg-progressed px-1" : ""}>{prescribed} sets</span>
-          {!bySet && ex.prescribed_reps && (
-            <>
-              {" · "}
-              <span className={p.has("reps") ? "rounded bg-progressed px-1" : ""}>{fmtReps(ex.prescribed_reps)}</span>
-            </>
+        // Chirag's prescription, big enough not to miss. Green = changed vs last week.
+        <div className="mt-2">
+          <div className="grid grid-cols-3 gap-2">
+            <Target label="Sets" value={String(prescribed)} up={p.has("sets")} />
+            <Target label={timed ? "Time" : "Reps"} value={bySet ? "Per set" : ex.prescribed_reps ? fmtReps(ex.prescribed_reps).replace(/ reps$/, "") : "–"} up={p.has("reps")} />
+            <Target label="Load" value={bySet ? "Per set" : ex.prescribed_weight || "–"} up={p.has("weight")} />
+          </div>
+          {bySet && (
+            <ol className="mt-1.5 flex flex-wrap gap-1.5 text-sm font-semibold text-ink">
+              {targets.map((t, i) => (
+                <li key={i} className="rounded-lg bg-navy-tint px-2 py-1">
+                  <span className="text-xs font-medium text-muted">Set {i + 1}:</span> {fmtTarget(t)}
+                </li>
+              ))}
+            </ol>
           )}
-          {!bySet && ex.prescribed_weight && (
-            <>
-              {" · "}
-              <span className={p.has("weight") ? "rounded bg-progressed px-1" : ""}>{ex.prescribed_weight}</span>
-            </>
-          )}
-          {bySet && <span className="block text-ink/80">{targets.map((t, i) => `${i + 1}: ${fmtTarget(t)}`).join(" · ")}</span>}
-        </p>
+        </div>
       )}
       {ex.superset && (
         <p className="mt-0.5 text-xs text-[#2F8F83]">
@@ -693,6 +723,9 @@ function ExerciseLogger({
                   inputMode="numeric"
                   value={r.amount}
                   placeholder={placeholderAmount(target(i).reps)}
+                  onFocus={() => {
+                    if (!r.amount && suggestedAmount(i)) update(i, { amount: suggestedAmount(i) });
+                  }}
                   onChange={(e) => update(i, { amount: e.target.value })}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
@@ -723,7 +756,7 @@ function ExerciseLogger({
                 ) : (
                   <button
                     onClick={() => save(i)}
-                    disabled={num(r.amount) == null}
+                    disabled={num(withAmount(i, r).amount) == null}
                     aria-label={`Save set ${i + 1}`}
                     className="flex h-10 w-10 items-center justify-center rounded-lg border-2 border-navy text-navy disabled:border-line disabled:text-line"
                   >
@@ -987,9 +1020,19 @@ function AddExercise({ sessionId, library, count, onAdd }: { sessionId: string; 
   );
 }
 
+function Target({ label, value, up }: { label: string; value: string; up: boolean }) {
+  return (
+    <div className={`rounded-xl px-2.5 py-2 ${up ? "bg-progressed" : "bg-navy-tint"}`}>
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</p>
+      <p className="mt-0.5 text-lg font-bold leading-tight text-ink">{value}</p>
+    </div>
+  );
+}
+
+// "10 to 12" → 12, "8-10" → 10, "30s" → 30: the top of the prescribed range
 function placeholderAmount(reps: string | null) {
-  const m = reps?.match(/\d+/);
-  return m ? m[0] : "–";
+  const ns = (reps?.match(/\d+/g) ?? []).map(Number);
+  return ns.length ? String(Math.max(...ns)) : "–";
 }
 
 function fmtDay(d: string) {
