@@ -85,6 +85,9 @@ export async function registerUpload(input: {
   setNumber?: number | null;
   pose?: string | null;
   takenOn?: string | null;
+  /** false while more videos of the same batch are still to come: one notification per batch */
+  notify?: boolean;
+  batchCount?: number;
 }) {
   const { role, clientId, name } = await who(input.clientId);
   if (!input.path.startsWith(`${clientId}/`)) throw new Error("Upload went to the wrong folder.");
@@ -122,8 +125,9 @@ export async function registerUpload(input: {
       .single();
     if (error) throw new Error(error.message);
     message = data as MessageRow;
-    await safely(() =>
-      notifyOtherSide("client", clientId, name, `New form video${media!.caption ? `: ${media!.caption}` : ""}`, {
+    const n = input.batchCount ?? 1;
+    if (input.notify !== false) await safely(() =>
+      notifyOtherSide("client", clientId, name, n > 1 ? `${n} new form videos` : `New form video${media!.caption ? `: ${media!.caption}` : ""}`, {
         client: "/chat",
         coach: `/coach/inbox/${clientId}`,
       })

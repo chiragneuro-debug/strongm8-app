@@ -7,6 +7,7 @@ import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { exerciseSuggested } from "@/app/actions/suggest";
 import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
+import VideoPicker, { type PickerExercise } from "@/components/video-picker";
 import { Cooldown } from "@/components/program-blocks";
 
 type Unit = "kg" | "lb";
@@ -42,6 +43,10 @@ export default function SessionLogger({
   markedComplete: boolean;
 }) {
   const [marked, setMarked] = useState(markedComplete);
+  // Each exercise's sets as logged so far, for the session-wide "Send videos"
+  const videoInfo = useRef<Record<string, PickerExercise>>({});
+  const videoInput = useRef<HTMLInputElement>(null);
+  const [videoFiles, setVideoFiles] = useState<File[] | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
 
   const doneCount = useRef<Record<string, number>>({});
@@ -100,6 +105,7 @@ export default function SessionLogger({
       }}
       onProgress={(n) => report(ex.id, n)}
       onRemove={onRemove}
+      onVideoInfo={(info) => (videoInfo.current[ex.id] = info)}
       startOpen={ex.added_by_client || ex.id === openId}
       openNow={ex.id === openId}
     />
@@ -108,14 +114,44 @@ export default function SessionLogger({
   return (
     <div className="pb-16">
       <header className="sticky top-0 z-10 -mx-4 mb-4 border-b border-line bg-paper/95 px-4 pb-3 pt-2 backdrop-blur">
-        <h1 className="text-2xl font-bold tracking-tight text-ink">{session.label}</h1>
+        <h1 className="pr-32 text-2xl font-bold tracking-tight text-ink">{session.label}</h1>
         <p className="mt-0.5 text-sm text-muted">
           {Math.min(progress.exercisesDone + 1, planned.length)} of {planned.length} exercises · {progress.done} of {progress.total || totalSets} sets
         </p>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
           <div className="h-full rounded-full bg-done transition-[width]" style={{ width: `${((progress.done / (progress.total || totalSets || 1)) * 100).toFixed(1)}%` }} />
         </div>
+        <button
+          onClick={() => videoInput.current?.click()}
+          className="absolute right-4 top-2.5 flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-navy"
+        >
+          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden>
+            <rect x="2.5" y="5" width="10.5" height="10" rx="2" />
+            <path d="M13 9l4.5-2.5v7L13 11z" />
+          </svg>
+          Send videos
+        </button>
+        <input
+          ref={videoInput}
+          type="file"
+          accept="video/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const list = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (list.length) setVideoFiles(list);
+          }}
+        />
       </header>
+      {videoFiles && (
+        <VideoPicker
+          clientId={clientId}
+          files={videoFiles}
+          exercises={[...planned, ...added].map((e) => videoInfo.current[e.id] ?? { id: e.id, name: e.exercise_name, sets: [], unit: defaultUnit, timed: false })}
+          onClose={() => setVideoFiles(null)}
+        />
+      )}
 
       {session.warmup && (
         <p className="mb-4 rounded-xl bg-white px-4 py-3 text-sm text-ink">
@@ -186,6 +222,7 @@ function ExerciseLogger({
   onSaved,
   onProgress,
   onRemove,
+  onVideoInfo,
   startOpen,
   openNow,
 }: {
@@ -203,6 +240,8 @@ function ExerciseLogger({
   onSaved: (restSecs: number | null) => void;
   onProgress: (done: number) => void;
   onRemove?: () => void;
+  /** This exercise's sets so far, for the session-wide "Send videos" */
+  onVideoInfo?: (info: PickerExercise) => void;
   /** Open when the session page opens (the first exercise not finished yet) */
   startOpen: boolean;
   /** Becomes true when the exercise before this one is finished */
@@ -261,6 +300,9 @@ function ExerciseLogger({
   }, [logged, prescribed, timed]);
 
   const [rows, setRows] = useState<Draft[]>(initial);
+  useEffect(() => {
+    onVideoInfo?.({ id: ex.id, name: ex.exercise_name, sets: rows, unit, timed });
+  }, [rows, unit, timed, ex.id, ex.exercise_name, onVideoInfo]);
 
   // Warm-up sets: Chirag's planned ones plus any the client adds. Not counted
   // as sets, and kept out of volume and progress.

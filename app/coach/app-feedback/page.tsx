@@ -9,14 +9,30 @@ const VS: Record<string, string> = {
   better: "Better than Sheets", much_better: "Much better than Sheets", never_used: "Didn't use the Sheets",
 };
 
+type Fail = { id: string; created_at: string; stage: string; message: string | null; file_type: string | null; file_size: number | null; tries: number | null; online: boolean | null; user_agent: string | null; clients: { name: string } | null };
+
+// "iPhone, iOS 18.2" from a user agent
+function phone(ua: string | null) {
+  if (!ua) return "unknown phone";
+  const ios = ua.match(/(iPhone|iPad).*? OS (\d+)_(\d+)/);
+  if (ios) return `${ios[1]}, iOS ${ios[2]}.${ios[3]}`;
+  const android = ua.match(/Android (\d+(?:\.\d+)?)/);
+  if (android) return `Android ${android[1]}`;
+  return /Mac OS X/.test(ua) ? "Mac" : "other";
+}
+
 type Row = { id: string; client_id: string; ease: number | null; vs_sheets: string | null; liked: string | null; problems: string | null; wishes: string | null; created_at: string; clients: { name: string } | null };
 
 export default async function AppFeedbackPage() {
   const sb = createClient();
-  const [{ data }, { data: seen }] = await Promise.all([
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [{ data }, { data: seen }, { data: fails }] = await Promise.all([
     sb.from("app_feedback").select("id, client_id, ease, vs_sheets, liked, problems, wishes, created_at, clients ( name )").order("created_at", { ascending: false }).limit(200),
     sb.from("clients").select("id, name, app_first_seen_at").not("app_first_seen_at", "is", null),
+    // Missing table (migration 0025 not run yet) just shows nothing
+    sb.from("upload_failures").select("id, created_at, stage, message, file_type, file_size, tries, online, user_agent, clients ( name )").gte("created_at", since).order("created_at", { ascending: false }).limit(50),
   ]);
+  const failures = (fails ?? []) as unknown as Fail[];
   const rows = (data ?? []) as unknown as Row[];
   const eases = rows.map((r) => r.ease).filter((x): x is number => x != null);
   const avg = eases.length ? (eases.reduce((a, b) => a + b, 0) / eases.length).toFixed(1) : null;
@@ -30,6 +46,29 @@ export default async function AppFeedbackPage() {
     <>
       <PageHeader eyebrow="Beta" title="App feedback" aside={avg ? <p className="pt-1 text-sm text-muted">Ease of use <b className="text-lg text-ink">{avg}</b> / 5</p> : undefined} />
       <p className="-mt-2 mb-4 text-sm text-muted">Clients are asked a week after they first use the app (a card on Today and one notification). They can also send it any time from Me.</p>
+
+      {failures.length > 0 && (
+        <Card className="mb-4">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Videos that didn&apos;t upload · last 30 days</p>
+          <p className="mb-2 text-xs text-muted">The app retries by itself; a video listed here may have gone through later.</p>
+          <ul className="divide-y divide-line text-sm">
+            {failures.map((f) => (
+              <li key={f.id} className="py-1.5">
+                <p className="text-ink">
+                  <b>{f.clients?.name ?? "Client"}</b> · {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(f.created_at))}
+                  {" · "}
+                  {f.stage === "mute" ? "removing sound" : "uploading"}
+                  {f.tries && f.tries > 1 ? ` · try ${f.tries}` : ""}
+                  {f.online === false ? " · offline" : ""}
+                </p>
+                <p className="text-xs text-muted">
+                  {f.message} · {f.file_type || "?"}, {f.file_size ? `${Math.round(f.file_size / 1024 / 1024)} MB` : "?"} · {phone(f.user_agent)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {waiting.length > 0 && (
         <Card className="mb-4">
