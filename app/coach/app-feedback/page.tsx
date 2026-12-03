@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader } from "@/components/ui";
 import Fold from "@/components/fold";
 import AnnounceWhatsNew from "@/components/coach/announce-whats-new";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { whatsNewTargets } from "@/lib/whats-new-targets";
 import { WHATS_NEW_TITLE, WHATS_NEW_VERSION, WhatsNewList } from "@/lib/whats-new";
 
 export const dynamic = "force-dynamic";
@@ -29,12 +31,13 @@ type Row = { id: string; client_id: string; ease: number | null; vs_sheets: stri
 export default async function AppFeedbackPage() {
   const sb = createClient();
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
-  const [{ data }, { data: seen }, { data: fails }, { count: onApp }] = await Promise.all([
+  const admin = createAdminClient();
+  const [{ data }, { data: seen }, { data: fails }, targets] = await Promise.all([
     sb.from("app_feedback").select("id, client_id, ease, vs_sheets, liked, problems, wishes, created_at, clients ( name )").order("created_at", { ascending: false }).limit(200),
     sb.from("clients").select("id, name, app_first_seen_at").not("app_first_seen_at", "is", null),
     // Missing table (migration 0025 not run yet) just shows nothing
     sb.from("upload_failures").select("id, created_at, stage, message, file_type, file_size, tries, online, user_agent, clients ( name )").gte("created_at", since).order("created_at", { ascending: false }).limit(50),
-    sb.from("clients").select("id", { count: "exact", head: true }).eq("status", "active").eq("app_access", true).not("auth_user_id", "is", null),
+    admin ? whatsNewTargets(admin) : Promise.resolve({ all: [], todo: [], reached: [] }),
   ]);
   const failures = (fails ?? []) as unknown as Fail[];
   const rows = (data ?? []) as unknown as Row[];
@@ -54,9 +57,16 @@ export default async function AppFeedbackPage() {
       <Card className="mb-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted">What&apos;s new · {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(WHATS_NEW_VERSION + "T12:00:00"))}</p>
         <p className="mt-1 text-sm text-ink">
-          Clients see &ldquo;{WHATS_NEW_TITLE}&rdquo; from a card on Today (until they open it) and under Me. The button sends one notification to every client on the app; pressing it again sends nothing new.
+          Clients see &ldquo;{WHATS_NEW_TITLE}&rdquo; from a card on Today (until they open it) and under Me. The button sends one notification to each client
+          on the app whose phone hasn&apos;t had it yet, so pressing it again only retries the rest.
         </p>
-        <AnnounceWhatsNew count={onApp ?? 0} />
+        {targets.reached.length > 0 && (
+          <p className="mt-2 text-sm text-ink">
+            <b>Reached {targets.reached.length} of {targets.all.length}</b>
+            {targets.todo.length > 0 && <span className="text-muted"> · Not yet: {targets.todo.map((c) => c.name).join(", ")}</span>}
+          </p>
+        )}
+        {targets.todo.length > 0 && <AnnounceWhatsNew count={targets.todo.length} retry={targets.reached.length > 0} />}
         <Fold title="What clients see" className="mt-3">
           <WhatsNewList />
         </Fold>

@@ -62,7 +62,18 @@ export function usePushState() {
       if (Notification.permission === "denied") return setState("denied");
       if (Notification.permission === "granted") {
         const reg = await navigator.serviceWorker.ready;
-        const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID) }));
+        let sub = await reg.pushManager.getSubscription();
+        // The server removes a subscription the push service says has expired
+        // (410). If this phone's is gone, get a fresh one instead of saving
+        // the dead one again.
+        if (sub) {
+          const { data, error } = await createClient().from("push_subscriptions").select("id").eq("endpoint", sub.endpoint).maybeSingle();
+          if (!error && !data) {
+            await sub.unsubscribe().catch(() => false);
+            sub = null;
+          }
+        }
+        sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID) });
         await save(sub).catch(() => {});
         return setState("on");
       }

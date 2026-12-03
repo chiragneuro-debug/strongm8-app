@@ -1,5 +1,6 @@
 import "server-only";
 import * as webpush from "web-push";
+import { createHash } from "crypto";
 import type { Admin } from "@/lib/supabase/admin";
 
 // Push notifications (Web Push) with an email fallback (Resend).
@@ -44,6 +45,14 @@ export async function sendPush(admin: Admin, userId: string, payload: Payload) {
   return (await sendPushDetailed(admin, userId, payload)).delivered;
 }
 
+// The push "topic" lets a newer notification with the same tag replace one
+// still waiting to be delivered. Apple reads it as base64url, at most 32
+// characters, and rejected "whats-new" (9 characters can't be base64:
+// BadWebPushTopic, 2026-12-03). A hash of the tag is always valid.
+function topicFor(tag: string | undefined) {
+  return tag ? createHash("sha256").update(tag).digest("base64url").slice(0, 32) : undefined;
+}
+
 export type PushReport = { configured: boolean; devices: number; delivered: number; errors: { status?: number; message: string; host: string }[] };
 
 export async function sendPushDetailed(
@@ -63,7 +72,7 @@ export async function sendPushDetailed(
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify(payload),
-          { TTL: opts.ttl ?? 60 * 60 * 24, urgency: opts.urgency ?? "normal", topic: payload.tag?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined }
+          { TTL: opts.ttl ?? 60 * 60 * 24, urgency: opts.urgency ?? "normal", topic: topicFor(payload.tag) }
         );
         report.delivered++;
         await admin.from("push_subscriptions").update({ last_success_at: new Date().toISOString() }).eq("id", s.id);
