@@ -106,7 +106,7 @@ export function Trend({ points, unit }: { points: HistPoint[] | undefined; unit:
   const sy = (v: number) => (hi === lo ? H / 2 : P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P));
   const pts = vals.map((v, i) => (v == null ? null : `${sx(i)},${sy(v)}`)).filter(Boolean).join(" ");
   const first = points[0], last = points[points.length - 1];
-  const secs = !weighted && first.volumeKind === "seconds";
+  const secs = !weighted && last.volumeKind === "seconds";
   const fmt = (p: HistPoint) => (weighted ? p.top ?? "–" : secs ? `${p.volume}s` : `${p.volume}`);
   return (
     <div className="mt-2 border-t border-line pt-2">

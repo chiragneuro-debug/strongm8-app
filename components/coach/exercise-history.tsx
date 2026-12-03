@@ -24,7 +24,8 @@ export default function ExerciseHistory({ name, points, weeks, unit, last, lastW
     };
   }, [open]);
 
-  const kind = points[0]?.volumeKind ?? "load";
+  // The newest week decides: imported weeks stored timed holds as reps
+  const kind = points[points.length - 1]?.volumeKind ?? "load";
   const weighted = points.some((p) => p.topWeight != null);
   const pages = [
     ...(weighted
