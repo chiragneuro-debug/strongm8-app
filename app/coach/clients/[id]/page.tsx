@@ -221,13 +221,16 @@ async function AnalysisTab({ clientId, weeks }: { clientId: string; weeks: { id:
 
 async function ProfileTab({ client, part }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>>; part: "notes" | "details" }) {
   const supabase = createClient();
-  const [{ data: restrictions }, { data: notes }, targets, { data: recentW }, { data: firstW }] = await Promise.all([
+  const [{ data: restrictions }, { data: notes }, targets, { data: recentW }, { data: firstW }, { data: onb }] = await Promise.all([
     supabase.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed, client_label, client_explanation, show_to_client").eq("client_id", client.id).order("created_at"),
     supabase.from("coach_notes").select("id, kind, body, note_date, source, resolved_at").eq("client_id", client.id).order("note_date", { ascending: false }).order("created_at", { ascending: false }).limit(200),
     getTargets(client.id),
     supabase.from("weight_logs").select("log_date, weight, unit").eq("client_id", client.id).order("log_date", { ascending: false }).limit(7),
     supabase.from("weight_logs").select("log_date, weight, unit").eq("client_id", client.id).order("log_date").limit(1).maybeSingle(),
+    // Phone from their registration form, if it wasn't saved on the client
+    client.phone ? Promise.resolve({ data: null }) : supabase.from("onboarding").select("registration").eq("client_id", client.id).maybeSingle(),
   ]);
+  const regPhone = ((onb?.registration ?? null) as Record<string, string> | null)?.phone?.trim() || null;
   // Weights in the client's unit, for the target weight field
   const inUnit = (w: { weight: number; unit: string }) => Math.round((w.unit === client.weight_unit ? Number(w.weight) : w.unit === "kg" ? Number(w.weight) * 2.20462 : Number(w.weight) / 2.20462) * 10) / 10;
   const latest = recentW?.[0];
@@ -255,12 +258,13 @@ async function ProfileTab({ client, part }: { client: NonNullable<Awaited<Return
         <TargetsForm clientId={client.id} current={targets} />
         <ClientDetailsForm
           client={{
-            id: client.id, name: client.name, email: client.email, app_access: client.app_access, status: client.status, phase: client.phase,
+            id: client.id, name: client.name, email: client.email, phone: client.phone ?? regPhone, app_access: client.app_access, status: client.status, phase: client.phase,
             training_status: client.training_status, nutrition_phase: client.nutrition_phase, paid_till: client.paid_till,
             currency: client.currency, timezone: client.timezone, weight_unit: client.weight_unit,
             date_of_birth: client.date_of_birth, sex: client.sex, target_weight: client.target_weight, main_goal: client.main_goal,
           }}
           weights={weights}
+          phoneSaved={!!client.phone || !regPhone}
         />
       </div>
     </div>

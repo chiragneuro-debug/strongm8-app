@@ -66,6 +66,7 @@ export type ClientDetails = {
   app_access?: boolean;
   name: string;
   email: string | null;
+  phone: string | null;
   status: string;
   phase: string | null;
   training_status: string | null;
@@ -85,7 +86,16 @@ export type WeightContext = { latest: { weight: number; date: string } | null; w
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const shortDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-export function ClientDetailsForm({ client, weights }: { client: ClientDetails; weights?: WeightContext }) {
+/** Digits for tel:/wa.me, with India's 91 added to a bare 10-digit number. Null if it doesn't look like a phone number. */
+function waNumber(phone: string | null) {
+  const d = (phone ?? "").replace(/\D/g, "").replace(/^00/, "");
+  if (d.length === 10) return "91" + d;
+  if (d.length === 11 && d.startsWith("0")) return "91" + d.slice(1);
+  return d.length >= 11 && d.length <= 15 ? d : null;
+}
+
+export function ClientDetailsForm({ client, weights, phoneSaved = true }: { client: ClientDetails; weights?: WeightContext; phoneSaved?: boolean }) {
+  const initialSaved = phoneSaved;
   const [v, setV] = useState(client);
   const { busy, error, saved, run } = useSave();
   const set = (k: keyof ClientDetails) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -98,7 +108,7 @@ export function ClientDetailsForm({ client, weights }: { client: ClientDetails; 
         onSubmit={(e) => {
           e.preventDefault();
           const { id, ...rest } = v;
-          void run((sb) => sb.from("clients").update({ ...rest, email: rest.email?.trim().toLowerCase() || null }).eq("id", id).select("id").single());
+          void run((sb) => sb.from("clients").update({ ...rest, email: rest.email?.trim().toLowerCase() || null, phone: rest.phone?.trim() || null }).eq("id", id).select("id").single());
         }}
         className="flex flex-col gap-3"
       >
@@ -111,6 +121,21 @@ export function ClientDetailsForm({ client, weights }: { client: ClientDetails; 
             Email (used to sign in)
             <input className={input} type="email" value={v.email ?? ""} onChange={set("email")} />
           </label>
+          <div className={label}>
+            <label htmlFor="client-phone">Phone (with country code)</label>
+            <input id="client-phone" className={input} type="tel" inputMode="tel" placeholder="+91 98765 43210" value={v.phone ?? ""} onChange={set("phone")} />
+            {waNumber(v.phone) && (
+              <span className="mt-0.5 flex gap-2 font-normal">
+                <a href={`tel:+${waNumber(v.phone)}`} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-navy">
+                  📞 Call
+                </a>
+                <a href={`https://wa.me/${waNumber(v.phone)}`} target="_blank" rel="noreferrer" className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-[#1E7A4A]">
+                  💬 WhatsApp
+                </a>
+              </span>
+            )}
+            {client.phone && !initialSaved && <span className="text-xs font-normal text-muted">From their registration form. Save to keep it here.</span>}
+          </div>
           <label className={`${label} sm:col-span-2`}>
             <span className="flex items-center gap-2">
               <input type="checkbox" checked={v.app_access !== false} onChange={(e) => setV({ ...v, app_access: e.target.checked })} />
