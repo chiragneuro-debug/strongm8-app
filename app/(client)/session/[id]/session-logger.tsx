@@ -581,6 +581,11 @@ function ExerciseLogger({
       )}
       <RestChooser open={restOpen} setOpen={setRestOpen} mine={myRest} plan={planRest} planText={ex.prescribed_rest} onChoose={chooseRest} />
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
+      {ex.record_video && (
+        <p className="mt-2 rounded-lg border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm font-medium text-[#9A5419]">
+          🎥 Chirag has asked you to record this exercise. Film one set and send it with “Record a video” below.
+        </p>
+      )}
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, type EditableWeek, type PrevWeekForCompare } from "@/lib/program-actions";
 import { notifyWeekLive } from "@/app/actions/chat";
@@ -83,15 +83,14 @@ export default function WeekEditor({
   const review = aiReview?.status === "proposed" || aiReview?.status === "approved" ? aiReview.payload : null;
   const aiFor = <T extends { id: string }>(list: T[] | undefined, id: string) => (aiDone[id] === "dismissed" ? undefined : list?.find((x) => x.id === id));
   const mark = (id: string, v: "applied" | "dismissed") => setAiDone((m) => ({ ...m, [id]: v }));
-  const original = useMemo(
-    () => ({
-      sessionIds: initial.sessions.map((s) => s.id),
-      exerciseIds: initial.sessions.flatMap((s) => s.exercises.map((e) => e.id)),
-      cardioIds: initial.cardio.map((c) => c.id),
-      mobilityIds: initial.mobility.map((m) => m.id),
-    }),
-    [initial]
-  );
+  // Ids as last saved: saveWeek deletes whatever was saved but is gone now
+  const idsOf = (x: EditableWeek) => ({
+    sessionIds: x.sessions.map((s) => s.id),
+    exerciseIds: x.sessions.flatMap((s) => s.exercises.map((e) => e.id)),
+    cardioIds: x.cardio.map((c) => c.id),
+    mobilityIds: x.mobility.map((m) => m.id),
+  });
+  const savedIds = useRef(idsOf(initial));
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
   const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
   const live = status === "live";
@@ -101,8 +100,89 @@ export default function WeekEditor({
 
   const edit = (fn: (draft: EditableWeek) => EditableWeek) => {
     setW((cur) => fn(cur));
+    version.current++;
     setDirty(true);
   };
+
+  // --- Saving. Drafts save themselves a moment after each change, and again
+  // when Chirag leaves the page or switches app, so nothing is lost. Live
+  // weeks still need Save (it changes what the client sees straight away).
+  const wRef = useRef(w);
+  wRef.current = w;
+  const prevRef = useRef(prev);
+  prevRef.current = prev;
+  const version = useRef(0); // bumps on every edit
+  const savedVersion = useRef(0);
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const [autoState, setAutoState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [retry, setRetry] = useState(0);
+  const unsaved = () => version.current !== savedVersion.current;
+
+  /** Save the latest edits; saves run one after another, never at the same time */
+  function persist(force = false): Promise<void> {
+    const p = chain.current.then(async () => {
+      if (!force && !unsaved()) return;
+      const v = version.current;
+      const snap = wRef.current;
+      await saveWeek(applyProgressions(snap, prevRef.current), savedIds.current);
+      savedIds.current = idsOf(snap);
+      savedVersion.current = v;
+      if (version.current === v) setDirty(false);
+    });
+    chain.current = p.catch(() => {});
+    return p;
+  }
+
+  useEffect(() => {
+    if (live || !dirty) return;
+    const t = setTimeout(() => {
+      setAutoState("saving");
+      persist()
+        .then(() => setAutoState("saved"))
+        .catch((e) => {
+          setAutoState("error");
+          setError(`Couldn't save (${e instanceof Error ? e.message : String(e)}). Trying again…`);
+          setTimeout(() => setRetry((n) => n + 1), 5000);
+        });
+    }, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [w, dirty, live, retry]);
+  useEffect(() => {
+    if (autoState === "saved" && error?.startsWith("Couldn't save")) setError(null);
+  }, [autoState, error]);
+
+  useEffect(() => {
+    // Leaving: drafts save right away; live weeks with unsaved edits ask first
+    const flush = () => {
+      if (!live && unsaved()) persist().catch(() => {});
+    };
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!unsaved()) return;
+      flush();
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onLinkClick = (e: MouseEvent) => {
+      if (!live || !unsaved()) return;
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]");
+      if (a && !a.getAttribute("target") && !confirm("You have unsaved changes to this live week. Leave without saving?")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onLinkClick, true);
+      flush(); // leaving the editor inside the app
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live]);
   const editSession = (si: number, patch: Partial<EditableWeek["sessions"][number]>) =>
     edit((d) => ({ ...d, sessions: d.sessions.map((s, i) => (i === si ? { ...s, ...patch } : s)) }));
   const editExercise = (si: number, xi: number, patch: Partial<Exercise>) =>
@@ -169,7 +249,7 @@ export default function WeekEditor({
       setBusy(null);
     }
   }
-  const save = () => saveWeek(applyProgressions(w, prev), original);
+  const save = () => persist(true);
 
   function removeExercise(si: number, xi: number) {
     const e = w.sessions[si].exercises[xi];
@@ -345,12 +425,17 @@ export default function WeekEditor({
           title="Schedule"
           summary={
             <>
-              {w.schedule.map((d) => `D${d.day_number} ${[w.sessions.find((s) => s.id === d.session_id)?.label.replace(/^Session\s*/i, "S"), d.mobility_set ? `M${d.mobility_set}` : null].filter(Boolean).join("+") || "rest"}`).join(" · ")}
+              {w.schedule.map((d) => `D${d.day_number} ${[w.sessions.find((s) => s.id === d.session_id)?.label.replace(/^Session\s*/i, "S"), d.mobility_set ? `M${d.mobility_set}` : null, ...w.cardio.flatMap((c, ci) => (c.day_number === d.day_number ? [`C${ci + 1}`] : []))].filter(Boolean).join("+") || "rest"}`).join(" · ")}
               {unscheduledNote && <span className="block font-medium text-[#9A5419]">⚠ {unscheduledNote}</span>}
             </>
           }
         >
           {unscheduledNote && <p className="mb-2 rounded-lg bg-amber-tint px-3 py-2 text-sm text-ink">⚠ {unscheduledNote} Pick a day for {unscheduled.length > 1 ? "them" : "it"} below.</p>}
+          {w.cardio.length > 0 && (
+            <p className="mb-2 text-xs text-muted">
+              Cardio: {w.cardio.map((c, ci) => `C${ci + 1} ${c.mode || "(no type yet)"}${c.day_number ? "" : " (any day)"}`).join(" · ")}. Tap C1, C2… on a day to put it there; tap it again to make it any day.
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
             {w.schedule.map((d, i) => (
               <div key={d.day_number} className="grid grid-cols-[3.25rem_1fr_1fr] items-center gap-2 rounded-lg bg-paper p-2 sm:block">
@@ -376,7 +461,28 @@ export default function WeekEditor({
                   <option value="A">Mobility A</option>
                   <option value="B">Mobility B</option>
                 </select>
-                <p className="col-span-3 text-[11px] text-[#9A5419] empty:hidden sm:mt-1">{w.cardio.filter((c) => c.day_number === d.day_number).map((c) => c.mode).join(", ")}</p>
+                {w.cardio.length > 0 && (
+                  <div className="col-span-3 flex flex-wrap items-center gap-1 sm:mt-1.5">
+                    <span className="mr-0.5 text-[11px] text-muted sm:hidden">Cardio</span>
+                    {w.cardio.map((c, ci) => {
+                      const on = c.day_number === d.day_number;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          aria-pressed={on}
+                          title={`${c.mode || `Cardio ${ci + 1}`}${on ? "" : c.day_number ? ` (now on Day ${c.day_number}; tap to move here)` : " (any day; tap to put it here)"}`}
+                          aria-label={`Cardio ${ci + 1}${c.mode ? ` ${c.mode}` : ""} on Day ${d.day_number}`}
+                          onClick={() => edit((x) => ({ ...x, cardio: x.cardio.map((y, j) => (j === ci ? { ...y, day_number: on ? null : d.day_number } : y)) }))}
+                          className={`rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${on ? "border-[#2F8F83] bg-[#2F8F83] text-white" : "border-line bg-white text-muted"}`}
+                        >
+                          C{ci + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="col-span-3 text-[11px] text-[#2F8F83] empty:hidden sm:mt-1">{w.cardio.filter((c) => c.day_number === d.day_number).map((c) => c.mode).filter(Boolean).join(", ")}</p>
               </div>
             ))}
           </div>
@@ -556,6 +662,7 @@ export default function WeekEditor({
               const cChanges = a ? ([a.duration && a.duration !== c.duration && a.duration, a.intensity && a.intensity !== c.intensity && a.intensity].filter(Boolean) as string[]) : [];
               return (
                 <div key={c.id} className="flex flex-col gap-1">
+                <p className="text-xs font-bold text-[#2F8F83]">C{i + 1}</p>
                 <div className="grid grid-cols-2 gap-2 rounded-lg bg-paper p-2 md:grid-cols-[5rem_1fr_8rem_1fr_6rem_2fr_auto]">
                   <select className={inp} value={c.day_number ?? ""} onChange={(e) => set({ day_number: e.target.value ? Number(e.target.value) : null })} aria-label="Day">
                     <option value="">Any day</option>
@@ -683,17 +790,27 @@ export default function WeekEditor({
               <p className="text-red-700">{error}</p>
             ) : problems.length ? (
               <p className="truncate text-[#9A5419]" title={problems.join("\n")}>
+                {!live && <span className="text-muted">{dirty || autoState === "saving" ? "Saving draft…" : "Draft saved"} · </span>}
                 {problems.length} thing{problems.length > 1 ? "s" : ""} to fix before approving: {problems[0]}
               </p>
-            ) : dirty ? (
-              <p className="text-muted">Unsaved changes{live ? ". Saving updates what the client sees right away." : ""}</p>
+            ) : live && dirty ? (
+              <p className="text-muted">Unsaved changes. Saving updates what the client sees right away.</p>
+            ) : live ? (
+              <p className="text-muted">Live. The client sees this week.</p>
+            ) : dirty || autoState === "saving" ? (
+              <p className="text-muted">Saving draft…</p>
             ) : (
-              <p className="text-muted">{live ? "Live. The client sees this week." : "Saved as a draft."}</p>
+              <p className="text-muted">{autoState === "saved" ? "All changes saved as a draft." : "Saved as a draft. Changes save automatically."}</p>
             )}
           </div>
           {!live && (
             <button
-              onClick={() => confirm("Delete this draft week?") && run("delete", () => deleteDraft(w.id), () => {
+              onClick={() => confirm("Delete this draft week?") && run("delete", async () => {
+                // Nothing left to save once it's deleted; let any save in flight finish first
+                savedVersion.current = version.current;
+                await chain.current;
+                await deleteDraft(w.id);
+              }, () => {
                 // replace + refresh: otherwise the Program tab shows a cached copy with the deleted draft still in it
                 router.replace(`/coach/clients/${clientId}?tab=program`);
                 router.refresh();
@@ -709,13 +826,13 @@ export default function WeekEditor({
               Unpublish
             </button>
           )}
-          <button
+          {live && <button
             onClick={() => run("save", save)}
             disabled={!!busy || !dirty}
             className="rounded-lg border-2 border-navy px-4 py-2 text-sm font-medium text-navy disabled:opacity-40"
           >
             {busy === "save" ? "Saving…" : "Save"}
-          </button>
+          </button>}
           {!live && (
             <button
               onClick={() =>

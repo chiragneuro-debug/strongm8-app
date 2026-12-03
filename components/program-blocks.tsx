@@ -54,13 +54,17 @@ export function ExerciseItem({ ex, index, label, logged }: { ex: Exercise; index
         </ol>
       )}
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
+      {ex.record_video && (
+        <p className="mt-1.5 rounded-lg border-l-4 border-amber bg-amber-tint px-3 py-1.5 text-sm font-medium text-[#9A5419]">
+          🎥 Chirag has asked you to record this exercise.
+        </p>
+      )}
       <div className="mt-1.5 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
             How to
           </a>
         )}
-        {ex.record_video && <span className="text-amber">● Record a video</span>}
       </div>
     </li>
   );
