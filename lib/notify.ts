@@ -46,7 +46,12 @@ export async function sendPush(admin: Admin, userId: string, payload: Payload) {
 
 export type PushReport = { configured: boolean; devices: number; delivered: number; errors: { status?: number; message: string; host: string }[] };
 
-export async function sendPushDetailed(admin: Admin, userId: string, payload: Payload): Promise<PushReport> {
+export async function sendPushDetailed(
+  admin: Admin,
+  userId: string,
+  payload: Payload,
+  opts: { ttl?: number; urgency?: "normal" | "high" } = {}
+): Promise<PushReport> {
   const report: PushReport = { configured: vapid(), devices: 0, delivered: 0, errors: [] };
   if (!report.configured) return report;
   const { data: subs, error } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
@@ -58,7 +63,7 @@ export async function sendPushDetailed(admin: Admin, userId: string, payload: Pa
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify(payload),
-          { TTL: 60 * 60 * 24, urgency: "normal", topic: payload.tag?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined }
+          { TTL: opts.ttl ?? 60 * 60 * 24, urgency: opts.urgency ?? "normal", topic: payload.tag?.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined }
         );
         report.delivered++;
         await admin.from("push_subscriptions").update({ last_success_at: new Date().toISOString() }).eq("id", s.id);

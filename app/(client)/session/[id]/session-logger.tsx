@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
+import { unlockChime } from "@/lib/rest-chime";
+import { useRestPush } from "@/lib/rest-push";
+import RestTimer from "@/components/rest-timer";
 import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
 import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { exerciseSuggested } from "@/app/actions/suggest";
@@ -48,6 +51,15 @@ export default function SessionLogger({
   const videoInput = useRef<HTMLInputElement>(null);
   const [videoFiles, setVideoFiles] = useState<File[] | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
+  // Sound needs a tap first on phones: any tap on this screen unlocks the chime
+  useEffect(() => {
+    const unlock = () => unlockChime();
+    document.addEventListener("pointerdown", unlock, { passive: true });
+    return () => document.removeEventListener("pointerdown", unlock);
+  }, []);
+
+  // Locked phone or app in the background: "Rest's over" comes as a notification
+  useRestPush(rest, `/session/${session.id}`);
 
   const doneCount = useRef<Record<string, number>>({});
   const [progress, setProgress] = useState({ done: 0, total: 0, exercisesDone: 0 });
@@ -1173,48 +1185,3 @@ function RestChooser({
   );
 }
 
-function RestTimer({ until, total, onDone, onAdjust }: { until: number; total: number; onDone: () => void; onAdjust: (deltaSecs: number) => void }) {
-  const [left, setLeft] = useState(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
-  useEffect(() => {
-    const t = setInterval(() => {
-      const s = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-      setLeft(s);
-      if (s === 0) {
-        clearInterval(t);
-        if ("vibrate" in navigator) navigator.vibrate?.([200, 100, 200]);
-        setTimeout(onDone, 2500);
-      }
-    }, 250);
-    return () => clearInterval(t);
-  }, [until, onDone]);
-
-  const pct = total ? (left / total) * 100 : 0;
-  return (
-    <div className="fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4">
-      <div className="flex w-full max-w-md items-center gap-3 overflow-hidden rounded-2xl bg-ink px-4 py-3 text-white shadow-lg">
-        <div className="flex-1">
-          <p className="text-xs uppercase tracking-wider text-white/60">{left === 0 ? "Rest done" : "Rest"}</p>
-          <p className="text-xl font-bold tabular-nums">
-            {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
-          </p>
-          <div className="mt-1 h-1 rounded-full bg-white/20">
-            <div className="h-1 rounded-full bg-amber transition-[width]" style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-        {left > 0 && (
-          <>
-            <button onClick={() => onAdjust(-15)} aria-label="15 seconds less" className="rounded-lg bg-white/15 px-2.5 py-2 text-sm font-medium tabular-nums">
-              −15
-            </button>
-            <button onClick={() => onAdjust(15)} aria-label="15 seconds more" className="rounded-lg bg-white/15 px-2.5 py-2 text-sm font-medium tabular-nums">
-              +15
-            </button>
-          </>
-        )}
-        <button onClick={onDone} className="rounded-lg bg-white/15 px-3 py-2 text-sm font-medium">
-          {left === 0 ? "Close" : "Skip"}
-        </button>
-      </div>
-    </div>
-  );
-}
