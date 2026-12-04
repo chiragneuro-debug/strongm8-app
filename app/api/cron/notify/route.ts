@@ -64,10 +64,19 @@ export async function GET(req: Request) {
       const settings = await settingsFor(admin, recipients);
       for (const uid of recipients) {
         const s = settings.get(uid)!;
-        if (!s.messages || !s.email || !emailConfigured() || (await hasPush(admin, uid))) continue;
+        if (!s.messages || !s.email || (await hasPush(admin, uid))) continue;
+        const fromName = first.sender === "coach" ? (process.env.NEXT_PUBLIC_COACH_NAME ?? "Chirag") : first.clients.name;
+        if (!emailConfigured()) {
+          // Say why in the log, instead of skipping without a trace
+          await logNotification(admin, {
+            userId: uid, kind: "messages", title: `New message from ${fromName}`, body: preview(msgs[msgs.length - 1].body, 200),
+            url: first.sender === "coach" ? "/chat" : `/coach/inbox/${first.client_id}`, outcome: "no_device",
+            error: "No phone set up, and email isn't set up on the server (RESEND_API_KEY), so no email went out",
+          });
+          continue;
+        }
         const to = await emailOf(admin, uid);
         if (!to) continue;
-        const fromName = first.sender === "coach" ? (process.env.NEXT_PUBLIC_COACH_NAME ?? "Chirag") : first.clients.name;
         const lines = [
           `${fromName} sent you ${msgs.length === 1 ? "a message" : `${msgs.length} messages`} in StrongM8:`,
           ...msgs.slice(-3).map((m) => `“${preview(m.body, 200) || "a photo or video"}”`),

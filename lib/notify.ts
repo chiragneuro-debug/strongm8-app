@@ -189,7 +189,15 @@ export async function notifyUser(
     delivered: push,
     emailed: email,
     outcome: push > 0 ? "push" : email ? "email" : report.devices > 0 ? "failed" : "no_device",
-    error: push > 0 ? null : failed ?? (report.configured ? null : "Push isn't set up on the server (VAPID keys missing)"),
+    error:
+      push > 0
+        ? null
+        : failed ??
+          (!report.configured
+            ? "Push isn't set up on the server (VAPID keys missing)"
+            : opts.emailNow && settings.email && !emailConfigured()
+              ? "No phone set up, and email isn't set up on the server (RESEND_API_KEY), so no email went out"
+              : null),
   });
   return { push, email };
 }

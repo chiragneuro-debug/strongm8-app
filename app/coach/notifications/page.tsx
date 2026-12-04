@@ -34,6 +34,7 @@ const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: IST
 /** Every notification the app sent clients (or the coach), and whether it got through. */
 export default async function NotificationsPage({ searchParams }: { searchParams: { client?: string; who?: string; outcome?: string } }) {
   const sb = createClient();
+  const emailOn = !!process.env.RESEND_API_KEY;
   const who = searchParams.who === "coach" ? "coach" : searchParams.who === "all" ? "all" : "clients";
   let q = sb.from("notifications_sent").select("id, client_id, kind, title, body, devices, delivered, emailed, outcome, error, created_at, clients ( name )").order("created_at", { ascending: false }).limit(300);
   if (searchParams.client) q = q.eq("client_id", searchParams.client);
@@ -67,7 +68,16 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           <b>{count("push")}</b> reached a phone · <b>{count("email")}</b> emailed · <b>{count("no_device") + count("failed")}</b> didn&apos;t get through · <b>{count("off")}</b> switched off
         </p>
         {unreachable.length > 0 && (
-          <p className="mt-1 text-[#9A5419]">No phone notifications set up: {unreachable.join(", ")}. They only get emails (when email is on), so a nudge to turn notifications on helps.</p>
+          <p className="mt-1 text-[#9A5419]">
+            No phone notifications set up: {unreachable.join(", ")}.{" "}
+            {emailOn ? "They only get emails (when email is on), so a nudge to turn notifications on helps." : "They get nothing at all, so a nudge to turn notifications on helps."}
+          </p>
+        )}
+        {!emailOn && (
+          <p className="mt-2 rounded-lg bg-amber-tint px-3 py-2 text-[#9A5419]">
+            Email backup is off: RESEND_API_KEY isn&apos;t set on Vercel, so clients without phone notifications aren&apos;t emailed about messages or a new week.
+            Setup steps are in SETUP.md, step 4.
+          </p>
         )}
       </Card>
 

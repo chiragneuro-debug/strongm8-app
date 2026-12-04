@@ -7,7 +7,8 @@
 // - Logged data never goes through here. It's queued on the phone
 //   (lib/outbox.ts) and sent to the database when back online.
 // - Nothing is cached for sign-in, the coach console, or other sites.
-// - Push notifications: shows them, and opens the right screen when tapped.
+// - Push notifications: shows them, opens the right screen when tapped, and
+//   renews the subscription when the push service replaces it.
 
 const VERSION = "v3";
 const STATIC = `sm8-static-${VERSION}`;
@@ -133,5 +134,34 @@ self.addEventListener("notificationclick", (event) => {
       }
       return self.clients.openWindow(url);
     })()
+  );
+});
+
+// The push service replaced or dropped this phone's subscription. Subscribe
+// again and save it, so notifications keep arriving without the app being
+// opened (app/api/push/renew).
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription || null;
+      let sub = event.newSubscription || null;
+      if (!sub) {
+        let key = old && old.options && old.options.applicationServerKey;
+        if (!key) {
+          const r = await fetch("/api/push/renew", { cache: "no-store" });
+          const k = (await r.json()).key;
+          if (!k) return;
+          const pad = "=".repeat((4 - (k.length % 4)) % 4);
+          key = Uint8Array.from(atob((k + pad).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+        }
+        sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      await fetch("/api/push/renew", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ old: old ? old.endpoint : null, sub: sub.toJSON(), ua: self.navigator.userAgent }),
+      });
+    })().catch(() => {})
   );
 });

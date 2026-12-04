@@ -53,10 +53,11 @@ export async function middleware(request: NextRequest) {
   const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   const path = request.nextUrl.pathname;
-  // /api/cron and the Razorpay webhook check their own secrets.
+  // /api/cron and the Razorpay webhook check their own secrets; /api/push/renew
+  // checks the session itself (or the old subscription endpoint).
   // /join is the public waitlist sign-up; the install guide is linked from the WhatsApp invite.
   const isPublic =
-    path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook") ||
+    path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/api/cron") || path.startsWith("/api/razorpay/webhook") || path === "/api/push/renew" ||
     path === "/join" || path === "/install-guide.pdf" || path.startsWith("/guardian/"); // a guardian's one-time consent link
 
   if (!user && !isPublic) {
