@@ -32,6 +32,8 @@ export type QueueItem = {
   tries: number;
   /** the phone wouldn't let us save it: lost if the app closes */
   memoryOnly?: boolean;
+  /** a live line while sending, e.g. "Connection dropped, trying again…" */
+  note?: string | null;
 };
 
 type State = { items: QueueItem[]; sent: number; lastSentAt: number | null };
@@ -84,7 +86,7 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   });
 }
 
-const stored = (i: QueueItem) => ({ ...i, status: i.status === "failed" ? "failed" : "waiting", progress: 0 });
+const stored = (i: QueueItem) => ({ ...i, status: i.status === "failed" ? "failed" : "waiting", progress: 0, note: null });
 const save = (i: QueueItem) => tx("readwrite", (s) => s.put(stored(i)));
 const drop = (id: string) => tx("readwrite", (s) => s.delete(id));
 
@@ -92,6 +94,9 @@ const drop = (id: string) => tx("readwrite", (s) => s.delete(id));
 
 let running = false;
 let started: string | null = null;
+/** The video being sent now, so Cancel can stop it mid-way */
+let current: { id: string; controller: AbortController } | null = null;
+const gone = (id: string) => !state.items.some((i) => i.id === id);
 let wake: { release: () => Promise<void> } | null = null;
 
 async function keepAwake(on: boolean) {
@@ -118,10 +123,13 @@ async function process() {
       if (!next) break;
       await keepAwake(true);
       let item = next;
+      const controller = new AbortController();
+      current = { id: item.id, controller };
       try {
         if (item.mute && !item.prepared) {
           update(item.id, { status: "preparing" });
           const r = await muteVideo(item.file);
+          if (gone(item.id)) continue; // cancelled while the sound was being removed
           item = {
             ...item,
             file: r.file,
@@ -133,7 +141,14 @@ async function process() {
         }
         update(item.id, { status: "uploading", progress: 0 });
         const duration = await videoDuration(item.file);
-        const { path, contentType } = await uploadFile(item.clientId, item.file, (p) => update(item.id, { progress: p }));
+        const { path, contentType } = await uploadFile(
+          item.clientId,
+          item.file,
+          (p) => update(item.id, { progress: p }),
+          controller.signal,
+          (note) => update(item.id, { note })
+        );
+        if (gone(item.id)) continue;
         const rest = state.items.filter((i) => i.id !== item.id && i.status !== "failed").length;
         await registerUpload({
           path,
@@ -151,9 +166,10 @@ async function process() {
         await drop(item.id);
         set({ items: state.items.filter((i) => i.id !== item.id), sent: state.sent + 1, lastSentAt: Date.now() });
       } catch (e) {
+        if (controller.signal.aborted || gone(item.id)) continue; // cancelled: nothing to report
         const message = friendly(e);
         const tries = item.tries + 1;
-        update(item.id, { status: "failed", error: message, tries, progress: 0 });
+        update(item.id, { status: "failed", error: message, tries, progress: 0, note: null });
         await save({ ...item, status: "failed", error: message, tries });
         logUploadFailure({
           message: String((e as Error)?.message ?? e).slice(0, 500),
@@ -164,6 +180,8 @@ async function process() {
           online: navigator.onLine,
           userAgent: navigator.userAgent.slice(0, 300),
         }).catch(() => undefined);
+      } finally {
+        current = null;
       }
     }
   } finally {
@@ -236,9 +254,11 @@ export function retryUpload(id?: string) {
   void process();
 }
 
+/** Cancel a video: stops it if it's being sent now, and takes it off the list (and off the phone). */
 export async function removeUpload(id: string) {
-  await drop(id);
   set({ items: state.items.filter((i) => i.id !== id) });
+  if (current?.id === id) current.controller.abort();
+  await drop(id);
 }
 
 export function clearSent() {

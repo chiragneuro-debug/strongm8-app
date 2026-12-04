@@ -95,51 +95,119 @@ export function tooBig(file: File) {
   }`.trim();
 }
 
+/** No progress for this long while sending = the connection is stuck: drop it and pick up again. */
+const STALL_MS = 40_000;
+/** Fresh starts after a stall before giving up (the queue retries again later). */
+const MAX_STALLS = 4;
+
 /**
  * Uploads `file` into the client's folder. Resolves with the storage path.
- * `onProgress` gets 0–1. Abort with `signal`.
+ * `onProgress` gets 0–1. Abort with `signal`. `onNote` gets a short line when
+ * the connection drops ("Connection dropped, trying again…"), null once it moves again.
+ *
+ * A request can hang without ever failing (a phone switching between Wi-Fi and
+ * mobile data, or the screen locking mid-send). tus only retries on an error,
+ * so a hung request would sit at the same percentage for ever. A watchdog
+ * restarts it when nothing has moved for STALL_MS; tus then resumes from the
+ * last 6 MB piece the server has.
  */
-export async function uploadFile(clientId: string, file: File, onProgress: (p: number) => void, signal?: AbortSignal) {
+export async function uploadFile(
+  clientId: string,
+  file: File,
+  onProgress: (p: number) => void,
+  signal?: AbortSignal,
+  onNote?: (note: string | null) => void
+) {
   const big = tooBig(file);
   if (big) throw new UploadError(big);
+  if (signal?.aborted) throw new UploadError("Cancelled.");
   const sb = createClient();
-  const {
-    data: { session },
-  } = await sb.auth.getSession();
-  if (!session) throw new UploadError("You've been signed out. Sign in again and retry.");
   const path = `${clientId}/${await fileKey(file)}.${extOf(file)}`;
   const contentType = file.type || "application/octet-stream";
 
-  await new Promise<void>((resolve, reject) => {
-    const upload = new tus.Upload(file, {
-      endpoint: resumableEndpoint(),
-      retryDelays: [0, 2000, 5000, 10000, 20000, 30000, 60000],
-      headers: { authorization: `Bearer ${session.access_token}`, "x-upsert": "false" },
-      uploadDataDuringCreation: true,
-      removeFingerprintOnSuccess: true,
-      metadata: { bucketName: BUCKET, objectName: path, contentType, cacheControl: "3600" },
-      chunkSize: 6 * 1024 * 1024, // Supabase requires exactly 6 MB
-      onProgress: (sent, total) => onProgress(total ? sent / total : 0),
-      onSuccess: () => resolve(),
-      onError: (err) => {
-        const msg = String((err as Error).message ?? err);
-        // Already uploaded earlier (same file picked again): that's fine.
-        if (/already exists|409/.test(msg)) return resolve();
-        if (/413|too large|maximum allowed size/i.test(msg)) return reject(new UploadError(`That file is larger than the upload limit (${MAX_UPLOAD_MB} MB).`));
-        reject(new UploadError(navigator.onLine ? "Upload failed. Check your connection and try again." : "You're offline. Try again when you have signal."));
-      },
-    });
-    signal?.addEventListener("abort", () => {
-      upload.abort().catch(() => {});
-      reject(new UploadError("Cancelled."));
-    });
-    upload.findPreviousUploads().then((previous) => {
-      if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
-      upload.start();
-    });
-  });
+  for (let stalls = 0; ; stalls++) {
+    // A fresh token each time: a long upload can outlast the old one
+    const {
+      data: { session },
+    } = await sb.auth.getSession();
+    if (!session) throw new UploadError("You've been signed out. Sign in again and retry.");
+    const outcome = await attempt(session.access_token);
+    if (outcome === "done") break;
+    if (stalls + 1 >= MAX_STALLS) throw new UploadError("The upload stopped moving. Check your connection, then tap Retry.");
+    onNote?.("Connection stuck, picking up where it stopped…");
+  }
+  onNote?.(null);
   onProgress(1);
   return { path, contentType };
+
+  function attempt(token: string) {
+    return new Promise<"done" | "stalled">((resolve, reject) => {
+      let finished = false;
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const finish = (fn: () => void) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(watchdog);
+        signal?.removeEventListener("abort", onAbort);
+        fn();
+      };
+      const arm = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => {
+          // abort(false) keeps the upload on the server so the next try resumes it
+          upload.abort(false).catch(() => {});
+          finish(() => resolve("stalled"));
+        }, STALL_MS);
+      };
+      const upload = new tus.Upload(file, {
+        endpoint: resumableEndpoint(),
+        retryDelays: [0, 2000, 5000, 10000, 20000],
+        headers: { authorization: `Bearer ${token}`, "x-upsert": "false" },
+        uploadDataDuringCreation: true,
+        removeFingerprintOnSuccess: true,
+        metadata: { bucketName: BUCKET, objectName: path, contentType, cacheControl: "3600" },
+        chunkSize: 6 * 1024 * 1024, // Supabase requires exactly 6 MB
+        onProgress: (sent, total) => {
+          arm();
+          onNote?.(null);
+          onProgress(total ? sent / total : 0);
+        },
+        onShouldRetry: (err) => {
+          const status = (err as tus.DetailedError).originalResponse?.getStatus?.() ?? 0;
+          // 4xx other than 409/423/429 won't fix themselves
+          if (status >= 400 && status < 500 && ![409, 423, 429].includes(status)) return false;
+          arm(); // a retry is under way: give it the full window
+          onNote?.(navigator.onLine ? "Connection dropped, trying again…" : "You're offline. It will carry on when you have signal.");
+          return true;
+        },
+        onSuccess: () => finish(() => resolve("done")),
+        onError: (err) => {
+          const msg = String((err as Error).message ?? err);
+          // Already uploaded earlier (same file picked again): that's fine.
+          if (/already exists|409/.test(msg)) return finish(() => resolve("done"));
+          if (/413|too large|maximum allowed size/i.test(msg))
+            return finish(() => reject(new UploadError(`That file is larger than the upload limit (${MAX_UPLOAD_MB} MB).`)));
+          finish(() => reject(new UploadError(navigator.onLine ? "Upload failed. Check your connection and try again." : "You're offline. Try again when you have signal.")));
+        },
+      });
+      function onAbort() {
+        upload.abort(false).catch(() => {});
+        finish(() => reject(new UploadError("Cancelled.")));
+      }
+      signal?.addEventListener("abort", onAbort);
+      arm();
+      upload
+        .findPreviousUploads()
+        .then((previous) => {
+          if (finished) return;
+          if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
+          upload.start();
+        })
+        .catch(() => {
+          if (!finished) upload.start();
+        });
+    });
+  }
 }
 
 /** Signed links (1 hour) for showing private media. */
