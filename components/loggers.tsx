@@ -333,6 +333,67 @@ export function MobilityDone({
   );
 }
 
+/**
+ * The days this week a mobility set is planned, up to today, each one tickable:
+ * for a day that was done but not ticked on the day itself.
+ */
+export function MobilityDays({
+  clientId,
+  weekId,
+  setLabel,
+  days,
+}: {
+  clientId: string;
+  weekId: string;
+  setLabel: "A" | "B";
+  days: { day: number; date: string; label: string; done: boolean }[];
+}) {
+  const [done, setDone] = useState<Record<string, boolean>>(() => Object.fromEntries(days.map((d) => [d.date, d.done])));
+  const key = (date: string) => `mobility:${date}:${setLabel}`;
+
+  useEffect(() => {
+    const next: Record<string, boolean> = {};
+    for (const d of days) {
+      const p = pendingRow(key(d.date));
+      if (p !== undefined) next[d.date] = p !== null;
+    }
+    if (Object.keys(next).length) setDone((x) => ({ ...x, ...next }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function toggle(date: string) {
+    if (done[date]) deleteRow("mobility_logs", { client_id: clientId, log_date: date, set_label: setLabel }, key(date));
+    else
+      saveRow(
+        "mobility_logs",
+        { client_id: clientId, week_id: weekId, log_date: date, set_label: setLabel, completed: true },
+        "client_id,log_date,set_label",
+        key(date)
+      );
+    setDone((x) => ({ ...x, [date]: !x[date] }));
+  }
+
+  if (!days.length) return null;
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="text-xs font-medium text-muted">Tick the days you did Set {setLabel}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {days.map((d) => (
+          <button
+            key={d.date}
+            onClick={() => toggle(d.date)}
+            aria-pressed={!!done[d.date]}
+            className={`rounded-xl px-3 py-2 text-sm font-medium ${done[d.date] ? "bg-progressed text-ink" : "border-2 border-navy text-navy"}`}
+          >
+            Day {d.day} · {d.label}
+            {done[d.date] ? " ✓" : ""}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Daily check-in: weight + nutrition
 // ---------------------------------------------------------------------------

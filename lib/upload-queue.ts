@@ -60,35 +60,108 @@ export const uploads = {
 const DB = "strongm8-uploads";
 const STORE = "videos";
 
+// One connection for the whole app (opening a new one for every read and write
+// and never closing them made saving hang on phones after a video or two).
+let conn: Promise<IDBDatabase | null> | null = null;
 function db(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
+  conn ??= new Promise((resolve) => {
     if (typeof indexedDB === "undefined") return resolve(null);
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      const d = req.result;
+      d.onclose = () => (conn = null);
+      d.onversionchange = () => {
+        d.close();
+        conn = null;
+      };
+      resolve(d);
+    };
+    req.onerror = () => {
+      conn = null;
+      resolve(null);
+    };
+    req.onblocked = () => {
+      conn = null;
+      resolve(null);
+    };
+  });
+  return conn;
+}
+
+/** Gives up after `ms` (resolving `fallback`) instead of waiting for ever. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(fallback);
+      }
+    );
   });
 }
 
-async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
-  const d = await db();
-  if (!d) return null;
-  return new Promise((resolve) => {
-    try {
-      const t = d.transaction(STORE, mode);
-      const req = fn(t.objectStore(STORE));
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      t.onabort = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
+/** Like within(), but a step that takes too long fails, so the queue moves on and retries it later. */
+function orFail<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new UploadError(message)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      }
+    );
   });
+}
+
+// Saving a large video on the phone can take a while, but never blocks sending
+// for longer than this: past it, the video is sent from memory.
+const SAVE_MS = 20_000;
+
+async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  const d = await within(db(), 5_000, null);
+  if (!d) return null;
+  return within(
+    new Promise<T | null>((resolve) => {
+      try {
+        const t = d.transaction(STORE, mode);
+        const req = fn(t.objectStore(STORE));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+        t.onabort = () => resolve(null);
+      } catch {
+        conn = null; // e.g. the connection was closed: open a new one next time
+        resolve(null);
+      }
+    }),
+    SAVE_MS,
+    null
+  );
 }
 
 const stored = (i: QueueItem) => ({ ...i, status: i.status === "failed" ? "failed" : "waiting", progress: 0, note: null });
-const save = (i: QueueItem) => tx("readwrite", (s) => s.put(stored(i)));
-const drop = (id: string) => tx("readwrite", (s) => s.delete(id));
+// Saves still going on, so a video isn't deleted from the phone before it's
+// saved there (which would bring it back, and send it twice, next time)
+const saving = new Map<string, Promise<unknown>>();
+const save = (i: QueueItem) => {
+  const p = tx("readwrite", (s) => s.put(stored(i)));
+  saving.set(i.id, p);
+  void p.finally(() => saving.get(i.id) === p && saving.delete(i.id));
+  return p;
+};
+const drop = async (id: string) => {
+  await saving.get(id);
+  return tx("readwrite", (s) => s.delete(id));
+};
 
 // ------------------------------------------------------------- running
 
@@ -121,14 +194,14 @@ async function process() {
     for (;;) {
       const next = state.items.find((i) => i.status === "waiting");
       if (!next) break;
-      await keepAwake(true);
+      await within(keepAwake(true), 3_000, undefined);
       let item = next;
       const controller = new AbortController();
       current = { id: item.id, controller };
       try {
         if (item.mute && !item.prepared) {
           update(item.id, { status: "preparing" });
-          const r = await muteVideo(item.file);
+          const r = await orFail(muteVideo(item.file), 120_000, "Removing the sound took too long. It will try again.");
           if (gone(item.id)) continue; // cancelled while the sound was being removed
           item = {
             ...item,
@@ -137,7 +210,7 @@ async function process() {
             soundNote: r.status === "unsupported" ? "Sound couldn't be removed from this video, so it was sent with sound." : null,
           };
           update(item.id, { file: item.file, prepared: true, soundNote: item.soundNote });
-          if (!item.memoryOnly) await save(item);
+          if (!item.memoryOnly) void save(item);
         }
         update(item.id, { status: "uploading", progress: 0 });
         const duration = await videoDuration(item.file);
@@ -161,7 +234,7 @@ async function process() {
         );
         if (gone(item.id)) continue;
         const rest = state.items.filter((i) => i.id !== item.id && i.status !== "failed").length;
-        await registerUpload({
+        await orFail(registerUpload({
           path,
           kind: "form_video",
           mime: contentType,
@@ -173,15 +246,15 @@ async function process() {
           // One notification for a batch: on the last video, with the count
           notify: rest === 0,
           batchCount: state.sent + 1,
-        });
-        await drop(item.id);
+        }), 60_000, "The video went up, but the app couldn't reach the server to add it to chat. It will try again.");
         set({ items: state.items.filter((i) => i.id !== item.id), sent: state.sent + 1, lastSentAt: Date.now() });
+        void drop(item.id);
       } catch (e) {
         if (controller.signal.aborted || gone(item.id)) continue; // cancelled: nothing to report
         const message = friendly(e);
         const tries = item.tries + 1;
         update(item.id, { status: "failed", error: message, tries, progress: 0, note: null });
-        await save({ ...item, status: "failed", error: message, tries });
+        void save({ ...item, status: "failed", error: message, tries });
         logUploadFailure({
           message: String((e as Error)?.message ?? e).slice(0, 500),
           stage: item.prepared || !item.mute ? "upload" : "mute",
@@ -197,7 +270,7 @@ async function process() {
     }
   } finally {
     running = false;
-    await keepAwake(false);
+    void keepAwake(false);
   }
 }
 
@@ -254,9 +327,20 @@ export async function enqueueVideos(
     error: null,
     tries: 0,
   }));
-  for (const i of items) if ((await save(i)) === null) i.memoryOnly = true;
+  // Sending starts straight away; each video is saved on the phone alongside
+  // (so it survives the app closing). Waiting for the save first left Send
+  // doing nothing when the phone was slow to save a large video.
   set({ items: [...state.items, ...items], sent: state.items.length ? state.sent : 0 });
   void process();
+  // Not waited for: the picker closes as soon as the videos are on the list
+  void Promise.all(
+    items.map(async (i) => {
+      const ok = (await save(i)) !== null;
+      // Already sent or cancelled while it was being saved: don't leave it on the phone
+      if (gone(i.id)) void drop(i.id);
+      else if (!ok) update(i.id, { memoryOnly: true });
+    })
+  );
 }
 
 export function retryUpload(id?: string) {

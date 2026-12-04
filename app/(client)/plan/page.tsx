@@ -4,7 +4,7 @@ import { requireClient } from "@/lib/auth";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { NewThisWeek, TabbedCard } from "@/components/plan-parts";
-import { CardioLogger, type CardioLog } from "@/components/loggers";
+import { CardioLogger, MobilityDays, type CardioLog } from "@/components/loggers";
 import { createClient } from "@/lib/supabase/server";
 import type { ReactNode } from "react";
 import { CardioItem, MobilityList, ProgressedLegend, SessionBlock } from "@/components/program-blocks";
@@ -56,6 +56,20 @@ export default async function PlanPage() {
     progress.mobilityDone.has(`${day}:${set}`) || (!week.start_date && progress.mobilityDone.has(`any:${set}`));
   const mobilityDays = (set: string) =>
     week.schedule.filter((d) => d.mobility_set === set && mobilityDoneOn(d.day_number, set)).map((d) => d.day_number);
+  // The days a set is planned, from the start of the week up to today, to tick off
+  const dateOfDay = (day: number) => {
+    const d = new Date(week.start_date + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + day - 1);
+    return d.toISOString().slice(0, 10);
+  };
+  const shortDay = (iso: string) =>
+    iso === todayDate ? "Today" : new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(iso + "T12:00:00Z"));
+  const mobilityTicks = (set: string) =>
+    !week.start_date
+      ? []
+      : week.schedule
+          .filter((d) => d.mobility_set === set && dateOfDay(d.day_number) <= todayDate)
+          .map((d) => ({ day: d.day_number, date: dateOfDay(d.day_number), label: shortDay(dateOfDay(d.day_number)), done: mobilityDoneOn(d.day_number, set) }));
   const hasProgressions =
     week.sessions.some((s) => s.exercise_prescriptions.some((e) => e.progressed_fields.length)) ||
     week.cardio.some((c) => c.progressed_fields.length) ||
@@ -125,6 +139,7 @@ export default async function PlanPage() {
               >
                 <MobilityList items={items} />
               </Fold>
+              <MobilityDays clientId={client.id} weekId={week.id} setLabel={set} days={mobilityTicks(set)} />
             </Card>
           );
         })}

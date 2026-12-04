@@ -275,6 +275,12 @@ export default async function TodayPage() {
             />
           </Card>
         )}
+        {/* Mobility planned earlier this week and not ticked: it can be ticked off on Plan */}
+        {inWeek && week.schedule.some((d) => d.mobility_set && d.day_number < day! && !progress.mobilityDone.has(`${d.day_number}:${d.mobility_set}`)) && (
+          <Link href="/plan" className="-mt-1 block px-1 text-sm font-medium text-navy">
+            Did mobility on an earlier day? Tick it off on Plan →
+          </Link>
+        )}
 
         {session && (
           <Link
