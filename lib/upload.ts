@@ -95,6 +95,35 @@ export function tooBig(file: File) {
   }`.trim();
 }
 
+/**
+ * Hands tus each 6 MB piece as bytes already in memory, instead of a slice of
+ * the picked file. On iPhones, sending a slice straight from a video picked in
+ * Photos (or from the sound-removed copy, which is stitched from many slices of
+ * it) can stall after the first piece with no error. Reading the piece first
+ * means only plain memory goes over the network, and if the phone can't read
+ * the file we get a clear error instead of a stuck upload. 6 MB at a time keeps
+ * memory low however big the video is.
+ */
+const READ_ERROR = "Your phone couldn't read this video any more. Pick it again from Photos and resend it.";
+const memoryReader = {
+  async openFile(input: Blob) {
+    return {
+      size: input.size,
+      async slice(start: number, end: number) {
+        const stop = Math.min(end, input.size);
+        let buf: ArrayBuffer;
+        try {
+          buf = await input.slice(start, stop).arrayBuffer();
+        } catch {
+          throw new UploadError(READ_ERROR);
+        }
+        return { value: new Blob([buf]), done: stop >= input.size };
+      },
+      close() {},
+    };
+  },
+};
+
 /** No progress for this long while sending = the connection is stuck: drop it and pick up again. */
 const STALL_MS = 40_000;
 /** Fresh starts after a stall before giving up (the queue retries again later). */
@@ -116,7 +145,9 @@ export async function uploadFile(
   file: File,
   onProgress: (p: number) => void,
   signal?: AbortSignal,
-  onNote?: (note: string | null) => void
+  onNote?: (note: string | null) => void,
+  /** Told each time the watchdog restarts a stuck upload (for the failure log) */
+  onStall?: (info: { sent: number; total: number; restart: number }) => void
 ) {
   const big = tooBig(file);
   if (big) throw new UploadError(big);
@@ -131,7 +162,7 @@ export async function uploadFile(
       data: { session },
     } = await sb.auth.getSession();
     if (!session) throw new UploadError("You've been signed out. Sign in again and retry.");
-    const outcome = await attempt(session.access_token);
+    const outcome = await attempt(session.access_token, stalls);
     if (outcome === "done") break;
     if (stalls + 1 >= MAX_STALLS) throw new UploadError("The upload stopped moving. Check your connection, then tap Retry.");
     onNote?.("Connection stuck, picking up where it stopped…");
@@ -140,9 +171,10 @@ export async function uploadFile(
   onProgress(1);
   return { path, contentType };
 
-  function attempt(token: string) {
+  function attempt(token: string, stalls: number) {
     return new Promise<"done" | "stalled">((resolve, reject) => {
       let finished = false;
+      let sentBytes = 0;
       let watchdog: ReturnType<typeof setTimeout> | undefined;
       const finish = (fn: () => void) => {
         if (finished) return;
@@ -156,6 +188,7 @@ export async function uploadFile(
         watchdog = setTimeout(() => {
           // abort(false) keeps the upload on the server so the next try resumes it
           upload.abort(false).catch(() => {});
+          onStall?.({ sent: sentBytes, total: file.size, restart: stalls + 1 });
           finish(() => resolve("stalled"));
         }, STALL_MS);
       };
@@ -167,7 +200,9 @@ export async function uploadFile(
         removeFingerprintOnSuccess: true,
         metadata: { bucketName: BUCKET, objectName: path, contentType, cacheControl: "3600" },
         chunkSize: 6 * 1024 * 1024, // Supabase requires exactly 6 MB
+        fileReader: memoryReader,
         onProgress: (sent, total) => {
+          sentBytes = sent;
           arm();
           onNote?.(null);
           onProgress(total ? sent / total : 0);
@@ -183,6 +218,7 @@ export async function uploadFile(
         onSuccess: () => finish(() => resolve("done")),
         onError: (err) => {
           const msg = String((err as Error).message ?? err);
+          if (msg.includes(READ_ERROR)) return finish(() => reject(new UploadError(READ_ERROR)));
           // Already uploaded earlier (same file picked again): that's fine.
           if (/already exists|409/.test(msg)) return finish(() => resolve("done"));
           if (/413|too large|maximum allowed size/i.test(msg))

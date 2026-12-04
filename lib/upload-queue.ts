@@ -146,7 +146,18 @@ async function process() {
           item.file,
           (p) => update(item.id, { progress: p }),
           controller.signal,
-          (note) => update(item.id, { note })
+          (note) => update(item.id, { note }),
+          // Log each stuck upload, so we can see where and on which phone it happens
+          ({ sent, total, restart }) =>
+            logUploadFailure({
+              message: `Stuck at ${Math.round((sent / total) * 100)}% (${(sent / 1048576).toFixed(1)} of ${(total / 1048576).toFixed(1)} MB) with no progress for 40 s; restarting (${restart}). ${item.mute ? (item.soundNote ? "Sound kept." : "Sound removed.") : "With sound."}`,
+              stage: "upload",
+              fileType: item.file.type,
+              fileSize: item.file.size,
+              tries: item.tries + 1,
+              online: navigator.onLine,
+              userAgent: navigator.userAgent.slice(0, 300),
+            }).catch(() => undefined)
         );
         if (gone(item.id)) continue;
         const rest = state.items.filter((i) => i.id !== item.id && i.status !== "failed").length;
