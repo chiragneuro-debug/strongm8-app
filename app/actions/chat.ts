@@ -212,6 +212,81 @@ export async function setFormReview(mediaId: string, verdict: "approved" | "need
   return { exercise, week, message };
 }
 
+export type TagOption = { id: string; name: string; sets: number; week: number; session: string };
+
+/** Exercises a video can be moved to: the client's last 2 live weeks, newest first. */
+export async function videoTagOptions(clientId: string): Promise<TagOption[]> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Coach only.");
+  const sb = createClient();
+  const { data: weeks } = await sb
+    .from("weeks")
+    .select("id, week_number, programs!inner ( client_id, is_active )")
+    .eq("programs.client_id", clientId)
+    .eq("programs.is_active", true)
+    .eq("status", "live")
+    .order("week_number", { ascending: false })
+    .limit(2);
+  const ws = (weeks ?? []) as { id: string; week_number: number }[];
+  if (!ws.length) return [];
+  const { data: sessions } = await sb
+    .from("sessions")
+    .select("week_id, label, order_index, exercise_prescriptions ( id, exercise_name, prescribed_sets, order_index )")
+    .in("week_id", ws.map((w) => w.id));
+  type S = { week_id: string; label: string; order_index: number; exercise_prescriptions: { id: string; exercise_name: string; prescribed_sets: number | null; order_index: number }[] };
+  const weekNo = new Map(ws.map((w) => [w.id, w.week_number]));
+  return ((sessions ?? []) as S[])
+    .sort((a, b) => weekNo.get(b.week_id)! - weekNo.get(a.week_id)! || a.order_index - b.order_index)
+    .flatMap((s) =>
+      [...s.exercise_prescriptions]
+        .sort((a, b) => a.order_index - b.order_index)
+        .map((e) => ({ id: e.id, name: e.exercise_name, sets: e.prescribed_sets ?? 3, week: weekNo.get(s.week_id)!, session: s.label }))
+    );
+}
+
+/**
+ * Chirag moves a form video to the right exercise (and set) when the client
+ * tagged it wrong. The caption, its chat message and any form verdict follow.
+ */
+export async function retagVideo(mediaId: string, exerciseId: string, setNumber: number | null) {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Coach only.");
+  const sb = createClient();
+  const { data: m } = await sb.from("media_uploads").select("client_id, caption, form_verdict").eq("id", mediaId).single();
+  if (!m) throw new Error("Video not found.");
+  const { data: ex } = await sb
+    .from("exercise_prescriptions")
+    .select("exercise_name, sessions!inner ( weeks!inner ( week_number, programs!inner ( client_id ) ) )")
+    .eq("id", exerciseId)
+    .maybeSingle();
+  const e = ex as unknown as { exercise_name: string; sessions: { weeks: { week_number: number; programs: { client_id: string } } } } | null;
+  if (!e || e.sessions.weeks.programs.client_id !== m.client_id) throw new Error("That exercise isn't in this client's plan.");
+
+  // "Name · Set 2 (20 kg × 10) · note": the new name and set, with that set's logged numbers, keeping their note
+  let detail = "";
+  if (setNumber) {
+    const { data: ls } = await sb.from("logged_sets").select("reps_logged, weight_logged, weight_unit, duration_seconds").eq("exercise_prescription_id", exerciseId).eq("set_number", setNumber).maybeSingle();
+    const amount = ls?.reps_logged ?? (ls?.duration_seconds != null ? `${ls.duration_seconds}s` : null);
+    if (amount != null) detail = ` (${ls?.weight_logged != null ? `${ls.weight_logged} ${ls.weight_unit ?? "kg"} × ` : ""}${amount})`;
+  }
+  const old = (m.caption as string | null) ?? "";
+  const parts = old.split(" · ");
+  const note = (/^Set \d+/.test(parts[1] ?? "") ? parts.slice(2) : parts.slice(1)).join(" · ");
+  const caption = `${e.exercise_name}${setNumber ? ` · Set ${setNumber}${detail}` : ""}${note ? ` · ${note}` : ""}`;
+
+  const { error } = await sb
+    .from("media_uploads")
+    .update({
+      exercise_prescription_id: exerciseId, set_number: setNumber, caption,
+      ...(m.form_verdict ? { form_exercise: e.exercise_name, form_week: e.sessions.weeks.week_number } : {}),
+    })
+    .eq("id", mediaId);
+  if (error) throw new Error(error.message);
+  // The chat message that carried the video shows the caption: keep it in step
+  await sb.from("messages").update({ body: caption }).eq("media_upload_id", mediaId).eq("sender", "client").eq("body", old);
+  return { caption, exerciseId, setNumber, formWeek: m.form_verdict ? e.sessions.weeks.week_number : null };
+}
+
 export async function deleteMedia(mediaId: string) {
   const viewer = await getViewer();
   if (!viewer || viewer.role === "none") throw new Error("Please sign in again.");

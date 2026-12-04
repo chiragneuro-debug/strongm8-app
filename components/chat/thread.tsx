@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
-import { markThreadRead, registerUpload, sendMessage, setFormReview, setReviewed } from "@/app/actions/chat";
+import { markThreadRead, registerUpload, retagVideo, sendMessage, setFormReview, setReviewed, videoTagOptions, type TagOption } from "@/app/actions/chat";
 import { isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
 
 type Me = "client" | "coach";
@@ -201,6 +201,36 @@ export default function ChatThread({
       setReviewing(null);
     }
   }
+  // Moving a video to the right exercise when the client tagged it wrong
+  const [tagging, setTagging] = useState<{ id: string; options: TagOption[] | null; exId: string; set: number | null; busy?: boolean } | null>(null);
+  async function startTagging(id: string) {
+    const md = media[id];
+    setTagging({ id, options: null, exId: md.exercise_prescription_id ?? "", set: md.set_number ?? null });
+    try {
+      const options = await videoTagOptions(clientId);
+      setTagging((t) => (t && t.id === id ? { ...t, options, exId: t.exId && options.some((o) => o.id === t.exId) ? t.exId : options[0]?.id ?? "" } : t));
+    } catch (e) {
+      setError((e as Error).message);
+      setTagging(null);
+    }
+  }
+  async function saveTag() {
+    if (!tagging?.exId) return;
+    const id = tagging.id;
+    const old = media[id]?.caption ?? null;
+    setTagging({ ...tagging, busy: true });
+    try {
+      const r = await retagVideo(id, tagging.exId, tagging.set);
+      setMedia((prev) => ({ ...prev, [id]: { ...prev[id], caption: r.caption, exercise_prescription_id: r.exerciseId, set_number: r.setNumber, form_week: r.formWeek ?? prev[id].form_week } }));
+      setMessages((prev) => prev.map((x) => (x.media_upload_id === id && x.body === old ? { ...x, body: r.caption } : x)));
+      setTagging(null);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+      setTagging((t) => t && { ...t, busy: false });
+    }
+  }
+
   async function undoReview(id: string) {
     setMedia((prev) => ({ ...prev, [id]: { ...prev[id], reviewed_at: null, form_verdict: null, form_note: null, form_week: null } }));
     await setReviewed(id, false).catch(() => {});
@@ -272,6 +302,54 @@ export default function ChatThread({
                     </button>
                   )}
                 </p>
+              )}
+              {me === "coach" && md?.kind === "form_video" && !mine && (
+                tagging?.id === md.id ? (
+                  <div className="mt-1 flex max-w-[85%] flex-col gap-1.5 rounded-xl border border-navy/30 bg-navy-tint p-2 text-xs">
+                    <p className="font-semibold text-ink">Which exercise is this video?</p>
+                    {!tagging.options ? (
+                      <p className="text-muted">Loading their exercises…</p>
+                    ) : !tagging.options.length ? (
+                      <p className="text-muted">No live weeks to choose from.</p>
+                    ) : (
+                      <>
+                        <select
+                          aria-label="Exercise"
+                          value={tagging.exId}
+                          onChange={(e) => setTagging({ ...tagging, exId: e.target.value, set: tagging.set && tagging.set <= (tagging.options!.find((o) => o.id === e.target.value)?.sets ?? 0) ? tagging.set : null })}
+                          className="w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink"
+                        >
+                          {Array.from(new Set(tagging.options.map((o) => `Week ${o.week} · ${o.session}`))).map((g) => (
+                            <optgroup key={g} label={g}>
+                              {tagging.options!.filter((o) => `Week ${o.week} · ${o.session}` === g).map((o) => (
+                                <option key={o.id} value={o.id}>{o.name}</option>
+                              ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="mr-0.5 text-muted">Set</span>
+                          {Array.from({ length: tagging.options.find((o) => o.id === tagging.exId)?.sets ?? 0 }, (_, i) => (
+                            <button key={i} onClick={() => setTagging({ ...tagging, set: tagging.set === i + 1 ? null : i + 1 })} aria-pressed={tagging.set === i + 1}
+                              className={`h-7 min-w-7 rounded-md px-2 text-sm ${tagging.set === i + 1 ? "bg-navy text-white" : "border border-line bg-white text-ink"}`}>
+                              {i + 1}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex gap-3">
+                          <button disabled={tagging.busy || !tagging.exId} onClick={saveTag} className="rounded-lg bg-navy px-3 py-1.5 font-semibold text-white disabled:opacity-50">
+                            {tagging.busy ? "Saving…" : "Save"}
+                          </button>
+                          <button onClick={() => setTagging(null)} className="text-muted">Cancel</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <button onClick={() => startTagging(md.id)} className="mt-1 self-start pl-1 text-xs text-muted underline">
+                    Wrong exercise? Change it
+                  </button>
+                )
               )}
               {me === "coach" && md?.kind === "form_video" && !mine && !md.form_verdict && (
                 <div className="mt-1 flex flex-col gap-1.5 pl-1 text-xs">

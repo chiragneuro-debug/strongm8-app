@@ -52,6 +52,7 @@ export default function VideoPicker({
   );
   const [mute, setMute] = useState(() => (typeof localStorage === "undefined" ? true : localStorage.getItem(MUTE_KEY) !== "off"));
   const byId = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
+  const [watching, setWatching] = useState<number | null>(null);
 
   // Too big or too long: said on the clip, and it isn't sent
   useEffect(() => {
@@ -105,20 +106,31 @@ export default function VideoPicker({
           </button>
         </div>
 
+        <p role="note" className="mx-4 mb-1 rounded-xl border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm text-ink">
+          <b>Check the exercise{exercises.length > 1 || clips.length > 1 ? " and set" : ""} on {clips.length === 1 ? "this video" : "each video"}</b> before sending, so Chirag
+          reviews the right one. Tap a video to watch it.
+        </p>
         <ul className="flex-1 divide-y divide-line overflow-y-auto px-4">
           {clips.map((c, k) => {
             const ex = byId.get(c.exerciseId);
             return (
-              <li key={k} className="flex gap-3 py-3">
-                {/* #t=0.1 makes iPhones show the first frame */}
-                <video src={`${c.url}#t=0.1`} muted playsInline preload="metadata" className="h-20 w-14 shrink-0 rounded-lg bg-ink object-cover" />
+              <li key={k} className="flex flex-wrap gap-3 py-3">
+                {watching === k && (
+                  <video src={c.url} controls autoPlay muted playsInline className="max-h-[50vh] w-full rounded-xl bg-ink" />
+                )}
+                {/* #t=0.1 makes iPhones show the first frame; tap to watch it bigger */}
+                <button type="button" onClick={() => setWatching(watching === k ? null : k)} aria-label="Watch this video" className="relative h-20 w-14 shrink-0">
+                  <video src={`${c.url}#t=0.1`} muted playsInline preload="metadata" className="h-20 w-14 rounded-lg bg-ink object-cover" />
+                  <span className="absolute inset-0 flex items-center justify-center text-lg text-white drop-shadow" aria-hidden>▶</span>
+                </button>
                 <div className="min-w-0 flex-1">
                   {c.problem ? (
                     <p className="text-sm text-[#9A5419]">{c.problem}</p>
                   ) : (
                     <>
+                      <span className="mb-0.5 block text-[11px] font-semibold uppercase tracking-wider text-muted">Exercise in this video</span>
                       <select
-                        aria-label="Exercise"
+                        aria-label="Exercise in this video"
                         value={c.exerciseId}
                         onChange={(e) => {
                           const next = byId.get(e.target.value);
