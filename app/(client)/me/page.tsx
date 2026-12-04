@@ -6,6 +6,7 @@ import { todayIn } from "@/lib/program";
 import Link from "next/link";
 import { tourOn } from "@/lib/tour";
 import SignOutButton from "@/components/sign-out-button";
+import DeleteAccount from "@/components/delete-account";
 import PushSetup from "@/components/push-setup";
 import NotificationSettingsForm from "@/components/notification-settings";
 import NextCall from "@/components/next-call";
@@ -119,6 +120,9 @@ export default async function MePage() {
 
         <div className="pt-2 text-center">
           <SignOutButton />
+        </div>
+        <div className="text-center">
+          <DeleteAccount />
         </div>
       </div>
     </>

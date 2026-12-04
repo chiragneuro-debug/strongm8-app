@@ -8,7 +8,7 @@ const ERRORS: Record<string, string> = {
 export default function LoginPage({
   searchParams,
 }: {
-  searchParams: { error?: string };
+  searchParams: { error?: string; deleted?: string };
 }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center px-4">
@@ -22,6 +22,11 @@ export default function LoginPage({
             Your plan, logs and check-ins with your coach, all in one place.
           </p>
         </div>
+        {searchParams.deleted && (
+          <p role="status" className="mb-4 rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink">
+            Your account has been deleted. Thanks for training with StrongM8.
+          </p>
+        )}
         <LoginForm initialError={searchParams.error ? ERRORS[searchParams.error] ?? ERRORS.auth : undefined} />
       </div>
     </main>
