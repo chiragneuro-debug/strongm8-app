@@ -132,7 +132,8 @@ the Google account is personal.
 | ~~Now~~ | ~~Decide business or personal accounts~~ Business (4 Dec) | Chirag |
 | Now | Have the certificate of incorporation for Neuroxis Enterprises (OPC) Private Limited ready (exact legal name and registered address) | Chirag |
 | ~~Now~~ | ~~Request a D-U-N-S number~~ Already had one (4 Dec) | Chirag |
-| ~~Once D-U-N-S arrives~~ Submitted 4 Dec | Enrol in the Apple Developer Program as an organisation ($99/year). If it sits "processing" for over 2 weeks, call Apple Developer Support India | Chirag |
+| ~~Once D-U-N-S arrives~~ Done 4 Dec | Enrol in the Apple Developer Program as an organisation ($99/year) | Chirag |
+| ~~Now~~ Done 4 Dec | Set up Sign in with Apple (App ID `com.strongm8.app`, Services ID `com.strongm8.app.web`, Supabase Apple provider, NEXT_PUBLIC_APPLE_SIGNIN=on). The Apple secret in Supabase expires every 6 months: renew by early June 2027 | Chirag |
 | ~~Once D-U-N-S arrives~~ Done 4 Dec | Open the Google Play developer account as an organisation ($25 once); finish Google's identity and company checks | Chirag |
 | Now | Create a Firebase project (free) for Android notifications | Chirag, with click-by-click steps from Claude |
 | Beta quiet ~2 weeks | Build steps 1–7 above; test on the simulator, an Android emulator, and Chirag's phone | Claude |
