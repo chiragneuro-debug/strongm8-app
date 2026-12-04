@@ -278,7 +278,7 @@ export default function ChatThread({
                       ▶ About {me === "client" ? "your" : "the"} video{about.caption ? `: ${about.caption}` : ""}
                     </button>
                   )}
-                  {md && <MediaView m={md} url={urls[md.storage_path]} />}
+                  {md && <MediaView m={md} url={urls[md.storage_path]} big={me === "coach"} />}
                   {m.body && (!md || m.body !== md.caption || md.kind !== "form_video") && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                   {md?.kind === "form_video" && (
                     <p className={`text-sm font-medium ${mine ? "text-white" : "text-ink"}`}>
@@ -458,7 +458,7 @@ export default function ChatThread({
   );
 }
 
-export function MediaView({ m, url, className = "" }: { m: MediaRow; url?: string; className?: string }) {
+export function MediaView({ m, url, className = "", big = false }: { m: MediaRow; url?: string; className?: string; big?: boolean }) {
   const video = (m.mime_type ?? "").startsWith("video/") || m.kind === "form_video";
   if (url === "")
     return (
@@ -469,8 +469,18 @@ export function MediaView({ m, url, className = "" }: { m: MediaRow; url?: strin
   if (!url) return <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 text-xs ${className}`}>Loading…</div>;
   if (video)
     return (
-      // #t=0.1 makes iPhones show the first frame instead of a black box
-      <video controls playsInline preload="metadata" src={`${url}#t=0.1`} className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg bg-black ${className}`} />
+      // #t=0.1 makes iPhones show the first frame instead of a black box.
+      // big (the coach's chat on a laptop or desktop): shown at the video's own
+      // shape, up to 70% of the window's height and the bubble's width, so a
+      // form video can be judged without going full screen. Phones keep the
+      // small box (full screen is a tap away).
+      <video
+        controls
+        playsInline
+        preload="metadata"
+        src={`${url}#t=0.1`}
+        className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg bg-black ${big ? "md:max-h-[70vh] md:w-auto" : ""} ${className}`}
+      />
     );
   return (
     <a href={url} target="_blank" rel="noreferrer">
