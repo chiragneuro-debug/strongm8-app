@@ -46,7 +46,6 @@ begin
     sex = null,
     location = null,
     profession = null,
-    restrictions = null,
     main_goal = null,
     target_weight = null,
     nutrition_phase = null,

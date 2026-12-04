@@ -14,10 +14,14 @@ export default function DeleteAccount() {
   async function run() {
     setBusy(true);
     setError(null);
+    let res: Awaited<ReturnType<typeof deleteMyAccount>>;
     try {
-      await deleteMyAccount(text);
-    } catch (e) {
-      setError((e as Error).message);
+      res = await deleteMyAccount(text);
+    } catch {
+      res = { error: "Couldn't reach StrongM8. Check your connection and try again." };
+    }
+    if ("error" in res) {
+      setError(res.error);
       setBusy(false);
       return;
     }
