@@ -57,7 +57,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-export default function AboutYouForm({ initial }: { initial: { name: string; email: string; phone: string } }) {
+export default function AboutYouForm({ initial }: { initial: { name: string; email: string; phone: string; goals?: string } }) {
   const router = useRouter();
   const [a, setA] = useState<Record<string, string>>(initial);
   const [main, setMain] = useState<ParqAnswers["main"]>({});
@@ -116,7 +116,7 @@ export default function AboutYouForm({ initial }: { initial: { name: string; ema
         </div>
       </Section>
 
-      <Section title="Your day and your training">
+      <Section title="Your day, your goals and your training">
         {ABOUT_QUESTIONS.map((q) => (
           <Question key={q.key} q={q} n={++n} value={a[q.key] ?? ""} set={set(q.key)} />
         ))}

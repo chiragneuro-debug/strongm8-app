@@ -15,6 +15,7 @@ export type Exercise = {
   instructions: string | null;
   coach_suggestion: string | null;
   record_video: boolean;
+  rep_test?: boolean;
   /** Why a video is asked for: new / flagged / needs_work / due (lib/form-checks) */
   video_reason?: string | null;
   /** The exercise's latest form review (filled in when loaded for the client) */
@@ -104,7 +105,7 @@ export async function getCurrentWeek(clientId: string): Promise<LiveWeek | null>
     supabase
       .from("sessions")
       .select(
-        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset )"
+        "id, label, order_index, warmup, cooldown, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, added_by_client, set_plan, warmup_sets, superset, rep_test )"
       )
       .eq("week_id", week.id),
     supabase.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", week.id),

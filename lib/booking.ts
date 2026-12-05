@@ -64,3 +64,16 @@ export function titleFor(t: CallType, clientName: string) {
 export function fmtWhen(iso: string | number, timeZone: string) {
   return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
 }
+
+/**
+ * Onboarding calls differ by pathway (ONBOARDING-PLAN.md): clients on the old
+ * steps book the onboarding and assessment calls; clients on the new ones book
+ * the Start call (and an optional hello call).
+ */
+const V1_ONLY = ["onboarding", "assessment"];
+const V2_ONLY = ["start", "hello"];
+const ONBOARDING_STATUSES = ["waitlisted", "onboarded", "pre_assessment", "in_assessment", "post_assessment"];
+export function pathwayAllows(code: string, status: string, pathway: string | null | undefined) {
+  if (!ONBOARDING_STATUSES.includes(status)) return !V2_ONLY.includes(code);
+  return pathway === "v1" ? !V2_ONLY.includes(code) : !V1_ONLY.includes(code);
+}

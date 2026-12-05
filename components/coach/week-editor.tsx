@@ -636,12 +636,16 @@ export default function WeekEditor({
                       <Field label="Weight" className="col-span-3 md:col-span-1"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></Field>
                     </div>
                     <SetPlan ex={e} onChange={(patch) => editExercise(si, xi, patch)} />
-                    <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto] md:items-center">
+                    <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto] md:items-center">
                       <AutoTextarea aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
                       <input aria-label="Video link" className={inp} value={e.video_link ?? ""} placeholder="Video link" onChange={(ev) => editExercise(si, xi, { video_link: ev.target.value || null })} />
                       <label className="flex items-center gap-1.5 text-xs text-muted">
                         <input type="checkbox" checked={e.record_video} onChange={(ev) => editExercise(si, xi, { record_video: ev.target.checked, video_reason: ev.target.checked ? e.video_reason ?? null : null })} />
                         Ask for a video
+                      </label>
+                      <label className="flex items-center gap-1.5 text-xs text-muted" title="Last set: as many good reps as possible, 1-2 short of failure. The app estimates their 1-rep max from it.">
+                        <input type="checkbox" checked={!!e.rep_test} onChange={(ev) => editExercise(si, xi, { rep_test: ev.target.checked })} />
+                        Rep test (last set)
                       </label>
                     </div>
                     <FormStatusLine status={e.exercise_name ? forms[videoKey(e.exercise_name)] : undefined} reason={e.record_video ? (e.video_reason as VideoReason | null | undefined) : null} />

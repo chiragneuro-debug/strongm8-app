@@ -7,18 +7,19 @@
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { advance, ASSESSMENTS_OPEN, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { advance, ASSESSMENTS_OPEN, getOnboarding, isV2, labsOpen, type FoodDay } from "@/lib/onboarding";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { readFoodLog, readLabReport, readWorkoutLog, type FoodReading, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
 import { aiConfigured } from "@/lib/ai/claude";
 
-async function me() {
+async function me(opts: { labs?: boolean } = {}) {
   const viewer = await getViewer();
   if (!viewer || viewer.role !== "client") throw new Error("Please sign in again.");
   const admin = createAdminClient();
   if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
   const { data: c } = await admin.from("clients").select("id, name, status").eq("id", viewer.client.id).single();
-  if (!ASSESSMENTS_OPEN.includes(c?.status as string)) throw new Error("Your assessments aren't open right now.");
+  const open = ASSESSMENTS_OPEN.includes(c?.status as string) || (opts.labs && labsOpen(c?.status as string, await getOnboarding(admin as Admin, viewer.client.id)));
+  if (!open) throw new Error("Your assessments aren't open right now.");
   return { admin: admin as Admin, client: c as { id: string; name: string; status: string } };
 }
 
@@ -87,7 +88,7 @@ const TEST_SECTIONS = ["Vitals", "Muscular strength", "Power", "Muscular enduran
 export async function submitTests(input: { testedOn: string; results: Result[] }) {
   const { admin, client } = await me();
   const o = await getOnboarding(admin, client.id);
-  if (client.status !== "pre_assessment") throw new Error("The fitness tests open after your onboarding call.");
+  if (client.status !== "pre_assessment") throw new Error(isV2(o) ? "The fitness tests open once Chirag has checked your level." : "The fitness tests open after your onboarding call.");
   if (!o.parq_at || (o.parq_flagged && !o.parq_cleared_at)) throw new Error("The fitness tests open after your health questionnaire is reviewed.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) throw new Error("Pick the date you did the tests.");
   if (input.results.filter((r) => r.value.trim()).length < 3) throw new Error("Please enter your results (at least 3 tests).");
@@ -102,13 +103,14 @@ export async function submitTests(input: { testedOn: string; results: Result[] }
 }
 
 export async function readLabFile(mediaId: string): Promise<LabReading> {
-  const { admin, client } = await me();
+  const { admin, client } = await me({ labs: true });
   if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type the values in.");
   return readLabReport(admin, client.id, mediaId);
 }
 
 export async function submitLabs(input: { results: Result[]; files: string[]; skipped: boolean; note: string }) {
-  const { admin, client } = await me();
+  const { admin, client } = await me({ labs: true });
+  if (input.skipped && isV2(await getOnboarding(admin, client.id))) throw new Error("No need to skip: send them whenever you have them.");
   const date = new Date().toISOString().slice(0, 10);
   const labNames = ["% Body fat", "Bone mineral density", "Lean body mass", "Visceral adipose tissue"];
   if (!input.skipped) {
@@ -117,6 +119,8 @@ export async function submitLabs(input: { results: Result[]; files: string[]; sk
     await saveResults(admin, client.id, date, input.results.filter((r) => r.section === "Bloods" || labNames.includes(r.name)), ["Bloods"]);
   }
   await admin.from("onboarding").update({ labs: { files: input.files, skipped: input.skipped, note: input.note.trim() || null }, labs_at: now(), updated_at: now() }).eq("client_id", client.id);
+  // Sent after they've started (new steps: due by Week 4)
+  if (!ASSESSMENTS_OPEN.includes(client.status)) await tellCoach(admin, client.id, `${client.name} sent their bloods and DEXA`, "Saved with Assessment #1: see the Profile tab.");
   await advance(admin, client.id);
   revalidatePath("/start");
 }

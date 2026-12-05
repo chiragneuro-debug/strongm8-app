@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireClient } from "@/lib/auth";
-import { ASSESSMENTS_OPEN } from "@/lib/onboarding";
+import { getOnboarding, isV2, labsOpen } from "@/lib/onboarding";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader } from "@/components/ui";
 import LabsForm from "@/components/onboarding/labs-form";
 
@@ -10,12 +11,15 @@ export const maxDuration = 120; // reading a report takes a few seconds
 
 export default async function LabsPage() {
   const { client } = await requireClient();
-  if (!ASSESSMENTS_OPEN.includes(client.status)) redirect("/start");
+  const admin = createAdminClient();
+  const o = admin ? await getOnboarding(admin, client.id) : null;
+  if (!o || !labsOpen(client.status, o)) redirect("/start");
+  const back = client.status === "active" ? { href: "/today", label: "Today" } : { href: "/start", label: "Getting started" };
   return (
     <>
-      <Link href="/start" className="text-sm font-medium text-navy">← Getting started</Link>
+      <Link href={back.href} className="text-sm font-medium text-navy">← {back.label}</Link>
       <PageHeader eyebrow="Assessment" title="Blood tests and body scan" />
-      <LabsForm clientId={client.id} />
+      <LabsForm clientId={client.id} canSkip={!isV2(o)} />
     </>
   );
 }

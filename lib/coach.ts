@@ -56,7 +56,7 @@ export type FullWeek = WeekRow & { sessions: FullSession[]; schedule: ScheduleDa
 const WEEK_COLS =
   "id, program_id, week_number, phase_label, status, start_date, concerns, warmup_notes, important_instructions, client_note, checkin_questions, published_at, template_id, template_week";
 const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset, rep_test";
 
 const byOrder = (a: { order_index: number }, b: { order_index: number }) => a.order_index - b.order_index;
 

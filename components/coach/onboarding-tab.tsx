@@ -1,11 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { assessmentTasks, foodAverageNumbers, foodAverages, getOnboarding, type FoodDay } from "@/lib/onboarding";
+import { assessmentTasks, foodAverageNumbers, foodAverages, getOnboarding, isV2, type FoodDay } from "@/lib/onboarding";
 import { daysBetween, deadlineFor, fmtDay, localDate } from "@/lib/onboarding-deadline";
 import { STATUS_LABEL } from "@/lib/status";
 import { fmtMoney } from "@/lib/money";
 import { Card, SectionTitle } from "@/components/ui";
-import { CoachStepButton, IntakeForm } from "./onboarding-controls";
+import { CoachStepButton, IntakeForm, LabsRequired, LevelConfirm } from "./onboarding-controls";
+import Link from "next/link";
 import { QUESTIONS } from "@/lib/registration";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null);
@@ -18,7 +19,7 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   const [o, { data: media }, { data: bookings }] = await Promise.all([
     getOnboarding(admin, clientId),
     sb.from("media_uploads").select("id, storage_path, mime_type, caption, created_at").eq("client_id", clientId).eq("kind", "assessment").order("created_at"),
-    sb.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).in("call_type", ["onboarding", "assessment"]).order("starts_at"),
+    sb.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).in("call_type", ["onboarding", "assessment", "start", "hello"]).order("starts_at"),
   ]);
   const { data: cl } = await admin.from("clients").select("timezone").eq("id", clientId).single();
   const tz = (cl?.timezone as string) || "Asia/Kolkata";
@@ -31,15 +32,23 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   const { data: signed } = files.length ? await sb.storage.from("client-media").createSignedUrls(files.map((f) => f.storage_path), 3600) : { data: [] };
   const url = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
   const call = (type: string) => (bookings ?? []).filter((b) => b.call_type === type && b.status !== "cancelled").pop() as { starts_at: string; status: string } | undefined;
+  const v2 = isV2(o);
   const onbCall = call("onboarding");
-  const assCall = call("assessment");
+  const assCall = call(v2 ? "start" : "assessment");
+  const helloCall = call("hello");
+  const callName = v2 ? "Start call" : "Assessment call";
 
   const steps: [string, string | null, string?][] = [
     ["Onboarding fee paid", o.fee_paid_at, o.fee_amount_minor ? fmtMoney(o.fee_amount_minor, o.fee_currency ?? "INR") : undefined],
     ["About you (registration and health)", o.registration_at, o.parq_flagged ? (o.parq_cleared_at ? "had yes answers: cleared" : "has YES answers: review") : undefined],
-    ["Onboarding call", o.onboarding_call_done_at, onbCall && !o.onboarding_call_done_at ? `booked ${when(onbCall.starts_at)}` : undefined],
+    ...(v2
+      ? ([
+          ...(helloCall ? [["Hello call (optional)", helloCall.status === "completed" || Date.parse(helloCall.starts_at) < Date.now() ? helloCall.starts_at : null, `booked ${when(helloCall.starts_at)}`]] : []),
+          ["Level confirmed", o.level_confirmed_at, o.suggested_level && !o.level_confirmed_at ? `suggested ${o.suggested_level}` : level ?? undefined],
+        ] as [string, string | null, string?][])
+      : ([["Onboarding call", o.onboarding_call_done_at, onbCall && !o.onboarding_call_done_at ? `booked ${when(onbCall.starts_at)}` : undefined]] as [string, string | null, string?][])),
     ...assessmentTasks(o, "pre_assessment").map((t) => [t.label, (t.done ? (t.key === "health" ? o.parq_at : t.key === "tests" ? o.tests_at : t.key === "labs" ? o.labs_at : t.key === "food" ? o.food_log_at : o.workout_logs_at) : null) as string | null, t.key === "health" && o.parq_flagged ? (o.parq_cleared_at ? "had yes answers: cleared" : "has YES answers: review") : t.key === "labs" && (o.labs as { skipped?: boolean } | null)?.skipped ? "skipped for now" : undefined] as [string, string | null, string?]),
-    ["Assessment call", o.assessment_call_done_at, assCall && !o.assessment_call_done_at ? `booked ${when(assCall.starts_at)}` : undefined],
+    [callName, o.assessment_call_done_at, assCall && !o.assessment_call_done_at ? `booked ${when(assCall.starts_at)}` : undefined],
     ["Plan ready", o.plan_ready_at],
   ];
   const reg = (o.registration ?? {}) as Record<string, string>;
@@ -48,9 +57,11 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   const foodAvg = foodAverages(food);
   const avgs = foodAverageNumbers(food);
   const suggested: Record<string, string> = {
-    training_age: [reg.experience, reg.exercise].filter(Boolean).join(". "),
+    training_age: [reg.training_years, reg.experience, reg.exercise].filter(Boolean).join(". "),
     comorbidities: reg.medical ?? "", injuries: reg.injuries ?? "", sleep: reg.sleep ?? "", diet: reg.diet ?? "", supplements: reg.supplements ?? "",
-    schedule: reg.work ?? "",
+    goals: reg.goals ?? "",
+    location: [reg.train_where, reg.equipment].filter(Boolean).join(": "),
+    schedule: [reg.days, reg.work && `Work: ${reg.work}`].filter(Boolean).join(". "),
     calories: avgs.calories ? `~${avgs.calories} kcal a day (${food.length}-day food log)` : "",
     protein: avgs.protein ? `~${avgs.protein} g a day (${food.length}-day food log)` : "",
     height: tested.get("Height") ?? "", weight: tested.get("Weight") ?? "",
@@ -71,33 +82,40 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
             ))}
           </ul>
           <div className="mt-4 flex flex-col gap-2">
-            {status === "onboarded" && <CoachStepButton clientId={clientId} step="onboarding_call_done" label="Onboarding call done: open their assessments" needsLevel={!level} />}
-            {status === "pre_assessment" && o.parq_flagged && !o.parq_cleared_at && <CoachStepButton clientId={clientId} step="clear_parq" label="Health answers reviewed: open the fitness tests" />}
+            {status === "onboarded" && !v2 && <CoachStepButton clientId={clientId} step="onboarding_call_done" label="Onboarding call done: open their assessments" needsLevel={!level} />}
+            {status === "onboarded" && v2 && <LevelConfirm clientId={clientId} suggested={o.suggested_level} why={o.suggested_level_why} />}
+            {(status === "pre_assessment" || (v2 && status === "onboarded")) && o.parq_flagged && !o.parq_cleared_at && (
+              <CoachStepButton clientId={clientId} step="clear_parq" label="Health answers reviewed: OK for the fitness tests" />
+            )}
+            {v2 && ["onboarded", "pre_assessment", "in_assessment"].includes(status) && !o.labs_at && <LabsRequired clientId={clientId} required={o.labs_required} />}
             {deadline && daysLeft !== null && (
               <p className={`rounded-lg px-2.5 py-1.5 text-xs ${daysLeft < 0 ? "bg-red-50 text-red-800" : daysLeft <= 3 ? "bg-amber-tint text-ink" : "bg-paper text-muted"}`}>
-                Assessment call due by {fmtDay(deadline)} ({daysLeft > 0 ? `${daysLeft} days left` : daysLeft === 0 ? "today" : `${-daysLeft} days overdue`}). They get reminders a week before, 3 days before and on the day.
+                {callName} due by {fmtDay(deadline)} ({daysLeft > 0 ? `${daysLeft} days left` : daysLeft === 0 ? "today" : `${-daysLeft} days overdue`}).{" "}
+                {v2 ? "They get reminders 3 days before and on the day." : "They get reminders a week before, 3 days before and on the day."}
               </p>
             )}
             {(status === "in_assessment" || status === "pre_assessment") && (
-              <CoachStepButton clientId={clientId} step="assessment_call_done" label={status === "pre_assessment" ? "Assessment call done (some assessments missing)" : "Assessment call done"} />
+              <CoachStepButton clientId={clientId} step="assessment_call_done" label={status === "pre_assessment" ? `${callName} done (some assessments missing)` : `${callName} done`} />
             )}
             {deadline && daysLeft !== null && daysLeft <= 3 && (
               <div className="grid grid-cols-2 gap-2">
                 <CoachStepButton clientId={clientId} step="extend_deadline" label="Give one more week" variant="outline" />
                 <CoachStepButton clientId={clientId} step="release" label="Pass their place on" variant="danger"
-                  confirmText="Pass their place to someone on the waitlist? They'll be marked Cancelled and told the fee isn't refundable after the onboarding call." />
+                  confirmText={v2 ? "Pass their place to someone on the waitlist? They'll be marked Cancelled and sent the refund policy." : "Pass their place to someone on the waitlist? They'll be marked Cancelled and told the fee isn't refundable after the onboarding call."} />
               </div>
             )}
             {status === "post_assessment" && !o.plan_ready_at && (
               <>
-                <p className="text-xs text-muted">Build and publish their Week 1 in the Program tab: publishing tells them the plan is ready and asks them to subscribe.</p>
+                <p className="text-xs text-muted">
+                  Build and publish their Week 1 in the <Link href={`/coach/clients/${clientId}?tab=program`} className="font-medium text-navy">Program tab</Link> (the template for their level and days is picked for you): publishing tells them the plan is ready and asks them to subscribe.
+                </p>
                 <CoachStepButton clientId={clientId} step="plan_ready" label="Plan ready without publishing" variant="outline" />
               </>
             )}
             {status === "post_assessment" && o.plan_ready_at && <p className="text-sm text-muted">Waiting for them to subscribe. They become Active as soon as they do.</p>}
           </div>
         </Card>
-        <IntakeForm clientId={clientId} initial={(o.intake ?? {}) as Record<string, string>} suggested={suggested} level={level} />
+        <IntakeForm clientId={clientId} initial={(o.intake ?? {}) as Record<string, string>} suggested={suggested} level={level} title={v2 ? "Start call notes" : "Onboarding call notes"} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">

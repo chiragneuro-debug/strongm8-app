@@ -18,12 +18,15 @@ export default function ProgramActions({
   latestWeek,
   templates,
   suggestedLevel,
+  suggestedDays,
   unpaidSince,
 }: {
   clientId: string;
   latestWeek: { id: string; week_number: number; template_week: number | null } | null;
   templates: Template[];
   suggestedLevel: string | null;
+  /** Days a week from a new client's About you answers, to pick the template */
+  suggestedDays?: number | null;
   /** Paid till 14+ days ago: the automatic cycle is on hold for this client */
   unpaidSince?: string | null;
 }) {
@@ -31,7 +34,9 @@ export default function ProgramActions({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showBlock, setShowBlock] = useState(!latestWeek);
-  const sorted = [...templates].sort((a, b) => Number(b.level === suggestedLevel) - Number(a.level === suggestedLevel));
+  // Their level first, then their days a week (closest first)
+  const score = (t: Template) => (t.level === suggestedLevel ? 100 : 0) - (suggestedDays ? Math.abs((t.days_per_week ?? 0) - suggestedDays) : 0);
+  const sorted = [...templates].sort((a, b) => score(b) - score(a));
   const [templateId, setTemplateId] = useState(sorted[0]?.id ?? "");
   const [start, setStart] = useState(latestWeek ? "" : nextMonday());
 

@@ -671,6 +671,11 @@ function ExerciseLogger({
       )}
       <RestChooser open={restOpen} setOpen={setRestOpen} mine={myRest} plan={planRest} planText={ex.prescribed_rest} onChoose={chooseRest} />
       {ex.instructions && <p className="mt-1 text-sm text-muted">{ex.instructions}</p>}
+      {ex.rep_test && (
+        <p className="mt-1.5 rounded-lg bg-navy-tint px-2.5 py-1.5 text-sm text-ink">
+          <b>Rep test on the last set:</b> as many good reps as you can, stopping 1–2 reps before you&apos;d fail. Log the reps, and how many more you could have done.
+        </p>
+      )}
       <FormLine ex={ex} compact={false} />
       <div className="mt-1 flex flex-wrap gap-3 text-sm">
         {ex.video_link && (

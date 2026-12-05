@@ -65,7 +65,11 @@ export async function confirmOnboardingPayment(r: { razorpay_order_id: string; r
 }
 
 export type Registration = Record<string, string>;
-const REQUIRED: [string, string][] = [["name", "your full name"], ["age", "your age"], ["work", "your work or study"], ["sleep", "your sleep"], ["email", "your email"], ["phone", "your phone number"]];
+const REQUIRED: [string, string][] = [
+  ["name", "your full name"], ["age", "your age"], ["work", "your work or study"], ["sleep", "your sleep"],
+  ["goals", "what you'd like to achieve"], ["training_years", "how long you've been training"], ["days", "when you can train"], ["train_where", "where you'll train"],
+  ["email", "your email"], ["phone", "your phone number"],
+];
 
 /**
  * "About you": registration and the health questionnaire in one. Medical

@@ -28,7 +28,7 @@ export function must<T>(res: { data: T; error: { message: string } | null }): T 
 }
 
 export const EX_COLS =
-  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset";
+  "id, session_id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, video_link, instructions, coach_suggestion, record_video, video_reason, progressed_fields, order_index, template_slot, exercise_library_id, added_by_client, set_plan, warmup_sets, superset, rep_test";
 
 export type Ex = {
   id: string; session_id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null;
@@ -36,6 +36,8 @@ export type Ex = {
   instructions: string | null; coach_suggestion: string | null; record_video: boolean; video_reason?: string | null; progressed_fields: string[];
   order_index: number; template_slot: string | null; exercise_library_id: string | null; added_by_client?: boolean;
   set_plan: SetTarget[] | null; warmup_sets: SetTarget[]; superset: string | null;
+  /** Last set as many good reps as possible (1-2 short of failure), for a 1RM estimate */
+  rep_test?: boolean;
 };
 export type Sess = { id: string; label: string; order_index: number; warmup: string | null; cooldown: string | null; exercise_prescriptions: Ex[] };
 

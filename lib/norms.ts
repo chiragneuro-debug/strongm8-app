@@ -78,6 +78,16 @@ export function rateResult(testName: string, value: string | null, numeric: numb
   }
   if (t.includes("tsh")) return rate(v >= 0.4 && v <= 4.0 ? "Normal" : v < 0.4 ? "Low" : "High", "Typical lab range 0.4–4.0 mIU/L");
 
+  if (t.includes("one-leg stand") || t.includes("single-leg stance")) {
+    // Springer et al. 2007 (J Geriatr Phys Ther): mean best-of-3 times by age, 45 s cap. Not by sex.
+    if (age === null || age < 18) return null;
+    const closed = t.includes("closed");
+    const means = closed ? [9.4, 7.3, 4.8, 2.8, 2.0, 1.3] : [43.5, 40.4, 36.0, 26.9, 15.0, 6.2];
+    const m = means[age < 40 ? 0 : age < 50 ? 1 : age < 60 ? 2 : age < 70 ? 3 : age < 80 ? 4 : 5];
+    const label = v >= m ? "Good" : v >= m * 0.6 ? "Fair" : "Needs improvement";
+    return rate(label, `Springer et al. 2007 one-leg stand norms (age average ${m} s, eyes ${closed ? "closed" : "open"})`);
+  }
+
   if (!s) return null; // everything below depends on sex
   if (t.includes("% body fat") || t === "body fat" || t.includes("body fat %")) {
     const cuts = s === "male" ? [6, 14, 18, 25] : [14, 21, 25, 32];

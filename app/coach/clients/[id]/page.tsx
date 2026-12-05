@@ -8,6 +8,7 @@ import { Card, PageHeader, Pill } from "@/components/ui";
 import WeekReview from "@/components/coach/week-review";
 import Analysis from "@/components/coach/analysis";
 import ProgramActions from "@/components/coach/program-actions";
+import { daysPerWeek } from "@/lib/registration";
 import WeeksList from "@/components/coach/weeks-list";
 import MediaTab from "@/components/coach/media-tab";
 import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-tabs";
@@ -190,7 +191,12 @@ async function ProgramTab({
   level: string | null;
 }) {
   const supabase = createClient();
-  const { data: templates } = await supabase.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase");
+  const [{ data: templates }, { data: onb }] = await Promise.all([
+    supabase.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase"),
+    supabase.from("onboarding").select("registration").eq("client_id", clientId).maybeSingle(),
+  ]);
+  // A brand-new client: their days from About you pick the template's days a week
+  const suggestedDays = weeks.length ? null : daysPerWeek((onb?.registration as Record<string, string> | null)?.days);
   const latest = weeks[weeks.length - 1];
   // Unpaid for 2+ weeks (with a subscription on file): the automatic draft is on hold
   const { count: subs } = await supabase.from("subscriptions").select("id", { count: "exact", head: true }).eq("client_id", clientId);
@@ -204,6 +210,7 @@ async function ProgramTab({
         latestWeek={latest ? { id: latest.id, week_number: latest.week_number, template_week: latest.template_week } : null}
         templates={templates ?? []}
         suggestedLevel={level?.toLowerCase() ?? null}
+        suggestedDays={suggestedDays}
         unpaidSince={unpaidSince}
       />
     </div>

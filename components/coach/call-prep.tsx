@@ -3,7 +3,7 @@ import { Card, SectionTitle } from "@/components/ui";
 import { AiButton, Bullets, isStuck, type AiDraft } from "@/components/coach/ai";
 import type { CallPrep } from "@/lib/ai/tasks";
 
-const LABEL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call" };
+const LABEL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
 /** The client's next call (within 2 days) and its AI prep, made the evening before. */
 export default async function CallPrepCard({ clientId }: { clientId: string }) {

@@ -26,7 +26,7 @@ export function LeadActions({ id, mode }: { id: string; mode: "new" | "approved"
       <div className="flex gap-2">
         {mode === "new" ? (
           <>
-            <button disabled={busy} onClick={() => confirm("Approve and open WhatsApp with the invite?") && run(() => approveLead(id))} className="rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+            <button disabled={busy} onClick={() => confirm("Approve? They're emailed the invite (once email is set up) and WhatsApp opens with it for you to send.") && run(() => approveLead(id))} className="rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
               Approve &amp; invite
             </button>
             <button disabled={busy} onClick={() => confirm("Decline this person? They stay on record.") && run(() => declineLead(id))} className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted">

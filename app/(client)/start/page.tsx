@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireClient } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/program";
-import { feeQuote, getOnboarding } from "@/lib/onboarding";
+import { feeQuote, getOnboarding, isV2 } from "@/lib/onboarding";
 import { billingState } from "@/lib/billing";
 import { fmtMoney } from "@/lib/money";
 import { isOnboarding } from "@/lib/status";
@@ -17,13 +17,20 @@ import CheckoutButton from "@/components/billing/checkout-button";
 
 export const dynamic = "force-dynamic";
 
-// The journey, for the progress strip at the top
-const STAGES = [
-  { key: "waitlisted", label: "Join" },
-  { key: "onboarded", label: "Onboarding call" },
-  { key: "pre_assessment", label: "Assessments" },
-  { key: "in_assessment", label: "Assessment call" },
-  { key: "post_assessment", label: "Your plan" },
+// The journey, for the progress strip at the top. v2 (the new way in): no
+// onboarding call; the level check and tests share a stage.
+const STAGES_V2 = [
+  { keys: ["waitlisted"], label: "Join" },
+  { keys: ["onboarded", "pre_assessment"], label: "Fitness tests" },
+  { keys: ["in_assessment"], label: "Start call" },
+  { keys: ["post_assessment"], label: "Your plan" },
+];
+const STAGES_V1 = [
+  { keys: ["waitlisted"], label: "Join" },
+  { keys: ["onboarded"], label: "Onboarding call" },
+  { keys: ["pre_assessment"], label: "Assessments" },
+  { keys: ["in_assessment"], label: "Assessment call" },
+  { keys: ["post_assessment"], label: "Your plan" },
 ];
 
 function Done({ children }: { children: React.ReactNode }) {
@@ -36,9 +43,16 @@ export default async function StartPage() {
   const admin = createAdminClient();
   if (!admin) return <Card className="text-sm text-muted">Something isn&apos;t set up on the server. Please message Chirag.</Card>;
   const today = todayIn(client.timezone);
-  const [o, { data: c }] = await Promise.all([getOnboarding(admin, client.id), admin.from("clients").select("email, phone, currency").eq("id", client.id).single()]);
+  const [o, { data: c }, { data: lead }] = await Promise.all([
+    getOnboarding(admin, client.id),
+    admin.from("clients").select("email, phone, currency").eq("id", client.id).single(),
+    // What they wrote on the waitlist form starts the goals answer
+    admin.from("waitlist_leads").select("goals").eq("client_id", client.id).not("goals", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
   const first = client.name.trim().split(/\s+/)[0];
-  const stageIx = STAGES.findIndex((s) => s.key === client.status);
+  const v2 = isV2(o);
+  const STAGES = v2 ? STAGES_V2 : STAGES_V1;
+  const stageIx = STAGES.findIndex((s) => s.keys.includes(client.status));
   const currency = (c?.currency as string) || "INR";
 
   let fee: { label: string; inr: string } | null = null;
@@ -56,9 +70,9 @@ export default async function StartPage() {
       <PageHeader eyebrow="Getting started" title={`Welcome, ${first}`} />
 
       {/* Progress strip */}
-      <ol className="mb-5 grid grid-cols-5 gap-1" aria-label="Your progress">
+      <ol className={`mb-5 grid gap-1 ${v2 ? "grid-cols-4" : "grid-cols-5"}`} aria-label="Your progress">
         {STAGES.map((s, i) => (
-          <li key={s.key} className="flex flex-col gap-1">
+          <li key={s.label} className="flex flex-col gap-1">
             <span className={`h-1.5 rounded-full ${i < stageIx ? "bg-done" : i === stageIx ? "bg-navy" : "bg-line"}`} />
             <span className={`text-[10px] leading-tight ${i === stageIx ? "font-semibold text-navy" : "text-muted"}`}>{s.label}</span>
           </li>
@@ -76,7 +90,9 @@ export default async function StartPage() {
             <Card className="border-navy/30">
               <SectionTitle>Ready to start?</SectionTitle>
               <p className="mb-3 text-sm text-ink/85">
-                The one-time onboarding fee covers your onboarding and assessment calls and my review of your assessments.
+                {v2
+                  ? "The one-time onboarding fee covers your assessment, my review of it and your Start call, where we agree your plan."
+                  : "The one-time onboarding fee covers your onboarding and assessment calls and my review of your assessments."}
                 {fee && currency !== "INR" ? ` (${fee.inr}, converted at today's rate.)` : ""}
               </p>
               {fee ? <PayFee amountLabel={fee.label} currency={currency} /> : <p className="text-sm text-red-700">Couldn&apos;t get today&apos;s price. Refresh in a minute.</p>}
@@ -89,11 +105,12 @@ export default async function StartPage() {
             <Card>
               <SectionTitle>About you</SectionTitle>
               <p className="text-sm text-muted">
-                Your routine, training and health, all in one go, so I can prepare for your onboarding call. It takes about 10 minutes. Then you can book the
-                call and start your assessments straight away.
+                {v2
+                  ? "Your goals, routine, training and health, all in one go. It takes about 10 minutes. I'll check your level (usually within a day), and then your fitness tests open."
+                  : "Your routine, training and health, all in one go, so I can prepare for your onboarding call. It takes about 10 minutes. Then you can book the call and start your assessments straight away."}
               </p>
             </Card>
-            <AboutYouForm initial={{ name: client.name, email: (c?.email as string) ?? "", phone: (c?.phone as string) ?? "" }} />
+            <AboutYouForm initial={{ name: client.name, email: (c?.email as string) ?? "", phone: (c?.phone as string) ?? "", ...(lead?.goals ? { goals: lead.goals as string } : {}) }} />
           </>
         )}
 
@@ -124,7 +141,7 @@ async function PlanStep({ clientId, planReady, today, currency }: { clientId: st
     return (
       <Card>
         <SectionTitle>I&apos;m building your plan</SectionTitle>
-        <p className="text-sm text-ink/85">Thanks for the call. I&apos;ll let you know here and by notification as soon as your plan is ready.</p>
+        <p className="text-sm text-ink/85">Thanks for the call. I&apos;ll let you know here and by notification as soon as your plan is ready, usually within a day or two.</p>
       </Card>
     );
   const admin = createAdminClient()!;

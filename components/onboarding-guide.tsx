@@ -30,17 +30,19 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
     title: "Getting started: the usual timeline",
     body: (
       <ol className="list-decimal space-y-1.5 pl-5">
-        <li><b>Onboarding fee and an &ldquo;About you&rdquo; form</b> (today, about 10 minutes): your routine, training and health, in one go.</li>
-        <li><b>Onboarding call, 30 minutes.</b> Your training history, health, injuries, goals, lifestyle and food habits. Book it in the app.</li>
+        <li><b>Onboarding fee and an &ldquo;About you&rdquo; form</b> (today, about 10 minutes): your goals, routine, training and health, in one go.</li>
         <li>
-          <b>Assessments:</b> blood tests and a body scan if you can get them, a 3-day food log and your recent workouts. You can start these straight after
-          registering. The fitness tests for your level open after the onboarding call. The app explains every step.
+          <b>I check your level</b> (usually within a day), and your <b>fitness tests</b> open: about 45 minutes, plus a 3-day food log and your recent
+          workouts. The app explains every step. Want to talk first? There&apos;s an optional 10-minute hello call.
         </li>
         <li>
-          <b>Assessment call, 30 minutes, within 2 weeks of the onboarding call.</b> We go through your results, set your goals and agree the plan. If it
-          isn&apos;t booked by then, your place may go to someone on the waitlist.
+          <b>Start call, 40 minutes, within a week of your tests opening.</b> We go through your results, set your goals and agree the plan. If it
+          isn&apos;t done by then, your place may go to someone on the waitlist.
         </li>
-        <li><b>Week 1.</b> You subscribe weekly, your first plan appears in the app, and we&apos;re off.</li>
+        <li>
+          <b>Week 1</b>, usually a day or two after the call. You subscribe weekly, your first plan appears in the app, and we&apos;re off. Blood tests and a
+          body scan (DEXA) follow by Week 4.
+        </li>
       </ol>
     ),
   },
@@ -91,8 +93,8 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
     body: (
       <ul className="list-disc space-y-1.5 pl-5">
         <li>
-          <b>Onboarding fee:</b> ₹2,000 once (₹4,000 from 1 January 2027), or the same in your currency. It covers your onboarding and assessment calls and my
-          review of your assessments.
+          <b>Onboarding fee:</b> ₹2,000 once (₹4,000 from 1 January 2027), or the same in your currency. It covers your assessment, my review of it and your
+          Start call.
         </li>
         <li>
           <b>Weekly coaching:</b> ₹1,000 a week (₹1,500 from 1 January 2027), or the same in your currency, charged automatically each week by UPI Autopay or card
@@ -109,7 +111,7 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
     body: (
       <dl className="space-y-2.5">
         <div><dt className="font-semibold">Do I need a gym?</dt><dd>No. Plans fit the equipment you have, at a gym or at home.</dd></div>
-        <div><dt className="font-semibold">How much time does it take?</dt><dd>Usually 3–5 days a week, about an hour a day including cardio and mobility. We set this together on the onboarding call.</dd></div>
+        <div><dt className="font-semibold">How much time does it take?</dt><dd>Usually 3–5 days a week, about an hour a day including cardio and mobility. We set this together on your Start call.</dd></div>
         <div><dt className="font-semibold">What if I travel or have a busy week?</dt><dd>Tell me and I&apos;ll adjust the week. If you need longer off, we can pause.</dd></div>
         <div><dt className="font-semibold">I have an injury or a medical condition.</dt><dd>Tell me on the registration form and the health questionnaire. Everything is planned around it, and I may ask for your doctor&apos;s go-ahead first.</dd></div>
         <div><dt className="font-semibold">Is the app finished?</dt><dd>It&apos;s new and in beta. If something doesn&apos;t work or feels clunky, tell me in Chat.</dd></div>

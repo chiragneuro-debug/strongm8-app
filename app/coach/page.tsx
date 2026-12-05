@@ -72,7 +72,7 @@ export default async function TodayPage() {
       .limit(20),
     sb
       .from("clients")
-      .select("id, name, status, timezone, onboarding ( parq_flagged, parq_cleared_at, plan_ready_at, registration_at, onboarding_call_done_at, assessment_call_done_at, assessment_deadline, assessments_done_at, tests_at, labs_at, food_log_at, workout_logs_at )")
+      .select("id, name, status, timezone, onboarding ( pathway, suggested_level, level_confirmed_at, labs_required, parq_flagged, parq_cleared_at, plan_ready_at, registration_at, onboarding_call_done_at, assessment_call_done_at, assessment_deadline, assessments_done_at, tests_at, labs_at, food_log_at, workout_logs_at )")
       .in("status", ["onboarded", "pre_assessment", "in_assessment", "post_assessment"])
       .order("name"),
     sb.from("waitlist_leads").select("id, name, created_at").eq("status", "new").order("created_at").limit(50),
@@ -86,7 +86,7 @@ export default async function TodayPage() {
   const calls = (bookings ?? []) as unknown as B[];
   const todays = calls.filter((b) => istDay(b.starts_at) === today);
   const next = todays.length ? null : calls[0] ?? null;
-  const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call" };
+  const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
   // Plans: drafts to approve (soonest plan day first), then weeks nobody has built
   const toApprove = plans.filter((p) => p.state === "draft").sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
@@ -97,13 +97,18 @@ export default async function TodayPage() {
 
   // Onboarding: the steps waiting on Chirag
   type J = { id: string; name: string; status: string; timezone: string; onboarding: Record<string, unknown> | Record<string, unknown>[] | null };
-  const onbCalls = new Map(calls.filter((b) => b.call_type === "onboarding" || b.call_type === "assessment").map((b) => [`${b.client_id}:${b.call_type}`, b]));
+  const onbCalls = new Map(calls.filter((b) => ["onboarding", "assessment", "start", "hello"].includes(b.call_type)).map((b) => [`${b.client_id}:${b.call_type}`, b]));
   const ago = (ts: unknown) => (typeof ts === "string" ? Math.max(0, daysBetween(istDay(ts), today)) : null);
   const inStage = (n: number | null) => (n === null ? "" : n === 0 ? " · today" : ` · ${n} day${n === 1 ? "" : "s"}`);
   const yourMove = ((joining ?? []) as unknown as J[]).flatMap((c) => {
     const o = (Array.isArray(c.onboarding) ? c.onboarding[0] : c.onboarding) ?? {};
     const booked = (t: string) => onbCalls.get(`${c.id}:${t}`);
     const due = (b: B | undefined) => !!b && istDay(b.starts_at) <= today;
+    const v2 = o.pathway !== "v1";
+    if (c.status === "onboarded" && v2) {
+      if (o.parq_flagged && !o.parq_cleared_at) return [{ c, text: `Health answers have a YES: review, then confirm their level${o.suggested_level ? ` (suggested ${o.suggested_level})` : ""}`, you: true, late: false }];
+      return [{ c, text: `Confirm their level to open the tests${o.suggested_level ? ` (suggested ${o.suggested_level})` : ""}${inStage(ago(o.registration_at))}`, you: true, late: false }];
+    }
     if (c.status === "onboarded") {
       const b = booked("onboarding");
       return [{ c, text: b ? `Onboarding call ${relDay(istDay(b.starts_at), today)}, then mark it done` : `Waiting for them to book the onboarding call${inStage(ago(o.registration_at))}`, you: due(b), late: false }];
@@ -111,16 +116,18 @@ export default async function TodayPage() {
     if (c.status === "pre_assessment" || c.status === "in_assessment") {
       const dl = deadlineFor(o as { assessment_deadline: string | null; onboarding_call_done_at: string | null }, c.timezone || "Asia/Kolkata");
       const left = dl ? daysBetween(today, dl) : null;
-      const b = booked("assessment");
+      const b = booked(v2 ? "start" : "assessment");
+      const callName = v2 ? "Start call" : "Assessment call";
       const onTime = !!b && !!dl && istDay(b.starts_at) <= dl;
       const by = dl ? ` · due ${fmtDay(dl)}` : "";
       if (left !== null && left < 0 && !onTime)
-        return [{ c, text: `Missed the assessment deadline (${fmtDay(dl!)}): one more week, or pass their place on`, you: true, late: true }];
+        return [{ c, text: `Missed the ${callName.toLowerCase()} deadline (${fmtDay(dl!)}): one more week, or pass their place on`, you: true, late: true }];
       if (o.parq_flagged && !o.parq_cleared_at) return [{ c, text: "Health answers have a YES: review and clear", you: true, late: false }];
-      if (b) return [{ c, text: `Assessment call ${relDay(istDay(b.starts_at), today)}, then mark it done`, you: due(b), late: false }];
+      if (b) return [{ c, text: `${callName} ${relDay(istDay(b.starts_at), today)}, then mark it done`, you: due(b), late: false }];
       if (c.status === "in_assessment") return [{ c, text: `Assessments done: waiting for them to book the call${by}`, you: false, late: false }];
-      const done = ["tests_at", "labs_at", "food_log_at", "workout_logs_at"].filter((k) => o[k]).length;
-      return [{ c, text: `Assessments ${done} of 4 done, no call booked${by}${left !== null && left <= 3 ? ` (${left === 0 ? "today" : `${left} days left`})` : ""}`, you: false, late: left !== null && left <= 3 }];
+      const keys = v2 && !o.labs_required ? ["tests_at", "food_log_at", "workout_logs_at"] : ["tests_at", "labs_at", "food_log_at", "workout_logs_at"];
+      const done = keys.filter((k) => o[k]).length;
+      return [{ c, text: `Assessments ${done} of ${keys.length} done, no call booked${by}${left !== null && left <= 3 ? ` (${left === 0 ? "today" : `${left} days left`})` : ""}`, you: false, late: left !== null && left <= 3 }];
     }
     if (c.status === "post_assessment" && !o.plan_ready_at) return [{ c, text: `Build and publish their Week 1${inStage(ago(o.assessment_call_done_at))}`, you: true, late: false }];
     if (c.status === "post_assessment") return [{ c, text: "Plan ready: waiting for them to subscribe", you: false, late: false }];

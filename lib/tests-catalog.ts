@@ -1,8 +1,15 @@
-// The fitness tests for Assessment #1, from Chirag's Assessments guide.
-// Level decides which sections apply (Chirag sets it on the onboarding call):
-//   Beginner: vital signs, body composition, muscular endurance, balance, flexibility, aerobic
-//   Intermediate: + muscular strength
-//   Advanced: + muscular strength, power, anaerobic
+// The fitness tests for Assessment #1, from Chirag's Assessments guide, as
+// changed for the new way in (ONBOARDING-PLAN.md, 2026-12-05):
+//   Everyone: vitals, body composition, push-ups, curl-ups, pull-ups (or a dead
+//     hang), flexibility, a timed one-leg stand
+//   Aerobic: Beginner a 6-minute walk or 3-minute step test; Intermediate and
+//     Advanced the 12-minute run
+//   Advanced: + vertical and standing long jump
+// Strength (1-rep maxes) now comes from "reps at this weight" sets in Weeks 1-2,
+// and the anaerobic test only when the plan needs it, so neither is in
+// Assessment #1. The YMCA bench and Star Excursion tests are retired. Retired
+// tests keep their entry (levels: []) so earlier results and retests still
+// find their how-to.
 // Section and test names match the imported Assessments sheets, so results line up.
 
 export type Level = "Beginner" | "Intermediate" | "Advanced";
@@ -24,6 +31,8 @@ export type TestDef = {
 const ALL: Level[] = ["Beginner", "Intermediate", "Advanced"];
 const INT: Level[] = ["Intermediate", "Advanced"];
 const ADV: Level[] = ["Advanced"];
+const BEG: Level[] = ["Beginner"];
+const RETIRED: Level[] = [];
 
 export const TESTS: TestDef[] = [
   {
@@ -46,7 +55,7 @@ export const TESTS: TestDef[] = [
     how: "Waist at the level of your belly button, hips at the widest point of your buttocks with heels together, both in cm. Divide waist by hips (e.g. 85 ÷ 95 = 0.89).",
   },
   ...["Bench Press 1RM", "Squat 1RM", "Bench Pull 1RM", "Leg Press 1RM"].map((name) => ({
-    section: "Muscular strength", name, unit: "kg", levels: INT, equipment: "Gym", people: "Chirag's guidance",
+    section: "Muscular strength", name, unit: "kg", levels: RETIRED, equipment: "Gym", people: "Chirag's guidance",
     how: "Only with my guidance: don't attempt a 1-rep max on your own. Leave it blank unless I've asked you to test it.", guided: true,
   })),
   {
@@ -67,15 +76,27 @@ export const TESTS: TestDef[] = [
   },
   {
     section: "Muscular endurance", name: "Pull-Ups", unit: "reps", levels: ALL, equipment: "Pull-up bar, camera", people: "Optional", camera: true,
-    how: "From a dead hang with straight arms, as many as you can with your chin clearing the bar. 0 is a fine answer.",
+    how: "From a dead hang with straight arms, as many as you can with your chin clearing the bar. 0 is a fine answer: then do the dead hang below.",
   },
   {
-    section: "Muscular endurance", name: "YMCA Bench Press Test", unit: "reps", levels: ALL, equipment: "Bench, barbell, camera, metronome", people: "A spotter", camera: true,
+    section: "Muscular endurance", name: "Dead hang", unit: "seconds", levels: ALL, equipment: "Pull-up bar, a timer", people: "Optional",
+    how: "Only if you did 0–2 pull-ups. Hang from the bar with straight arms, hands shoulder-width, feet off the floor, for as long as you can hold on. Stop the timer when your grip goes.",
+  },
+  {
+    section: "Muscular endurance", name: "YMCA Bench Press Test", unit: "reps", levels: RETIRED, equipment: "Bench, barbell, camera, metronome", people: "A spotter", camera: true,
     how: "Only if you're confident with the bench press. 36 kg (men) or 16 kg (women) plus the bar, metronome at 60 bpm (30 reps a minute). The bar touches your chest each rep; count reps until you can't keep pace. Leave blank if unsure.",
   },
   {
-    section: "Balance", name: "Star Excursion Balance Test", placeholder: "Good / fair / poor, and any difference between legs", levels: ALL, equipment: "Camera", people: "None", camera: true,
+    section: "Balance", name: "Star Excursion Balance Test", placeholder: "Good / fair / poor, and any difference between legs", levels: RETIRED, equipment: "Camera", people: "None", camera: true,
     how: "Standing on one leg, reach as far as you can with the other foot in 8 directions, returning to the centre each time. Then switch legs. Film it and describe how it felt.",
+  },
+  {
+    section: "Balance", name: "One-leg stand, eyes open", unit: "seconds", placeholder: "Your weaker leg, e.g. 32", levels: ALL, equipment: "A timer, a wall or chair nearby for safety", people: "Optional",
+    how: "Barefoot, arms crossed on your chest. Lift one foot so it's beside (not touching) your standing ankle, and time how long you stay without moving the standing foot, touching down or uncrossing your arms, up to 45 seconds. Best of 3 tries on each leg. Enter your weaker leg and put both in the notes (e.g. left 45, right 32).",
+  },
+  {
+    section: "Balance", name: "One-leg stand, eyes closed", unit: "seconds", placeholder: "Your weaker leg, e.g. 8", levels: ALL, equipment: "A timer, a wall or chair right beside you", people: "Someone nearby is a good idea",
+    how: "The same as above, with your eyes closed, up to 45 seconds. Stand right next to a wall or chair in case you wobble. Enter your weaker leg and put both in the notes.",
   },
   {
     section: "Flexibility", name: "Sit-and-Reach", unit: "cm", levels: ALL, equipment: "Tape on the floor, tape measure, camera", people: "Someone to measure", camera: true,
@@ -90,10 +111,18 @@ export const TESTS: TestDef[] = [
     how: "Hold the stick overhead with straight arms, hands twice shoulder-width, feet shoulder-width and toes forward. Squat as low as you can, 5 times. Film it from the front and the side.",
   },
   {
-    section: "Aerobic", name: "Aerobic capacity - 12 minute run", unit: "km", levels: ALL, equipment: "Track, treadmill or a running app", people: "None",
+    section: "Aerobic", name: "6-minute walk", unit: "m", levels: BEG, equipment: "A flat 20–30 m stretch (corridor, track, park path) or a walking app, a timer", people: "Optional",
+    how: "Do this one or the step test below. Walk as far as you can in 6 minutes at your fastest comfortable pace (no running), turning around at each end. Slowing down or resting is fine; keep the timer going. Enter the total distance in metres.",
+  },
+  {
+    section: "Aerobic", name: "3-minute step test", unit: "bpm", levels: BEG, equipment: "A step or stair about 30 cm high, a metronome app, a watch or someone to count", people: "Optional",
+    how: "Do this one or the 6-minute walk. With a metronome at 96 beats a minute, step up-up-down-down for 3 minutes (one foot per beat). Then sit straight away and count your pulse for 1 full minute, starting within 5 seconds. Enter that heart rate. Stop if you feel dizzy or unwell.",
+  },
+  {
+    section: "Aerobic", name: "Aerobic capacity - 12 minute run", unit: "km", levels: INT, equipment: "Track, treadmill or a running app", people: "None",
     how: "Run (or walk-run) as far as you can in 12 minutes after a warm-up. Check with me first if you have any heart, joint or breathing problems.",
   },
-  { section: "Aerobic", name: "Anaerobic Capacity", levels: ADV, equipment: "Gym", people: "Chirag's guidance", how: "Only with my guidance. Leave it blank unless I've asked you to test it.", guided: true },
+  { section: "Aerobic", name: "Anaerobic Capacity", levels: RETIRED, equipment: "Gym", people: "Chirag's guidance", how: "Only with my guidance. Leave it blank unless I've asked you to test it.", guided: true },
 ];
 
 export const testsFor = (level: string | null | undefined) => {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 
-const LABELS: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call" };
+const LABELS: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
 // The client's next booked call, or a link to book one.
 export default async function NextCall({ clientId, timeZone, showBookLink = true }: { clientId: string; timeZone: string; showBookLink?: boolean }) {

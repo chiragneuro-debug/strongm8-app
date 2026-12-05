@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { coachUserIds, notifyUser } from "@/lib/notify";
+import { coachUserIds, notifyUser, sendEmail } from "@/lib/notify";
 
 const clean = (s: unknown, max = 300) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
@@ -65,6 +65,21 @@ export async function approveLead(leadId: string) {
   }
   await admin.from("onboarding").upsert({ client_id: client!.id }, { onConflict: "client_id", ignoreDuplicates: true });
   await admin.from("waitlist_leads").update({ status: "approved", client_id: client!.id, decided_at: new Date().toISOString() }).eq("id", leadId);
+  // The invite by email too (once email is set up), so it doesn't depend on WhatsApp
+  const first = (lead.name as string).trim().split(/\s+/)[0];
+  await sendEmail(
+    email,
+    "Your spot at StrongM8",
+    [
+      `Hi ${first},`,
+      "Good news: I have a spot for you!",
+      `Open the StrongM8 app and sign in with this email (${email}). It walks you through everything: how training with me works, the onboarding fee, a short About you form, your fitness tests and booking your Start call with me. Most people start training within about a week.`,
+      "Install guide (no App Store needed): https://app.strongm8.com/install-guide.pdf",
+      "Chirag",
+    ],
+    "/login",
+    "Open StrongM8"
+  ).catch(() => false);
   revalidatePath("/coach/waitlist");
   revalidatePath("/coach");
   return { whatsapp: inviteLink(lead.name as string, email, lead.phone as string | null) };
@@ -99,7 +114,7 @@ function inviteLink(name: string, email: string, phone: string | null) {
     "Here's how to get started:",
     "1. Install the StrongM8 app (it takes a minute, no App Store needed). Step-by-step guide: https://app.strongm8.com/install-guide.pdf",
     `2. Sign in with this email: ${email}`,
-    "3. The app walks you through everything: how training with me works, the onboarding fee, a short registration form and booking your onboarding call with me.",
+    "3. The app walks you through everything: how training with me works, the onboarding fee, a short About you form, your fitness tests and booking your Start call with me. Most people start training within about a week.",
     "",
     "The app is new and in beta, so tell me if anything's unclear. Looking forward to working with you!",
   ].join("\n");

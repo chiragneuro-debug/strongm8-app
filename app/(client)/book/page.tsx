@@ -3,13 +3,14 @@ import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import BookingPicker, { UpcomingCall } from "./booking-picker";
+import { pathwayAllows } from "@/lib/booking";
 
 export const dynamic = "force-dynamic";
 
 export default async function BookPage() {
   const { client } = await requireClient();
   const sb = createClient();
-  const [{ data: types }, { data: bookings }] = await Promise.all([
+  const [{ data: types }, { data: bookings }, { data: onb }] = await Promise.all([
     sb.from("call_types").select("code, label, duration_minutes, client_statuses, cancel_notice_hours, sort_order").order("sort_order"),
     sb
       .from("bookings")
@@ -18,8 +19,10 @@ export default async function BookPage() {
       .eq("status", "booked")
       .gt("ends_at", new Date().toISOString())
       .order("starts_at"),
+    sb.from("onboarding").select("pathway").eq("client_id", client.id).maybeSingle(),
   ]);
-  const bookable = (types ?? []).filter((t) => (t.client_statuses as string[]).includes(client.status));
+  const pathway = (onb?.pathway as string | undefined) ?? "v2";
+  const bookable = (types ?? []).filter((t) => (t.client_statuses as string[]).includes(client.status) && pathwayAllows(t.code, client.status, pathway));
   const upcoming = bookings ?? [];
   const label = (code: string) => (types ?? []).find((t) => t.code === code)?.label ?? "Call";
   const notice = (code: string) => (types ?? []).find((t) => t.code === code)?.cancel_notice_hours ?? 12;

@@ -9,7 +9,7 @@ import UploadButton from "./upload-button";
 type Val = { value: string; unit: string; tested_on: string };
 
 /** Blood tests and DEXA: upload the report, the app reads it, the client checks every value. */
-export default function LabsForm({ clientId }: { clientId: string }) {
+export default function LabsForm({ clientId, canSkip = true }: { clientId: string; canSkip?: boolean }) {
   const router = useRouter();
   const [vals, setVals] = useState<Record<string, Val>>({});
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
@@ -105,9 +105,13 @@ export default function LabsForm({ clientId }: { clientId: string }) {
       <button disabled={busy || !!reading} onClick={() => send(false)} className="rounded-xl bg-navy py-3 text-base font-semibold text-white disabled:opacity-60">
         {busy ? "Sending…" : "Submit"}
       </button>
-      <button disabled={busy} onClick={() => confirm("Skip for now? Chirag will see you haven't got reports yet.") && send(true)} className="text-sm text-muted">
-        I don&apos;t have these yet: skip for now
-      </button>
+      {canSkip ? (
+        <button disabled={busy} onClick={() => confirm("Skip for now? Chirag will see you haven't got reports yet.") && send(true)} className="text-sm text-muted">
+          I don&apos;t have these yet: skip for now
+        </button>
+      ) : (
+        <p className="text-center text-sm text-muted">No reports yet? That&apos;s fine: come back and send them when you have them.</p>
+      )}
     </div>
   );
 }

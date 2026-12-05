@@ -8,7 +8,7 @@ import type { Admin } from "@/lib/supabase/admin";
 // (notes, health register) goes to Claude but never to the client.
 
 type Ex = { id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; order_index: number; added_by_client?: boolean; coach_suggestion?: string | null; template_slot?: string | null;
-  set_plan?: { reps: string | null; weight: string | null }[] | null; warmup_sets?: { reps: string | null; weight: string | null }[] | null; superset?: string | null };
+  set_plan?: { reps: string | null; weight: string | null }[] | null; warmup_sets?: { reps: string | null; weight: string | null }[] | null; superset?: string | null; rep_test?: boolean };
 type Sess = { id: string; label: string; order_index: number; exercise_prescriptions: Ex[] };
 type Cardio = { id: string; day_number: number | null; mode: string; type: string | null; duration: string | null; work_rest: string | null; intensity: string | null; order_index: number };
 type Mob = { id: string; set_label: string; exercise_name: string; sets: number | null; reps: string | null; order_index: number };
@@ -19,7 +19,7 @@ export type WeekFull = {
 };
 
 const WEEK_SELECT =
-  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot, set_plan, warmup_sets, superset ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
+  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot, set_plan, warmup_sets, superset, rep_test ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
 
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 const d = (iso: string) => iso.slice(0, 10);
@@ -148,6 +148,9 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push("\n## Nutrition target");
   push(nt ? `From ${nt.effective_from}: ${nt.goal ?? ""} calories ${nt.calories_min ?? "?"}–${nt.calories_max ?? "?"}, protein ${nt.protein_g ?? "?"} g, fat ${nt.fat_min ?? "?"}–${nt.fat_max ?? "?"} g, fibre ${nt.fiber_g ?? "?"} g${nt.notes ? `. ${clean(nt.notes as string)}` : ""}` : "None set.");
 
+  // --- How they joined (onboarding and their first month): About you, health answers, Assessment #1 against norms, food log, recent workouts
+  if (live.length <= 4) push(await onboardingSection(admin, clientId, { age: age(c.date_of_birth), sex: (c.sex as "male" | "female" | null) ?? null }));
+
   // --- Weeks: plan vs what was logged
   type SetRow = { exercise_prescription_id: string; set_number: number; reps_logged: number | null; weight_logged: number | null; weight_unit: string; rir_logged: number | null; duration_seconds: number | null; notes: string | null; session_date: string };
   const setsBy = new Map<string, SetRow[]>();
@@ -176,6 +179,12 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
         const x = e.added_by_client ? "" : extras(e);
         push(`- ${e.pattern ? `[${e.pattern}] ` : ""}${e.exercise_name}: ${plan}${x ? ` | ${x}` : ""}`);
         push(ls.length ? `  logged ${ls[0].session_date}: ${ls.map((x) => `S${x.set_number} ${fmtSet(x, e.prescribed_weight)}`).join("; ")}` : "  not logged");
+        if (e.rep_test) {
+          // Reps-at-this-weight set: Epley 1RM from the last set, counting reps left in reserve
+          const last = ls[ls.length - 1];
+          const est = last?.weight_logged && last.reps_logged ? Math.round(last.weight_logged * (1 + (last.reps_logged + (last.rir_logged ?? 0)) / 30) * 10) / 10 : null;
+          push(`  REP TEST (last set: as many good reps as possible, 1–2 short of failure)${est ? `: estimated 1RM ${est} ${last!.weight_unit} (Epley, reps + RIR)` : ": no usable last set yet"}`);
+        }
       }
     }
     if (w.cardio_prescriptions.length) {
@@ -302,4 +311,48 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   }
 
   return { text: L.join("\n"), client: c as { id: string; name: string; weight_unit: string; timezone: string; current_week: number | null }, focus, draft, weeks };
+}
+
+async function onboardingSection(admin: Admin, clientId: string, who: { age: number | null; sex: "male" | "female" | null }) {
+  const [{ data: o }, { data: a1 }] = await Promise.all([
+    admin.from("onboarding").select("pathway, registration, parq, parq_flagged, parq_cleared_at, intake, food_log, workout_logs, labs_at, labs_required, suggested_level, level_confirmed_at, tests_at").eq("client_id", clientId).maybeSingle(),
+    admin.from("assessments").select("assessment_results ( section, test_name, value, value_numeric, unit, notes )").eq("client_id", clientId).eq("number", 1).maybeSingle(),
+  ]);
+  if (!o) return "";
+  const L: string[] = ["\n## Onboarding (how they joined)"];
+  const reg = (o.registration ?? {}) as Record<string, string>;
+  const QS: [string, string][] = [
+    ["goals", "Goals (3–6 months)"], ["training_years", "Training regularly for"], ["experience", "Training experience"], ["exercise", "Exercise now"],
+    ["days", "Days and times available"], ["train_where", "Trains at"], ["equipment", "Equipment"], ["work", "Work"], ["sleep", "Sleep"],
+    ["diet", "Diet"], ["smoke_drink", "Smoking / alcohol"], ["supplements", "Supplements"], ["medical", "Medical"], ["injuries", "Injuries"], ["age", "Age"],
+  ];
+  for (const [k, label] of QS) if (reg[k]?.trim()) L.push(`- ${label}: ${clean(reg[k])}`);
+  const parq = o.parq as { main?: Record<string, { yes: boolean; note: string }> } | null;
+  const yes = Object.entries(parq?.main ?? {}).filter(([, x]) => x.yes);
+  L.push(`Health questions (PAR-Q): ${yes.length ? `YES to ${yes.map(([k, x]) => `${k.replace(/_/g, " ")}${x.note ? ` (${clean(x.note)})` : ""}`).join("; ")}${o.parq_cleared_at ? " (Chirag cleared them)" : " (NOT yet cleared by Chirag)"}` : "no to everything"}.`);
+  if (o.suggested_level) L.push(`Level: app suggested ${o.suggested_level}${o.level_confirmed_at ? ", Chirag confirmed" : ", not confirmed yet"}.`);
+  const intake = (o.intake ?? {}) as Record<string, string>;
+  const notes = Object.entries(intake).filter(([, v]) => v?.trim());
+  if (notes.length) L.push(`Chirag's call notes: ${notes.map(([k, v]) => `${k.replace(/_/g, " ")}: ${clean(v)}`).join(" | ")}`);
+  const { rateResult } = await import("@/lib/norms");
+  const rs = ((a1?.assessment_results ?? []) as { section: string; test_name: string; value: string; value_numeric: number | null; unit: string | null; notes: string | null }[]);
+  if (rs.length) {
+    L.push("Assessment #1 results (rating against norms where one exists):");
+    for (const r of rs) {
+      const rating = rateResult(r.test_name, r.value, r.value_numeric, r.unit, who.age, who.sex);
+      L.push(`- ${r.section} · ${r.test_name}: ${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}${rating ? ` → ${rating.label} (${rating.source})` : ""}${r.notes ? ` ("${clean(r.notes)}")` : ""}`);
+    }
+  } else L.push(o.tests_at ? "Assessment #1: submitted, no values." : "Assessment #1: fitness tests not done yet.");
+  const food = (o.food_log ?? []) as { date: string; calories: number | null; protein: number | null }[];
+  if (food.length) {
+    const avg = (k: "calories" | "protein") => {
+      const v = food.map((f) => f[k]).filter((x): x is number => typeof x === "number" && x > 0);
+      return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+    };
+    L.push(`${food.length}-day food log: about ${avg("calories") ?? "?"} kcal and ${avg("protein") ?? "?"} g protein a day.`);
+  }
+  const wl = o.workout_logs as { none?: boolean; notes?: string | null; sessions?: { title: string | null; exercises: { name: string; sets: string }[] }[] } | null;
+  if (wl) L.push(`Recent workouts: ${wl.none ? "hasn't been training recently" : (wl.sessions ?? []).slice(0, 4).map((s) => `${s.title ?? "session"}: ${s.exercises.map((e) => `${e.name} ${e.sets}`).join(", ")}`).join(" / ") || "sent"}${wl.notes ? `. Notes: ${clean(wl.notes)}` : ""}`);
+  L.push(`Bloods and DEXA: ${o.labs_at ? "sent (see Assessment #1)" : o.labs_required ? "REQUIRED before Week 1, not sent yet" : o.pathway === "v2" ? "not sent yet (due by Week 4)" : "not sent"}.`);
+  return L.join("\n");
 }

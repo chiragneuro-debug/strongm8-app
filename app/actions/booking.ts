@@ -9,7 +9,7 @@ import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { createEvent, deleteEvent, moveEvent, NotConnected } from "@/lib/google";
-import { fmtWhen, loadConfig, slotsFor, titleFor, type CallType } from "@/lib/booking";
+import { fmtWhen, loadConfig, pathwayAllows, slotsFor, titleFor, type CallType } from "@/lib/booking";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 
 type Who = { admin: Admin; role: "client" | "coach"; clientId: string };
@@ -30,12 +30,15 @@ function friendly(e: unknown): never {
 }
 
 async function clientInfo(admin: Admin, clientId: string) {
-  const { data } = await admin.from("clients").select("id, name, email, status, timezone, auth_user_id").eq("id", clientId).single();
-  return data as { id: string; name: string; email: string | null; status: string; timezone: string; auth_user_id: string | null };
+  const [{ data }, { data: o }] = await Promise.all([
+    admin.from("clients").select("id, name, email, status, timezone, auth_user_id").eq("id", clientId).single(),
+    admin.from("onboarding").select("pathway").eq("client_id", clientId).maybeSingle(),
+  ]);
+  return { ...(data as { id: string; name: string; email: string | null; status: string; timezone: string; auth_user_id: string | null }), pathway: (o?.pathway as string | undefined) ?? "v2" };
 }
 
-function allowed(t: CallType, status: string, role: "client" | "coach") {
-  return role === "coach" || t.client_statuses.includes(status);
+function allowed(t: CallType, client: { status: string; pathway: string }, role: "client" | "coach") {
+  return role === "coach" || (t.client_statuses.includes(client.status) && pathwayAllows(t.code, client.status, client.pathway));
 }
 
 async function notifyCoach(admin: Admin, title: string, body: string, url = "/coach/calendar") {
@@ -51,7 +54,7 @@ export async function getSlots(callType: string, opts: { clientId?: string; resc
   const client = await clientInfo(admin, clientId);
   const { types, settings } = await loadConfig(admin);
   const t = types.find((x) => x.code === callType);
-  if (!t || !allowed(t, client.status, role)) throw new Error("That call type isn't available to book.");
+  if (!t || !allowed(t, client, role)) throw new Error("That call type isn't available to book.");
   try {
     const { slots } = await slotsFor(admin, t, settings, { ignoreBookingId: opts.rescheduleId, coach: role === "coach" });
     return slots.map((s) => s.start);
@@ -65,7 +68,7 @@ export async function bookCall(callType: string, start: number, opts: { clientId
   const client = await clientInfo(admin, clientId);
   const { types, settings } = await loadConfig(admin);
   const t = types.find((x) => x.code === callType);
-  if (!t || !allowed(t, client.status, role)) throw new Error("That call type isn't available to book.");
+  if (!t || !allowed(t, client, role)) throw new Error("That call type isn't available to book.");
 
   let existing: { id: string; google_event_id: string | null; starts_at: string; call_type: string } | null = null;
   if (opts.rescheduleId) {

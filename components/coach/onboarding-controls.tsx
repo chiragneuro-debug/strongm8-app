@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { coachStep, saveIntake, type CoachStep } from "@/app/actions/onboarding-coach";
+import { coachStep, confirmLevel, saveIntake, setLabsRequired, type CoachStep } from "@/app/actions/onboarding-coach";
 import { Card, SectionTitle } from "@/components/ui";
 import AutoTextarea from "@/components/auto-textarea";
 
@@ -37,6 +37,69 @@ export function CoachStepButton({ clientId, step, label, needsLevel, variant = "
   );
 }
 
+/** New steps: the app's suggested level, confirmed (or changed) with one tap. Opens their fitness tests. */
+export function LevelConfirm({ clientId, suggested, why }: { clientId: string; suggested: string | null; why: string | null }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="rounded-xl border border-navy/30 bg-navy-tint/50 p-3">
+      <p className="text-sm font-semibold text-ink">Confirm their level to open the fitness tests</p>
+      {suggested && <p className="mt-0.5 text-xs text-muted">Suggested: <b className="text-ink">{suggested}</b>{why ? ` (${why})` : ""}</p>}
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {["Beginner", "Intermediate", "Advanced"].map((l) => (
+          <button
+            key={l}
+            disabled={!!busy}
+            onClick={async () => {
+              setBusy(l);
+              setError(null);
+              try {
+                await confirmLevel(clientId, l);
+                router.refresh();
+              } catch (e) {
+                setError((e as Error).message);
+                setBusy(null);
+              }
+            }}
+            className={`rounded-lg px-2 py-2 text-sm font-medium disabled:opacity-50 ${l === suggested ? "bg-navy text-white" : "border border-navy text-navy"}`}
+          >
+            {busy === l ? "Saving…" : l}
+          </button>
+        ))}
+      </div>
+      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+/** New steps: bloods and DEXA are due by Week 4 unless Chirag wants them first. */
+export function LabsRequired({ clientId, required }: { clientId: string; required: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <label className="flex items-start gap-2 rounded-lg bg-paper px-2.5 py-2 text-xs text-ink">
+      <input
+        type="checkbox"
+        className="mt-0.5"
+        checked={required}
+        disabled={busy}
+        onChange={async (e) => {
+          const on = e.target.checked;
+          if (on && !confirm("Ask for bloods and a DEXA scan before Week 1? They'll be told, and the Start call waits for them.")) return;
+          setBusy(true);
+          await setLabsRequired(clientId, on).catch(() => {});
+          setBusy(false);
+          router.refresh();
+        }}
+      />
+      <span>
+        <b>Bloods and DEXA needed before Week 1.</b> Off: due by Week 4 (they get a reminder). Turn on if their health answers call for it.
+      </span>
+    </label>
+  );
+}
+
 // The intake sheet's "Onboarding Assessment" block, filled in on the call
 const FIELDS: [string, string][] = [
   ["training_age", "Training age / history"], ["comorbidities", "Comorbidities"], ["injuries", "Injuries"], ["location", "Location of training / equipment"],
@@ -50,7 +113,7 @@ const FIELDS: [string, string][] = [
  * told us (About you, the food log, the fitness tests), so the call confirms
  * rather than re-asks. Saves as you type.
  */
-export function IntakeForm({ clientId, initial, suggested = {}, level }: { clientId: string; initial: Record<string, string>; suggested?: Record<string, string>; level: string | null }) {
+export function IntakeForm({ clientId, initial, suggested = {}, level, title = "Onboarding call notes" }: { clientId: string; initial: Record<string, string>; suggested?: Record<string, string>; level: string | null; title?: string }) {
   const router = useRouter();
   const start = Object.fromEntries(FIELDS.map(([k]) => [k, initial[k]?.trim() ? initial[k] : suggested[k] ?? ""]));
   const [v, setV] = useState<Record<string, string>>(start);
@@ -82,7 +145,7 @@ export function IntakeForm({ clientId, initial, suggested = {}, level }: { clien
 
   return (
     <Card>
-      <SectionTitle aside={state ? <span className="text-xs text-muted">{state}</span> : undefined}>Onboarding call notes</SectionTitle>
+      <SectionTitle aside={state ? <span className="text-xs text-muted">{state}</span> : undefined}>{title}</SectionTitle>
       <label className="mb-3 flex items-center justify-between gap-2 text-sm font-medium text-ink">
         Level (decides their fitness tests)
         <select
