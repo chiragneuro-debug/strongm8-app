@@ -209,16 +209,38 @@ export async function saveWeek(w: EditableWeek, original: { sessionIds: string[]
   if (w.mobility.length) must(await sb.from("mobility_prescriptions").upsert(w.mobility.map((m, i) => ({ ...m, week_id: w.id, order_index: i }))));
 }
 
+// The client's current week is their latest live week (what the Today and Plan
+// screens show). Set from the weeks themselves, so unpublishing a week or
+// approving an older one never leaves the label pointing at the wrong week.
+async function syncCurrentWeek(sb: SB, clientId: string) {
+  const { data } = await sb
+    .from("weeks")
+    .select("week_number, programs!inner ( client_id, is_active )")
+    .eq("programs.client_id", clientId)
+    .eq("programs.is_active", true)
+    .eq("status", "live")
+    .order("week_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  must(await sb.from("clients").update({ current_week: (data?.week_number as number | undefined) ?? null }).eq("id", clientId));
+}
+
 export async function approveWeek(weekId: string, clientId: string, weekNumber: number) {
   const sb = createClient();
   must(await sb.from("weeks").update({ status: "live", published_at: new Date().toISOString() }).eq("id", weekId));
-  must(await sb.from("clients").update({ current_week: weekNumber }).eq("id", clientId));
+  await syncCurrentWeek(sb, clientId);
   must(await sb.from("coach_notes").insert({ client_id: clientId, week_id: weekId, kind: "timeline", body: `Week ${weekNumber} approved and live.` }));
 }
 
 export async function unpublishWeek(weekId: string) {
   const sb = createClient();
+  const { data: w } = await sb.from("weeks").select("week_number, programs!inner ( client_id )").eq("id", weekId).single();
   must(await sb.from("weeks").update({ status: "draft" }).eq("id", weekId));
+  const clientId = (w?.programs as unknown as { client_id: string } | null)?.client_id;
+  if (clientId) {
+    await syncCurrentWeek(sb, clientId);
+    must(await sb.from("coach_notes").insert({ client_id: clientId, week_id: weekId, kind: "timeline", body: `Week ${w!.week_number} unpublished (back to a draft).` }));
+  }
 }
 
 export async function deleteDraft(weekId: string) {
