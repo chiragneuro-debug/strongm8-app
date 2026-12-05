@@ -1,9 +1,16 @@
-// The terms clients agree to before using the app. They live on strongm8.com;
-// TERMS_VERSION is their "last updated" date. When the terms change, update it
-// here and every client is asked to agree again the next time they open the app.
+// The terms clients agree to before using the app. They live on strongm8.com.
+// TERMS_VERSION is their latest "last updated" date: new acceptances record it.
+// TERMS_REQUIRED is the oldest acceptance that still counts. Set it to
+// TERMS_VERSION when a change should make every client agree again; leave it
+// when only new clients need to see the change (Chirag, 5 December 2026:
+// onboarding refund wording, existing clients not asked again).
 
-export const TERMS_VERSION = "2026-12-02";
-export const TERMS_UPDATED = "2 December 2026";
+export const TERMS_VERSION = "2026-12-05";
+export const TERMS_REQUIRED = "2026-12-02";
+export const TERMS_UPDATED = "5 December 2026";
+
+/** True when an acceptance (or guardian consent) of this version still counts. Versions are ISO dates. */
+export const termsCurrent = (v: string | null | undefined) => !!v && v >= TERMS_REQUIRED;
 
 export const TERMS_LINKS = [
   { label: "Terms of Use", href: "https://strongm8.com/terms-and-conditions/" },

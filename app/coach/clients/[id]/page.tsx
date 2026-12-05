@@ -18,7 +18,7 @@ import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 import { fillBlankWeights } from "@/lib/blank-weight";
 import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
-import { TERMS_VERSION } from "@/lib/terms";
+import { termsCurrent } from "@/lib/terms";
 import { isMinor } from "@/lib/guardian";
 import GuardianCard, { type Consent } from "@/components/coach/guardian-card";
 import PauseControl from "@/components/coach/pause-control";
@@ -77,7 +77,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
           <h1 className="text-2xl font-bold tracking-tight text-ink">{client.name}</h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
             <Pill tone={client.status === "active" ? "navy" : joining ? "amber" : "muted"}>{STATUS[client.status] ?? client.status}</Pill>
-            {client.app_access === false ? <span className="text-muted">not on the app</span> : !client.auth_user_id ? <span className="text-[#9A5419]">not signed in yet</span> : client.terms_version !== TERMS_VERSION ? <span className="text-[#9A5419]">hasn&apos;t accepted the terms yet</span> : <span className="text-muted" title={`Terms version ${client.terms_version}`}>terms accepted {client.terms_accepted_at ? niceDate(client.terms_accepted_at.slice(0, 10)) : ""}</span>}
+            {client.app_access === false ? <span className="text-muted">not on the app</span> : !client.auth_user_id ? <span className="text-[#9A5419]">not signed in yet</span> : !termsCurrent(client.terms_version) ? <span className="text-[#9A5419]">hasn&apos;t accepted the terms yet</span> : <span className="text-muted" title={`Terms version ${client.terms_version}`}>terms accepted {client.terms_accepted_at ? niceDate(client.terms_accepted_at.slice(0, 10)) : ""}</span>}
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -104,7 +104,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
               <span className="font-semibold text-navy">Review ›</span>
             </Link>
           )}
-          {minor && <GuardianCard clientId={client.id} current={client.guardian_consent_version === TERMS_VERSION} consents={(consents ?? []) as Consent[]} />}
+          {minor && <GuardianCard clientId={client.id} current={termsCurrent(client.guardian_consent_version)} consents={(consents ?? []) as Consent[]} />}
           {retestDue && retestDue < today && (
             <p className="rounded-xl bg-paper px-4 py-2 text-sm text-muted">Fitness retest due since {niceDate(retestDue, { weekday: false })} (every 3 months). Ask on your next call.</p>
           )}

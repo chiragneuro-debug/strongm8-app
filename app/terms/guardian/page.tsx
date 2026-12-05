@@ -3,7 +3,7 @@ import Logo from "@/components/brand/logo";
 import SignOutButton from "@/components/sign-out-button";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { TERMS_VERSION, safeNext } from "@/lib/terms";
+import { safeNext, termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
 import { niceDate } from "@/lib/dates";
 import GuardianRequestForm from "./request-form";
@@ -17,7 +17,7 @@ export default async function GuardianWaitPage({ searchParams }: { searchParams:
   if (viewer.role === "coach") redirect("/coach");
   if (viewer.role === "none") redirect("/welcome");
   const next = safeNext(searchParams.next);
-  if (viewer.client.terms_version !== TERMS_VERSION) redirect(`/terms?next=${encodeURIComponent(next)}`);
+  if (!termsCurrent(viewer.client.terms_version)) redirect(`/terms?next=${encodeURIComponent(next)}`);
   if (!needsGuardian(viewer.client)) redirect(next);
 
   const admin = createAdminClient();

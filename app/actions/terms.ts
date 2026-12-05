@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { TERMS_VERSION } from "@/lib/terms";
+import { TERMS_VERSION, termsCurrent } from "@/lib/terms";
 import { isMinor, validDob } from "@/lib/guardian";
 
 /**
@@ -29,5 +29,5 @@ export async function acceptTerms(dob?: string): Promise<{ guardian: boolean }> 
   if (e1) throw new Error(e1.message);
   const { error: e2 } = await admin.from("clients").update({ terms_version: TERMS_VERSION, terms_accepted_at: now, ...(viewer.client.date_of_birth ? {} : { date_of_birth: birth }) }).eq("id", viewer.client.id);
   if (e2) throw new Error(e2.message);
-  return { guardian: isMinor(birth) && viewer.client.guardian_consent_version !== TERMS_VERSION };
+  return { guardian: isMinor(birth) && !termsCurrent(viewer.client.guardian_consent_version) };
 }

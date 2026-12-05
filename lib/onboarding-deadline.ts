@@ -6,7 +6,7 @@ import { coachUserIds, notifyUser } from "@/lib/notify";
 // (Chirag, 2026-12-03). The client is reminded a week in, 3 days before and on
 // the day; past it, Chirag decides on his Today screen: one more week, or pass
 // the place to someone on the waitlist. The onboarding fee isn't refundable
-// after the onboarding call (strongm8.com/refund_returns).
+// once paid (strongm8.com/refund_returns, 5 December 2026).
 
 export const DEADLINE_DAYS = 14;
 export const REFUND_URL = "https://strongm8.com/refund_returns";

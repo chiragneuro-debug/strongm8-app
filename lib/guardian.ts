@@ -3,7 +3,7 @@
 // Age comes from the client's date of birth, on today's date in India.
 
 import { ageOn } from "@/lib/norms";
-import { TERMS_VERSION } from "@/lib/terms";
+import { termsCurrent } from "@/lib/terms";
 
 export const ADULT_AGE = 18;
 export const LINK_DAYS = 14;
@@ -18,7 +18,7 @@ export function isMinor(dob: string | null | undefined, today = todayIST()) {
 
 /** Under 18 and no guardian consent to the current terms yet. */
 export function needsGuardian(c: { date_of_birth?: string | null; guardian_consent_version?: string | null }) {
-  return isMinor(c.date_of_birth) && c.guardian_consent_version !== TERMS_VERSION;
+  return isMinor(c.date_of_birth) && !termsCurrent(c.guardian_consent_version);
 }
 
 /** A sensible date of birth: a real date, aged 10 to 100. */

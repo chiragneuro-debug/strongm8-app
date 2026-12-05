@@ -132,7 +132,7 @@ export async function coachStep(clientId: string, step: CoachStep) {
       admin, clientId, `onb-released:${clientId}`, "Your place has been passed on",
       v2
         ? `As we didn't have your Start call within the time we agreed, I've passed your place to someone on the waitlist. The refund policy is here: ${REFUND_URL}. If you'd like to start again later, message me and I'll add you back to the waitlist.`
-        : `As we didn't have your assessment call within the time we agreed, I've passed your place to someone on the waitlist. Under the refund policy the onboarding fee isn't refundable after the onboarding call (${REFUND_URL}). If you'd like to start again later, message me and I'll add you back to the waitlist.`,
+        : `As we didn't have your assessment call within the time we agreed, I've passed your place to someone on the waitlist. Under the refund policy the onboarding fee isn't refundable (${REFUND_URL}). If you'd like to start again later, message me and I'll add you back to the waitlist.`,
       "/chat"
     );
   }

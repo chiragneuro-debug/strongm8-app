@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
 import { niceDate } from "@/lib/dates";
 import { CAPACITY } from "@/lib/capacity";
-import { TERMS_VERSION } from "@/lib/terms";
+import { termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +82,7 @@ export default async function ClientsPage() {
                             {overdue ? "Overdue since" : "Paid till"} {niceDate(c.paid_till, { weekday: false })}
                           </span>
                         )}
-                        {c.app_access === false ? <span>Not on the app</span> : !c.auth_user_id ? c.email && <span className="text-[#9A5419]">Not signed in yet</span> : c.terms_version !== TERMS_VERSION ? <span className="text-[#9A5419]">Terms not accepted yet</span> : needsGuardian(c) && <span className="text-[#9A5419]">Guardian consent needed</span>}
+                        {c.app_access === false ? <span>Not on the app</span> : !c.auth_user_id ? c.email && <span className="text-[#9A5419]">Not signed in yet</span> : !termsCurrent(c.terms_version) ? <span className="text-[#9A5419]">Terms not accepted yet</span> : needsGuardian(c) && <span className="text-[#9A5419]">Guardian consent needed</span>}
                       </p>
                     </Link>
                   </li>

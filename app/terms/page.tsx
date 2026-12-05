@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Logo from "@/components/brand/logo";
 import SignOutButton from "@/components/sign-out-button";
 import { getViewer } from "@/lib/auth";
-import { TERMS_LINKS, TERMS_UPDATED, TERMS_VERSION, safeNext } from "@/lib/terms";
+import { TERMS_LINKS, TERMS_UPDATED, safeNext, termsCurrent } from "@/lib/terms";
 import AcceptTerms from "./accept-terms";
 import { needsGuardian } from "@/lib/guardian";
 
@@ -16,7 +16,7 @@ export default async function TermsPage({ searchParams }: { searchParams: { next
   if (viewer.role === "coach") redirect("/coach");
   if (viewer.role === "none") redirect("/welcome");
   const next = safeNext(searchParams.next);
-  if (viewer.client.terms_version === TERMS_VERSION) redirect(needsGuardian(viewer.client) ? `/terms/guardian?next=${encodeURIComponent(next)}` : next);
+  if (termsCurrent(viewer.client.terms_version)) redirect(needsGuardian(viewer.client) ? `/terms/guardian?next=${encodeURIComponent(next)}` : next);
   const first = viewer.client.name.trim().split(/\s+/)[0];
   const updated = !!viewer.client.terms_version;
 

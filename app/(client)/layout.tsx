@@ -14,7 +14,7 @@ import { waitUntil } from "@vercel/functions";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isOnboarding } from "@/lib/status";
-import { TERMS_VERSION } from "@/lib/terms";
+import { termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
 
 const ONBOARDING_TABS: Tab[] = [
@@ -39,7 +39,7 @@ export default async function ClientLayout({ children }: { children: React.React
   const onboarding = isOnboarding(client.status);
   const path = headers().get("x-pathname") ?? "";
   // Terms first: on first sign-in, and again whenever the terms change
-  if (client.terms_version !== TERMS_VERSION) redirect(`/terms?next=${encodeURIComponent(path || "/")}`);
+  if (!termsCurrent(client.terms_version)) redirect(`/terms?next=${encodeURIComponent(path || "/")}`);
   // Under 18: a parent or guardian agrees too
   if (needsGuardian(client)) redirect(`/terms/guardian?next=${encodeURIComponent(path || "/")}`);
   if (onboarding && !ONBOARDING_PATHS.some((p) => path === p || path.startsWith(p + "/"))) redirect("/start");
