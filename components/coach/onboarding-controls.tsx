@@ -46,7 +46,7 @@ export function LevelConfirm({ clientId, suggested, why }: { clientId: string; s
     <div className="rounded-xl border border-navy/30 bg-navy-tint/50 p-3">
       <p className="text-sm font-semibold text-ink">Confirm their level to open the fitness tests</p>
       {suggested && <p className="mt-0.5 text-xs text-muted">Suggested: <b className="text-ink">{suggested}</b>{why ? ` (${why})` : ""}</p>}
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      <div className="mt-2 flex flex-wrap gap-2">
         {["Beginner", "Intermediate", "Advanced"].map((l) => (
           <button
             key={l}
@@ -62,7 +62,7 @@ export function LevelConfirm({ clientId, suggested, why }: { clientId: string; s
                 setBusy(null);
               }
             }}
-            className={`rounded-lg px-2 py-2 text-sm font-medium disabled:opacity-50 ${l === suggested ? "bg-navy text-white" : "border border-navy text-navy"}`}
+            className={`rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50 ${l === suggested ? "bg-navy text-white" : "border border-navy text-navy"}`}
           >
             {busy === l ? "Saving…" : l}
           </button>
@@ -118,6 +118,8 @@ export function IntakeForm({ clientId, initial, suggested = {}, level, title = "
   const start = Object.fromEntries(FIELDS.map(([k]) => [k, initial[k]?.trim() ? initial[k] : suggested[k] ?? ""]));
   const [v, setV] = useState<Record<string, string>>(start);
   const [lvl, setLvl] = useState(level ?? "");
+  // The level can change elsewhere on the page (confirming the suggested level)
+  useEffect(() => setLvl(level ?? ""), [level]);
   const [state, setState] = useState<string | null>(null);
   const dirty = useRef(false);
   const prefilled = (k: string) => !initial[k]?.trim() && !!suggested[k] && v[k] === suggested[k];
