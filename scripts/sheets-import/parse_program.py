@@ -366,6 +366,16 @@ def parse_schedule(g, w, wk):
                         days[d]["intensity"] = v
                     elif lab.startswith("notes"):
                         days[d]["notes"] = v
+                if lab.startswith("notes"):
+                    # Chirag's instruction is in the Notes row; the client types their
+                    # result in the unlabelled rows under it
+                    for r2 in range(rr + 1, min(rr + 5, len(g))):
+                        if txt(cell(g, r2, 0)) or not any(txt(cell(g, r2, c)) for c in cols):
+                            break
+                        for c, d in cols.items():
+                            v = txt(cell(g, r2, c))
+                            if v:
+                                days[d]["notes"] = (days[d].get("notes") or "") + "\n" + v
             break
     if not days:
         # Layout B (newer): header row with "Resistance Training", "Cardio", ... and Day N down a column
@@ -387,6 +397,13 @@ def parse_schedule(g, w, wk):
                         roles["intensity"] = i
                     elif k.startswith("notes"):
                         roles["notes"] = i
+                # "Notes" is a merged header: Chirag's instruction sits in its first
+                # column and the client types their result in the column(s) beside it
+                ni = roles.pop("notes", None)
+                span = []
+                if ni is not None:
+                    end = next((j for j in range(ni + 1, len(cells)) if cells[j]), ni + 4)
+                    span = list(range(ni, min(end, ni + 4)))
                 for rr in range(r + 1, min(r + 9, len(g))):
                     rc = row_text(g, rr)
                     dcol = next((i for i, x in enumerate(rc) if re.match(r"^day\s*[1-7]$", norm(x))), None)
@@ -394,6 +411,7 @@ def parse_schedule(g, w, wk):
                         continue
                     d = int(re.search(r"\d", rc[dcol]).group())
                     days[d] = {k: (rc[i] if i < len(rc) else "") for k, i in roles.items()}
+                    days[d]["notes"] = "\n".join(rc[j] for j in span if j < len(rc) and rc[j])
                 break
     if not days:
         issue(wk, "schedule", "No schedule block found.")
@@ -412,9 +430,69 @@ def parse_schedule(g, w, wk):
             w["cardio"].append({"day_number": d, "mode": x["cardio"], "duration": x.get("duration") or None,
                                 "intensity": x.get("intensity") or None, "order_index": order})
             order += 1
-        note = (x.get("notes") or "").strip()
-        if note and note.upper() not in ("FALSE", "TRUE"):
-            w["cardio_logs"].append({"day_number": d, "mode": x.get("cardio") or None, "notes": note})
+        log = cardio_log(x.get("notes") or "")
+        if log is None:
+            pass
+        elif not x.get("cardio") and not log.get("missed") and not (
+            log["avg_heart_rate"] or log["distance_km"] or log["duration_minutes"]
+            or re.search(r"\b(run|ran|jog|walk|cycl|bike|swim|row|badminton|cardio|treadmill|hike|trek|steps)", log["notes"], re.I)
+        ):
+            # No cardio planned that day and the note isn't about cardio (a general workout comment)
+            issue(wk, "cardio_note", f"Day {d}: note '{log['notes'][:60]}' isn't about cardio and no cardio was planned; not imported as a cardio log.")
+        elif log.get("missed"):
+            issue(wk, "cardio", f"Day {d}: '{log['notes'][:60]}' (not done), so not logged as done.")
+        else:
+            w["cardio_logs"].append({"day_number": d, "mode": x.get("cardio") or None, **log})
+
+
+# Chirag's instruction to the client, left in place when they didn't fill it in
+CARDIO_PROMPT = re.compile(r"^\s*(please (make a )?note|please mention|mention the|\(?notes\)?\s*$|make a note|\(?can skip if not possible\)?\s*$|(plus )?mobility( done)?\.?\s*$)", re.I)
+CARDIO_MISSED = re.compile(r"^\s*(missed|skipped|not (done|completed)|didn'?t|did not|no)\b", re.I)
+
+
+def cardio_log(raw):
+    """The client's own cardio note (instruction text dropped), with heart rate,
+    distance and minutes picked out when they're written plainly. None if empty."""
+    parts = [p.strip() for p in raw.split("\n") if p.strip() and p.strip().upper() not in ("FALSE", "TRUE")]
+    # the instruction can sit on its own line or be followed by the client's answer in the same cell
+    keep = []
+    for p in parts:
+        # The answer typed after the instruction in the same cell: drop the instruction, keep the answer
+        p = re.sub(r"^\s*(please (make a )?note here of|mention the)[^()]*?\(from your smartwatch\)\s*[.,:;-]?\s*(?=\S)", "", p, flags=re.I)
+        p = re.sub(r"^\s*mention the (average heart rate|distance)[a-z ,]*?cadence\s*[.,:;-]?\s+(?=\S)", "", p, flags=re.I)
+        if CARDIO_PROMPT.match(p):
+            # An edited prompt with numbers in it is the client's answer, e.g.
+            # "Total distance 13.63 Kms and average heart rate 120 (from your smartwatch)"
+            if re.search(r"\d", p):
+                keep.append(p)
+            continue
+        keep.append(p)
+    note = " · ".join(keep).strip()
+    if not note:
+        return None
+    if CARDIO_MISSED.match(note):
+        return {"missed": True, "notes": note}
+    out = {"notes": note[:500], "avg_heart_rate": None, "distance_km": None, "duration_minutes": None}
+    m = re.search(r"(\d{2,3})\s*bpm|heart rate\s*(?:[:=-]|is|of)?\s*(\d{2,3})\b|\bhr\s*[:=-]?\s*(\d{2,3})\b", note, re.I)
+    if m:
+        hr = int(next(g for g in m.groups() if g))
+        out["avg_heart_rate"] = hr if 50 <= hr <= 220 else None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:km|kms|kilomet)(?![a-z/]*\s*/|/)", note, re.I)
+    if m and not re.search(r"(\d+(?:\.\d+)?)\s*/\s*km", note[max(0, m.start() - 1):m.end()], re.I):
+        km = float(m.group(1))
+        out["distance_km"] = km if 0 < km <= 100 else None
+    clock = re.search(r"\b(\d{1,3}):([0-5]\d)\s*(?:min|mins|minutes)\b", note, re.I)  # "30:06 mins"
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b(?!\s*/)", note, re.I)
+    if clock:
+        mins = int(clock.group(1)) + int(clock.group(2)) / 60
+        out["duration_minutes"] = round(mins, 1) if 0 < mins <= 300 else None
+    elif m:
+        mins = float(m.group(1))
+        out["duration_minutes"] = mins if 0 < mins <= 300 else None
+    elif re.search(r"(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b", note, re.I):
+        h = float(re.search(r"(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b", note, re.I).group(1))
+        out["duration_minutes"] = h * 60 if 0 < h <= 5 else None
+    return out
 
 
 FB_FIELDS = [

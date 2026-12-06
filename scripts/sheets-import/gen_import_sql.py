@@ -23,6 +23,10 @@ import uuid
 NS = uuid.UUID("6f1c2a4e-8d0b-4c7e-9a51-3b2d9e7f0c11")
 
 
+def num(x):
+    return "null" if x is None else repr(x)
+
+
 def uid(*parts):
     return str(uuid.uuid5(NS, "|".join(str(p) for p in parts)))
 
@@ -191,7 +195,8 @@ where not exists (select 1 from public.clients where lower(email) = {q(email)});
             cardio_rows.append([q(cid), q(wid), str(c["day_number"]), q(c["mode"]), q(c["duration"]), q(c["intensity"]), str(c["order_index"])])
         for cl in wk["cardio_logs"]:
             clog_rows.append([q(uid(email, "clog", n, cl["day_number"])), q(cmap.get(cl["day_number"])),
-                              q((sd + dt.timedelta(days=cl["day_number"] - 1)).isoformat()), q(cl["mode"]), q("[imported] " + cl["notes"])])
+                              q((sd + dt.timedelta(days=cl["day_number"] - 1)).isoformat()), q(cl["mode"]), q("[imported] " + cl["notes"]),
+                              num(cl.get("avg_heart_rate")), num(cl.get("distance_km")), num(cl.get("duration_minutes"))])
         for m in wk["mobility"]:
             mob_rows.append([q(uid(email, "mob", n, m["set_label"], m["order_index"])), q(wid), q(m["set_label"]), q(m["set_note"]),
                              q(m["exercise_name"]), q(m["sets"]), q(m["reps"]), q(m["video_link"]), str(m["order_index"])])
@@ -271,8 +276,8 @@ from (values\n""" + values(ch) + """) v(ep, sn, reps, wt, unit, rir, dur, notes,
     for ch in chunks(cardio_rows):
         w("insert into public.cardio_prescriptions (id, week_id, day_number, mode, duration, intensity, order_index) values\n" + values(ch) + ";")
     for ch in chunks(clog_rows):
-        w("""insert into public.cardio_logs (id, client_id, cardio_prescription_id, log_date, mode, notes)
-select v.id::uuid, (select client_id from _imp), v.cp::uuid, v.d::date, v.mode::text, v.notes::text from (values\n""" + values(ch) + ") v(id, cp, d, mode, notes);")
+        w("""insert into public.cardio_logs (id, client_id, cardio_prescription_id, log_date, mode, notes, avg_heart_rate, distance_km, duration_minutes)
+select v.id::uuid, (select client_id from _imp), v.cp::uuid, v.d::date, v.mode::text, v.notes::text, v.hr::int, v.km::numeric, v.mins::numeric from (values\n""" + values(ch) + ") v(id, cp, d, mode, notes, hr, km, mins);")
     for ch in chunks(mob_rows):
         w("insert into public.mobility_prescriptions (id, week_id, set_label, set_note, exercise_name, sets, reps, video_link, order_index) values\n" + values(ch) + ";")
     cols = ["resistance_done", "resistance_comment", "cardio_done", "cardio_comment", "mobility_done", "mobility_comment", "exercise_problems",
