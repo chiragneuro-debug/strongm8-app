@@ -11,6 +11,8 @@ import { advance, ASSESSMENTS_OPEN, getOnboarding, isV2, labsOpen, type FoodDay 
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { readFoodLog, readLabReport, readWorkoutLog, type FoodReading, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
 import { aiConfigured } from "@/lib/ai/claude";
+import { parqProblem } from "@/lib/parq-check";
+import { missingTests, testsFor } from "@/lib/tests-catalog";
 
 async function me(opts: { labs?: boolean } = {}) {
   const viewer = await getViewer();
@@ -42,7 +44,8 @@ export type ParqAnswers = { main: Record<string, { yes: boolean; note: string }>
 
 export async function submitParq(a: ParqAnswers) {
   const { admin, client } = await me();
-  if (!a.declaration) throw new Error("Please confirm the declaration at the end.");
+  const problem = parqProblem(a);
+  if (problem) throw new Error(problem);
   const flagged = Object.values(a.main).some((x) => x.yes);
   await admin.from("onboarding").update({ parq: a, parq_at: now(), parq_flagged: flagged, parq_cleared_at: null, updated_at: now() }).eq("client_id", client.id);
   if (flagged) await tellCoach(admin, client.id, `${client.name}: health questionnaire needs a look`, "They answered yes to one or more questions. Fitness tests unlock when you clear it.");
@@ -92,6 +95,10 @@ export async function submitTests(input: { testedOn: string; results: Result[] }
   if (!o.parq_at || (o.parq_flagged && !o.parq_cleared_at)) throw new Error("The fitness tests open after your health questionnaire is reviewed.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) throw new Error("Pick the date you did the tests.");
   if (input.results.filter((r) => r.value.trim()).length < 3) throw new Error("Please enter your results (at least 3 tests).");
+  // Every test for their level: a result, or a note saying why it was skipped
+  const { data: lv } = await admin.from("clients").select("training_status").eq("id", client.id).single();
+  const missing = missingTests(testsFor((lv?.training_status as string) || "Beginner"), (name) => input.results.find((r) => r.name === name));
+  if (missing.length) throw new Error(`Still to do: ${missing.join(", ")}. Add a result, or say in the notes why you couldn't do it.`);
   // Height, weight and waist-to-hip sit under Body composition; the scan values come from the labs step
   const bodyNames = ["Height", "Weight", "Waist-to-hip ratio"];
   const { data: id } = await admin.from("assessments").select("id").eq("client_id", client.id).eq("number", 1).maybeSingle();
@@ -111,6 +118,8 @@ export async function readLabFile(mediaId: string): Promise<LabReading> {
 export async function submitLabs(input: { results: Result[]; files: string[]; skipped: boolean; note: string }) {
   const { admin, client } = await me({ labs: true });
   if (input.skipped && isV2(await getOnboarding(admin, client.id))) throw new Error("No need to skip: send them whenever you have them.");
+  if (!input.skipped && !input.files.length && !input.results.some((r) => r.value.trim()))
+    throw new Error("Upload a report or type in at least one value first.");
   const date = new Date().toISOString().slice(0, 10);
   const labNames = ["% Body fat", "Bone mineral density", "Lean body mass", "Visceral adipose tissue"];
   if (!input.skipped) {

@@ -26,6 +26,12 @@ export type TestDef = {
   camera?: boolean;
   /** Only with Chirag's guidance: shown, but the client leaves it unless asked */
   guided?: boolean;
+  /** The client only sends a video; Chirag judges it (no result to type) */
+  videoOnly?: boolean;
+  /** Not needed from everyone (e.g. the dead hang, only after 0-2 pull-ups) */
+  optional?: boolean;
+  /** Do one test of the group: answering any one of them covers it */
+  oneOf?: string;
 };
 
 const ALL: Level[] = ["Beginner", "Intermediate", "Advanced"];
@@ -79,7 +85,7 @@ export const TESTS: TestDef[] = [
     how: "From a dead hang with straight arms, as many as you can with your chin clearing the bar. 0 is a fine answer: then do the dead hang below.",
   },
   {
-    section: "Muscular endurance", name: "Dead hang", unit: "seconds", levels: ALL, equipment: "Pull-up bar, a timer", people: "Optional",
+    section: "Muscular endurance", name: "Dead hang", unit: "seconds", levels: ALL, optional: true, equipment: "Pull-up bar, a timer", people: "Optional",
     how: "Only if you did 0–2 pull-ups. Hang from the bar with straight arms, hands shoulder-width, feet off the floor, for as long as you can hold on. Stop the timer when your grip goes.",
   },
   {
@@ -107,20 +113,20 @@ export const TESTS: TestDef[] = [
     how: "One hand over the shoulder reaching down your back, the other behind your back reaching up. Measure the gap between your middle fingers: 0 if they just touch, + if they overlap, − if there's a gap.",
   },
   {
-    section: "Flexibility", name: "Overhead squat", placeholder: "Pass / fail, and what felt tight", levels: ALL, equipment: "A broomstick or barbell, camera", people: "None", camera: true,
-    how: "Hold the stick overhead with straight arms, hands twice shoulder-width, feet shoulder-width and toes forward. Squat as low as you can, 5 times. Film it from the front and the side.",
+    section: "Flexibility", name: "Overhead squat", levels: ALL, equipment: "A broomstick or barbell, camera", people: "Someone to film, if available", camera: true, videoOnly: true,
+    how: "Hold the stick overhead with straight arms, hands twice shoulder-width, feet shoulder-width and toes forward. Squat as low as you can, 5 times. Film it from the front and from the side, and send the videos here. Nothing to rate: I'll look at your squat myself.",
   },
   {
-    section: "Aerobic", name: "6-minute walk", unit: "m", levels: BEG, equipment: "A flat 20–30 m stretch (corridor, track, park path) or a walking app, a timer", people: "Optional",
+    section: "Aerobic", name: "6-minute walk", unit: "m", levels: BEG, oneOf: "6-minute walk or 3-minute step test", equipment: "A flat 20–30 m stretch (corridor, track, park path) or a walking app, a timer", people: "Optional",
     how: "Do this one or the step test below. Walk as far as you can in 6 minutes at your fastest comfortable pace (no running), turning around at each end. Slowing down or resting is fine; keep the timer going. Enter the total distance in metres.",
   },
   {
-    section: "Aerobic", name: "3-minute step test", unit: "bpm", levels: BEG, equipment: "A step or stair about 30 cm high, a metronome app, a watch or someone to count", people: "Optional",
+    section: "Aerobic", name: "3-minute step test", unit: "bpm", levels: BEG, oneOf: "6-minute walk or 3-minute step test", equipment: "A step or stair about 30 cm high, a metronome app, a watch or someone to count", people: "Optional",
     how: "Do this one or the 6-minute walk. With a metronome at 96 beats a minute, step up-up-down-down for 3 minutes (one foot per beat). Then sit straight away and count your pulse for 1 full minute, starting within 5 seconds. Enter that heart rate. Stop if you feel dizzy or unwell.",
   },
   {
-    section: "Aerobic", name: "Aerobic capacity - 12 minute run", unit: "km", levels: INT, equipment: "Track, treadmill or a running app", people: "None",
-    how: "Run (or walk-run) as far as you can in 12 minutes after a warm-up. Check with me first if you have any heart, joint or breathing problems.",
+    section: "Aerobic", name: "Aerobic capacity - 12 minute run", unit: "km", placeholder: "e.g. 2.15", levels: INT, equipment: "A 400 m running track (not a treadmill or a road)", people: "Someone to count laps, if available",
+    how: "This is the Cooper test, and it has to be on a track so the distance is exact. Warm up for 5–10 minutes. Then run (or walk-run) as far as you can in 12 minutes, counting your laps. At the end, note how far into the last lap you got. Distance = laps × 400 m + the part lap; enter it in km (e.g. 5 laps + 150 m = 2.15). Check with me first if you have any heart, joint or breathing problems.",
   },
   { section: "Aerobic", name: "Anaerobic Capacity", levels: RETIRED, equipment: "Gym", people: "Chirag's guidance", how: "Only with my guidance. Leave it blank unless I've asked you to test it.", guided: true },
 ];
@@ -129,6 +135,30 @@ export const testsFor = (level: string | null | undefined) => {
   const l = (["Beginner", "Intermediate", "Advanced"].includes(level ?? "") ? level : "Beginner") as Level;
   return TESTS.filter((t) => t.levels.includes(l));
 };
+
+/**
+ * The tests still needing an answer: every test needs a result, or a note
+ * saying why it was skipped; a video-only test needs its video (sent as the
+ * value "Video sent"). Optional and guided tests are left out, and one answer
+ * covers a "do one of these" group. Used by the form and by the server.
+ */
+export function missingTests(tests: TestDef[], answer: (name: string) => { value?: string | null; notes?: string | null } | undefined) {
+  const has = (t: TestDef) => {
+    const a = answer(t.name);
+    return !!a?.value?.trim() || (!t.videoOnly && !!a?.notes?.trim());
+  };
+  const missing: string[] = [];
+  for (const t of tests) {
+    if (t.optional || t.guided) continue;
+    if (t.oneOf) {
+      if (missing.includes(t.oneOf)) continue;
+      if (!tests.some((x) => x.oneOf === t.oneOf && has(x))) missing.push(t.oneOf);
+      continue;
+    }
+    if (!has(t)) missing.push(t.name);
+  }
+  return missing;
+}
 
 // Blood tests and body-scan values read from reports (labs step)
 export const LAB_TESTS: { section: string; name: string; unit?: string }[] = [

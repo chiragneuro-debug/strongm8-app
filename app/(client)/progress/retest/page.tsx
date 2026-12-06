@@ -15,7 +15,7 @@ const LAB_NOTE: Record<string, string> = {
 /** How to do a test, from the same guide new clients get. */
 function guideFor(section: string, name: string): Guide {
   const t = TESTS.find((x) => norm(x.name) === norm(name));
-  if (t) return { equipment: t.equipment, people: t.people, how: t.how, camera: !!t.camera, guided: !!t.guided };
+  if (t) return { equipment: t.equipment, people: t.people, how: t.how, camera: !!t.camera, guided: !!t.guided, videoOnly: !!t.videoOnly };
   const lab = LAB_TESTS.find((x) => norm(x.name) === norm(name)) || /visceral/i.test(name);
   if (lab || section === "Bloods") return { how: LAB_NOTE[section] ?? LAB_NOTE["Body composition"] };
   return { how: "Ask Chirag in Chat how to do this one before you test it." };

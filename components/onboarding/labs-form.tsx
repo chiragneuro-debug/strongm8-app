@@ -18,6 +18,8 @@ export default function LabsForm({ clientId, canSkip = true }: { clientId: strin
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Nothing to send yet: a report or at least one value, or it would look done when it isn't
+  const empty = !files.length && !Object.values(vals).some((v) => v.value.trim());
   const set = (name: string, patch: Partial<Val>) => setVals((v) => ({ ...v, [name]: { ...{ value: "", unit: LAB_TESTS.find((t) => t.name === name)?.unit ?? "", tested_on: "" }, ...(v[name] as Partial<Val> | undefined), ...patch } }));
 
   async function read(id: string, name: string) {
@@ -102,7 +104,8 @@ export default function LabsForm({ clientId, canSkip = true }: { clientId: strin
       ))}
       <textarea className="rounded-xl border border-line px-3 py-2 text-base" rows={2} placeholder="Anything else from your reports, or when you'll get them done" value={note} onChange={(e) => setNote(e.target.value)} />
       {error && <p className="text-sm text-red-700">{error}</p>}
-      <button disabled={busy || !!reading} onClick={() => send(false)} className="rounded-xl bg-navy py-3 text-base font-semibold text-white disabled:opacity-60">
+      {empty && <p className="text-center text-sm text-muted">Upload a report or type in at least one value to submit.</p>}
+      <button disabled={busy || !!reading || empty} onClick={() => send(false)} className="rounded-xl bg-navy py-3 text-base font-semibold text-white disabled:opacity-60">
         {busy ? "Sending…" : "Submit"}
       </button>
       {canSkip ? (

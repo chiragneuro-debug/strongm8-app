@@ -12,6 +12,7 @@ import { recordOnboardingFee } from "@/lib/onboarding-pay";
 import { fmtMoney } from "@/lib/money";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import type { ParqAnswers } from "@/app/actions/assessments";
+import { parqProblem } from "@/lib/parq-check";
 
 const CURRENCIES = ["INR", "USD", "CAD", "GBP", "EUR", "HKD"];
 
@@ -82,8 +83,8 @@ export async function submitAboutYou(input: { answers: Registration; parq: ParqA
   for (const [k, v] of Object.entries(input.answers)) a[k] = String(v ?? "").trim().slice(0, 2000);
   for (const [k, label] of REQUIRED) if (!a[k]) throw new Error(`Please add ${label}.`);
   const p = input.parq;
-  if (!p?.declaration) throw new Error("Please tick the declaration at the end.");
-  if (Object.keys(p.main ?? {}).length < 6) throw new Error("Please answer every health question (yes or no).");
+  const problem = parqProblem(p);
+  if (problem) throw new Error(problem);
   const o = await getOnboarding(admin, viewer.client.id);
   if (!o.fee_paid_at) throw new Error("Please pay the onboarding fee first.");
 

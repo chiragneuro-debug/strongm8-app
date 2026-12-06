@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { submitRetest } from "@/app/actions/progress";
 import { Card, SectionTitle } from "@/components/ui";
 
-export type Guide = { equipment?: string; people?: string; how: string; camera?: boolean; guided?: boolean };
+export type Guide = { equipment?: string; people?: string; how: string; camera?: boolean; guided?: boolean; videoOnly?: boolean };
 type Test = { section: string; test_name: string; unit: string | null; last: string | null; lastDate: string | null; guide: Guide };
 
 export default function RetestForm({ tests, today }: { tests: Test[]; today: string }) {
@@ -60,6 +60,9 @@ export default function RetestForm({ tests, today }: { tests: Test[]; today: str
                         </span>
                       )}
                     </label>
+                    {t.guide.videoOnly ? (
+                      <a href="/chat" className="shrink-0 text-sm font-medium text-navy">Send video in Chat</a>
+                    ) : (
                     <input
                       id={k}
                       value={values[k] ?? ""}
@@ -67,6 +70,7 @@ export default function RetestForm({ tests, today }: { tests: Test[]; today: str
                       onChange={(e) => setValues({ ...values, [k]: e.target.value })}
                       className="w-28 shrink-0 rounded-lg border border-line px-2 py-1.5 text-right text-base outline-none placeholder:text-muted/60 focus:border-navy"
                     />
+                    )}
                   </div>
                   <details className="mt-1">
                     <summary className="cursor-pointer list-none text-xs font-medium text-navy [&::-webkit-details-marker]:hidden">How to ›</summary>
