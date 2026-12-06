@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { cancelCall, disconnectGoogle, saveBookingSettings } from "@/app/actions/booking";
+import { cancelCall, disconnectGoogle, importGoogleCalls, saveBookingSettings } from "@/app/actions/booking";
 import type { CallType, BookingSettings } from "@/lib/booking";
 import Fold from "@/components/fold";
 
@@ -19,6 +19,47 @@ export function DisconnectButton() {
     >
       Disconnect
     </button>
+  );
+}
+
+export function ImportCallsButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<{ title: string; when: string; why: string }[]>([]);
+  const when = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        disabled={busy}
+        className="self-start font-medium text-navy disabled:opacity-50"
+        onClick={async () => {
+          setBusy(true);
+          setMsg(null);
+          try {
+            const r = await importGoogleCalls();
+            setSkipped(r.skipped);
+            setMsg(r.added ? `Added ${r.added} call${r.added === 1 ? "" : "s"} from Google Calendar.` : "Every call on Google Calendar is already in the app.");
+            router.refresh();
+          } catch (e) {
+            setMsg((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Checking the calendar…" : "Pull in calls booked on Google Calendar"}
+      </button>
+      <p className="text-xs text-muted">Done every hour too. Events titled like &ldquo;Weekly Follow Up (Name)&rdquo; in the next 4 weeks become app bookings: clients see them and get the reminder an hour before.</p>
+      {msg && <p className="text-xs text-ink">{msg}</p>}
+      {skipped.length > 0 && (
+        <ul className="text-xs text-[#9A5419]">
+          {skipped.map((s) => (
+            <li key={s.title + s.when}>{s.title}, {when(s.when)}: {s.why}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

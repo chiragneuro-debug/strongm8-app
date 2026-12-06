@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getEvent, listEvents, NotConnected } from "@/lib/google";
+import { importCalendarCalls } from "@/lib/calendar-import";
 import { razorpayConfigured } from "@/lib/razorpay";
 import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
@@ -167,6 +168,8 @@ export async function GET(req: Request) {
   // -------------------------------------------------------------------------
   try {
     const { data: conn } = await admin.from("google_connections").select("id").maybeSingle();
+    // Calls booked straight on Google Calendar become app bookings first
+    if (conn) await importCalendarCalls(admin).catch((e) => out.errors.push(`calendar import: ${(e as Error).message}`));
     const { data: upcoming } = await admin
       .from("bookings")
       .select("id, call_type, starts_at, ends_at, google_event_id, meet_link, clients!inner ( name, timezone, auth_user_id )")

@@ -62,7 +62,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const views = (VIEWS[tab] ?? []).filter(([k]) => k !== "onboarding" || !joining);
   const view = views.find(([k]) => k === (old?.[1] ?? searchParams.view))?.[0] ?? views[0]?.[0];
   const minor = isMinor(client.date_of_birth);
-  const mainSub = mainSubscription((subs ?? []) as SubRow[]);
+  // Pays by UPI by hand: an old Razorpay subscription (often halted) doesn't count
+  const mainSub = client.billing_mode === "manual" ? null : mainSubscription((subs ?? []) as SubRow[]);
   const liveWeeks = weeks.filter((w) => w.status === "live");
   const drafts = weeks.filter((w) => w.status !== "live");
   const today = new Date().toISOString().slice(0, 10);

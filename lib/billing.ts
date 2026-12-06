@@ -145,13 +145,14 @@ function paidThrough(s: SubRow) {
 export async function refreshClient(admin: Admin, clientId: string) {
   const [{ data: subs }, { data: client }] = await Promise.all([
     admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
-    admin.from("clients").select("paid_till, status").eq("id", clientId).single(),
+    admin.from("clients").select("paid_till, status, billing_mode").eq("id", clientId).single(),
   ]);
   const rows = (subs ?? []) as SubRow[];
   const through = rows.map(paidThrough).filter(Boolean).sort().pop() ?? null;
   const paidTill = [client?.paid_till as string | null, through].filter(Boolean).sort().pop() ?? null;
-  const main = mainSubscription(rows);
-  const status = !main ? null
+  const manual = client?.billing_mode === "manual";
+  const main = manual ? null : mainSubscription(rows);
+  const status = manual ? "Manual UPI" : !main ? null
     : main.status === "active" || main.status === "authenticated" ? "Active"
     : isOverdue(main) ? "Halted"
     : main.status === "paused" ? "Paused"
@@ -201,6 +202,8 @@ export type BillingState = {
   /** card client: price change booked for a renewal */
   scheduled: null | { price: Price; on: string };
   currentPrice: Price | null;
+  /** Pays Chirag by UPI each week; he records the payments (no Razorpay prompts) */
+  manual: boolean;
 };
 
 /** First renewal of a subscription on or after a date (renewals are weekly from charge_at). */
@@ -213,17 +216,20 @@ export function renewalOnOrAfter(chargeAt: string | null, date: string) {
 }
 
 export async function billingState(admin: Admin, clientId: string, currency: string, today: string): Promise<BillingState> {
-  const [{ data }, list, { data: onb }] = await Promise.all([
+  const [{ data }, list, { data: onb }, { data: cl }] = await Promise.all([
     admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
     prices(admin, currency),
     admin.from("onboarding").select("pathway").eq("client_id", clientId).maybeSingle(),
+    admin.from("clients").select("billing_mode").eq("id", clientId).maybeSingle(),
   ]);
   const rows = (data ?? []) as SubRow[];
-  const main = mainSubscription(rows);
   const currentPrice = priceOn(list, priceDateFor(today, onb?.pathway === "v2"));
+  // Manual UPI: Razorpay's view (e.g. an old halted subscription) doesn't count
+  if (cl?.billing_mode === "manual") return { main: null, overdue: false, lapsed: false, approval: null, scheduled: null, currentPrice, manual: true };
+  const main = mainSubscription(rows);
   const ENDED = ["cancelled", "completed", "expired"];
   const lapsed = !rows.some((s) => LIVE.includes(s.status)) && !!main && ENDED.includes(main.status);
-  const state: BillingState = { main, overdue: !!main && isOverdue(main), lapsed, approval: null, scheduled: null, currentPrice };
+  const state: BillingState = { main, overdue: !!main && isOverdue(main), lapsed, approval: null, scheduled: null, currentPrice, manual: false };
   if (!main || main.status !== "active" || main.amount_minor == null) return state;
 
   // The next price above what they pay, that starts within 3 weeks or already has

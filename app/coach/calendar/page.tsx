@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { DOCS_SCOPE, googleConfigured } from "@/lib/google";
 import { CALL_TYPE_COLS, loadConfig, slotsFor, type CallType } from "@/lib/booking";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
-import { BookingSettingsForm, CoachCancelButton, DisconnectButton } from "@/components/coach/calendar-forms";
+import { BookingSettingsForm, CoachCancelButton, DisconnectButton, ImportCallsButton } from "@/components/coach/calendar-forms";
 
 export const dynamic = "force-dynamic";
 
@@ -188,6 +188,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
               ) : (
                 <p className="font-medium text-[#9A5419]">Meet call notes are off. Tap Reconnect and allow &ldquo;See your Google Docs&rdquo;, so the AI can read the Gemini notes from your calls.</p>
               )}
+              <ImportCallsButton />
               <div className="flex gap-4">
                 <a href="/api/google/connect" className="font-medium text-navy">
                   Reconnect

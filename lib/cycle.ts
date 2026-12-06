@@ -83,7 +83,7 @@ export async function cycleState(admin: Admin, clientId: string, tz: string): Pr
   const [{ data: sessions }, { data: fb }, { data: client }, { count: subs }] = await Promise.all([
     admin.from("sessions").select("id, exercise_prescriptions ( id, prescribed_sets, added_by_client )").eq("week_id", L.id),
     admin.from("weekly_feedback").select("id").eq("client_id", clientId).eq("week_id", L.id).maybeSingle(),
-    admin.from("clients").select("paid_till").eq("id", clientId).single(),
+    admin.from("clients").select("paid_till, billing_mode").eq("id", clientId).single(),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("client_id", clientId),
   ]);
   type S = { id: string; exercise_prescriptions: { id: string; prescribed_sets: number | null; added_by_client: boolean }[] };
@@ -109,7 +109,7 @@ export async function cycleState(admin: Admin, clientId: string, tz: string): Pr
   const planDay = addDays(L.start_date, 7);
   const facts = {
     planDay, now: localNow(tz), allLogged, feedbackDone: !!fb, completedAt: L.client_completed_at as string | null,
-    nextExists, hasSubscription: (subs ?? 0) > 0, paidTill: (client?.paid_till as string | null) ?? null,
+    nextExists, hasSubscription: (subs ?? 0) > 0 || client?.billing_mode === "manual", paidTill: (client?.paid_till as string | null) ?? null,
   };
   return { clientId, weekId: L.id, weekNumber: L.week_number, planDay, allLogged, feedbackDone: !!fb, completedAt: facts.completedAt, nextExists, paidTill: facts.paidTill, ...decide(facts) };
 }

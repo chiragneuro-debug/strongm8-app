@@ -30,14 +30,15 @@ export default async function TodayPage() {
   const weekAgo = plusDays(today, -6);
   // Where they are in the weekly cycle, and how they'd pay if their plan is on hold
   const admin = createAdminClient();
-  let payPurpose: "pay_now" | "subscribe" = "subscribe";
+  let payPurpose: "pay_now" | "subscribe" | "manual" = "subscribe";
   const cycleNow = async (): Promise<CycleState | null> => {
     if (!admin) return null;
     try {
       const c = await cycleState(admin, client.id, client.timezone);
       if (c?.blocked) {
         const { data: row } = await admin.from("clients").select("currency").eq("id", client.id).single();
-        payPurpose = (await billingState(admin, client.id, (row?.currency as string) ?? "INR", today)).overdue ? "pay_now" : "subscribe";
+        const b = await billingState(admin, client.id, (row?.currency as string) ?? "INR", today);
+        payPurpose = b.manual ? "manual" : b.overdue ? "pay_now" : "subscribe";
       }
       return c;
     } catch {

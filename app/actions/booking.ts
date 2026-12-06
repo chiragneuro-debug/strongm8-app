@@ -220,3 +220,16 @@ export async function disconnectGoogle() {
   await admin.from("google_connections").delete().eq("id", true);
   revalidatePath("/coach/calendar");
 }
+
+/** Pulls calls booked straight on Google Calendar (next 4 weeks) into the app. */
+export async function importGoogleCalls() {
+  const viewer = await getViewer();
+  if (viewer?.role !== "coach") throw new Error("Coach only.");
+  const admin = createAdminClient();
+  if (!admin) throw new Error("Server key missing.");
+  const { importCalendarCalls } = await import("@/lib/calendar-import");
+  const r = await importCalendarCalls(admin as Admin);
+  revalidatePath("/coach", "layout");
+  revalidatePath("/book");
+  return r;
+}

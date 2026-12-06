@@ -82,6 +82,37 @@ export async function MembershipCard({
 }: { clientId: string; currency: string; today: string; paidTill: string | null; status: string }) {
   const s = await load(clientId, currency, today);
   const m = s?.main;
+  if (s?.manual) {
+    const next = paidTill ? new Date(Date.parse(paidTill + "T12:00:00Z") + 86400000).toISOString().slice(0, 10) : null;
+    return (
+      <Card>
+        <SectionTitle>Membership</SectionTitle>
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <dt className="text-xs text-muted">Paid by</dt>
+            <dd className="font-semibold text-ink">UPI to Chirag</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Paid till</dt>
+            <dd className={`font-semibold ${paidTill && paidTill < today ? "text-[#9A5419]" : "text-ink"}`}>{fmtDay(paidTill)}</dd>
+          </div>
+          {s.currentPrice && (
+            <div>
+              <dt className="text-xs text-muted">Weekly</dt>
+              <dd className="font-semibold text-ink">{fmtMoney(s.currentPrice.amount_minor, s.currentPrice.currency)}</dd>
+            </div>
+          )}
+          {next && (
+            <div>
+              <dt className="text-xs text-muted">Next payment</dt>
+              <dd className="font-semibold text-ink">{fmtDay(next)}</dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-3 text-xs text-muted">You pay Chirag by UPI each week, and he marks it paid here. To cancel or pause, message Chirag in Chat.</p>
+      </Card>
+    );
+  }
   // New clients (accepted, not yet paying) can subscribe here. Existing
   // clients are linked to the subscription they already have instead.
   if (s && s.currentPrice && ((!m && status === "post_assessment") || (s.lapsed && status === "active"))) {
