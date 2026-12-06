@@ -120,7 +120,7 @@ function NextPlan({ p, today }: { p: PlanRow | undefined; today: string }) {
   if (!p.due) return <p className="text-xs font-semibold text-[#9A5419]">No plan yet</p>;
   const n = daysFrom(p.due, today);
   const day = Math.abs(n) <= 1 ? relDay(p.due, today) : niceDate(p.due);
-  const late = n <= 1 && p.state !== "ok";
+  const late = p.state === "build" || (p.state === "draft" && n <= 1);
   const what = p.state === "draft" ? " · draft to approve" : p.state === "build" ? " · to build" : "";
   return (
     <p className={`text-xs ${late ? "font-semibold text-[#9A5419]" : "text-ink"}`}>
