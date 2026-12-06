@@ -32,10 +32,12 @@ You are talking with Chirag directly, inside his coach app. Answer his questions
 - When you refer to a client's draft, say which week it is.
 - When Chirag opens the chat from a draft's AI review, he usually wants to talk through the "Check these" items. Before changing anything, say briefly what you'd change and why (citing the data), unless he has already told you exactly what to do. After changing, list what changed in one line each.`;
 
-const tool = (name: string, description: string, properties: Record<string, unknown>): Anthropic.Beta.BetaTool => ({
+// Strict tools are limited to 16 nullable parameters in all, so the newer
+// draft tools run non-strict (runTool checks their input anyway)
+const tool = (name: string, description: string, properties: Record<string, unknown>, strict = true): Anthropic.Beta.BetaTool => ({
   name,
   description,
-  strict: true,
+  strict,
   input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } as Anthropic.Beta.BetaTool.InputSchema,
 });
 const S = (description: string) => ({ type: "string", description });
@@ -94,7 +96,8 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       rest: NS("Rest, e.g. '60s', or null."),
       instructions: NS("Instructions for the client, or null."),
       after_exercise_id: NS("Put it straight after this exercise id, or null for the end."),
-    }
+    },
+    false
   ),
   tool("remove_draft_exercise", "Remove one exercise from a DRAFT week.", { week_id: S("The draft week's id."), exercise_id: S("The exercise id from the draft.") }),
   tool(
@@ -109,7 +112,8 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       work_rest: NS("e.g. '30s on / 90s off x 8', or null."),
       intensity: NS("e.g. 'HR 120-135' or 'RPE 6', or null."),
       instructions: NS("Instructions for the client, or null."),
-    }
+    },
+    false
   ),
   tool(
     "update_draft_mobility",
@@ -120,7 +124,8 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       exercise_name: NS("New drill name: an exact exercise-library name, or null."),
       sets: { type: ["integer", "null"], description: "New sets, or null." },
       reps: NS("New reps or hold, e.g. '30s each side', or null."),
-    }
+    },
+    false
   ),
   tool(
     "set_week_details",
@@ -129,7 +134,8 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       week_id: S("The draft week's id."),
       concerns: NS("The new Concerns text ('' clears it), or null to keep."),
       important_instructions: { type: ["array", "null"], items: { type: "string" }, description: "The full new list of instructions, or null to keep." },
-    }
+    },
+    false
   ),
   tool("set_new_this_week_note", "Set the 'New this week' note on a DRAFT week (the client reads it once the week is approved). Chirag's voice, 1-3 short sentences. Null clears it.", { week_id: S("The draft week's id."), note: NS("The note, or null.") }),
   tool("add_coach_note", "Add a private coach note to a client's timeline (never shown to the client).", { client_id: S("The client's id."), body: S("The note.") }),
