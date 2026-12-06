@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/video-limits";
 
-// What's new in the app, for the clients testing it. Bump WHATS_NEW_VERSION
+// What's new in the app. Bump WHATS_NEW_VERSION
 // when adding a batch: the Today card shows again until they've opened it,
 // and the coach's "Tell clients" button sends one notification per version.
 
@@ -10,7 +10,7 @@ export const WHATS_NEW_SEEN_KEY = "sm8-whats-new-seen";
 
 export type NewThing = { icon: string; title: string; body: ReactNode; where: string };
 
-export const WHATS_NEW_TITLE = "New since the beta started";
+export const WHATS_NEW_TITLE = "What's new in the app";
 
 export function whatsNew(): NewThing[] {
   return [

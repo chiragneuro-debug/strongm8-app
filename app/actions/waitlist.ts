@@ -116,7 +116,7 @@ function inviteLink(name: string, email: string, phone: string | null) {
     `2. Sign in with this email: ${email}`,
     "3. The app walks you through everything: how training with me works, the onboarding fee, a short About you form, your fitness tests and booking your Start call with me. Most people start training within about a week.",
     "",
-    "The app is new and in beta, so tell me if anything's unclear. Looking forward to working with you!",
+    "If anything's unclear, just message me. Looking forward to working with you!",
   ].join("\n");
   const digits = (phone ?? "").replace(/\D/g, "");
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;

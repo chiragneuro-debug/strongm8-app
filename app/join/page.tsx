@@ -9,7 +9,6 @@ export default function JoinPage() {
     <main className="mx-auto flex min-h-screen max-w-md flex-col px-4 py-10">
       <div className="mb-6 flex items-center gap-2">
         <Logo size="lg" />
-        <span className="rounded-full bg-amber-tint px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#9A5419]">Beta</span>
       </div>
       <h1 className="text-2xl font-bold tracking-tight text-ink">Join the waitlist</h1>
       <p className="mt-2 text-[15px] leading-relaxed text-ink/80">

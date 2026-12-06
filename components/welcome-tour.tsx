@@ -10,8 +10,8 @@ import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/upload";
 // live in the app. Skippable; can be replayed from Me.
 
 export const TOUR_KEY = "sm8-tour-done-v1";
-// Updated 2026-12-03 with the features added since the beta started. Clients
-// who already saw the tour get the What's new card on Today instead.
+// Updated 2026-12-03 with new features (clients who already saw the tour get
+// the What's new card on Today instead) and 2026-12-06 for the move from Sheets.
 
 type TabKey = "today" | "plan" | "progress" | "chat" | "me" | null;
 type Step = { tab: TabKey; title: string; body: ReactNode; visual: ReactNode };
@@ -63,7 +63,8 @@ function steps(first: string): Step[] {
         <>
           Your plan, logs and check-ins with Chirag, all in one place. Here&apos;s a one-minute look around.
           <span className="mt-3 block rounded-xl bg-amber-tint px-3 py-2 text-[13px] text-ink">
-            <b>The app is new and in beta.</b> If something doesn&apos;t work or feels clunky, tell Chirag: your feedback shapes it.
+            <b>Coming from Google Sheets?</b> Your current plan, past weeks, weigh-ins and fitness tests are already here. Log everything in the app from now on:
+            your sheet is closed.
           </span>
         </>
       ),
@@ -307,7 +308,7 @@ function steps(first: string): Step[] {
       body: <>Your membership and payments, your calls, physique photos and notifications. Turn notifications on so you don&apos;t miss a new plan, a reply or a call.</>,
       visual: (
         <Phone>
-          {[["Membership", "₹1,000 a week · UPI Autopay"], ["Calls", "Book your next call"], ["Notifications", "New plan, messages, reminders"]].map(([a, b]) => (
+          {[["Membership", "Your weekly plan · UPI Autopay or card"], ["Calls", "Book your next call"], ["Notifications", "New plan, messages, reminders"]].map(([a, b]) => (
             <MiniCard key={a} className="mb-1.5 last:mb-0">
               <b>{a}</b>
               <br />

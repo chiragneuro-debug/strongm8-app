@@ -12,7 +12,7 @@ export default async function AppFeedbackPage() {
   return (
     <>
       <Link href="/me" className="text-sm font-medium text-navy">← Me</Link>
-      <PageHeader eyebrow="Beta" title="How's the app working?" />
+      <PageHeader eyebrow="Feedback" title="How's the app working?" />
       <p className="-mt-2 mb-4 text-sm text-muted">
         The app is new, and your answers decide what gets fixed and improved next. Every question is optional.
         {count ? " Thanks for your earlier feedback: send more any time." : ""}

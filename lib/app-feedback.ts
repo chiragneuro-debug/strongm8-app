@@ -3,7 +3,7 @@ import type { Admin } from "@/lib/supabase/admin";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { localNow } from "@/lib/cycle";
 
-// Beta feedback on the app itself, asked about a week after a client first uses it.
+// Feedback on the app itself, asked about a week after a client first uses it.
 
 export const ASK_AFTER_DAYS = 7;
 

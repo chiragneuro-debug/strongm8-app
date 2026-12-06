@@ -51,7 +51,7 @@ export default async function AppFeedbackPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Beta" title="App feedback" aside={avg ? <p className="pt-1 text-sm text-muted">Ease of use <b className="text-lg text-ink">{avg}</b> / 5</p> : undefined} />
+      <PageHeader eyebrow="From clients" title="App feedback" aside={avg ? <p className="pt-1 text-sm text-muted">Ease of use <b className="text-lg text-ink">{avg}</b> / 5</p> : undefined} />
       <p className="-mt-2 mb-4 text-sm text-muted">Clients are asked a week after they first use the app (a card on Today and one notification). They can also send it any time from Me.</p>
 
       <Card className="mb-4">

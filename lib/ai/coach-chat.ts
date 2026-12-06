@@ -119,7 +119,7 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const rows = ((clients ?? []) as { id: string; name: string; status: string; current_week: number | null; phase: string | null; nutrition_phase: string | null; paid_till: string | null; auth_user_id: string | null; app_access: boolean }[]).map((c) => {
         const p = plan.get(c.id);
         return {
-          id: c.id, name: c.name, status: c.status, week: c.current_week, phase: c.phase, nutrition: c.nutrition_phase, paid_till: c.paid_till, on_app: c.app_access ? (c.auth_user_id ? "yes" : "invited, not signed in yet") : "no: not in the app beta, trains from Google Sheets (no app logs expected)",
+          id: c.id, name: c.name, status: c.status, week: c.current_week, phase: c.phase, nutrition: c.nutrition_phase, paid_till: c.paid_till, on_app: c.app_access ? (c.auth_user_id ? "yes" : "invited, not signed in yet") : "no: app access is off, trains from Google Sheets (no app logs expected)",
           plan: p ? { state: p.state, draft_week: p.draft ? { id: p.draft.id, week: p.draft.week_number } : null, next_week_starts: p.due } : null,
           flags: flags.get(c.id) ?? [],
         };

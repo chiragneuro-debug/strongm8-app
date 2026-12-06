@@ -7,6 +7,7 @@ import { STATUSES, STATUS_LABEL } from "@/lib/status";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card, SectionTitle } from "@/components/ui";
+import { waNumber } from "@/lib/wa";
 
 const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
 const label = "flex flex-col gap-1 text-xs font-semibold text-muted";
@@ -86,13 +87,6 @@ export type WeightContext = { latest: { weight: number; date: string } | null; w
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const shortDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** Digits for tel:/wa.me, with India's 91 added to a bare 10-digit number. Null if it doesn't look like a phone number. */
-function waNumber(phone: string | null) {
-  const d = (phone ?? "").replace(/\D/g, "").replace(/^00/, "");
-  if (d.length === 10) return "91" + d;
-  if (d.length === 11 && d.startsWith("0")) return "91" + d.slice(1);
-  return d.length >= 11 && d.length <= 15 ? d : null;
-}
 
 export function ClientDetailsForm({ client, weights, phoneSaved = true }: { client: ClientDetails; weights?: WeightContext; phoneSaved?: boolean }) {
   const initialSaved = phoneSaved;
@@ -139,7 +133,7 @@ export function ClientDetailsForm({ client, weights, phoneSaved = true }: { clie
           <label className={`${label} sm:col-span-2`}>
             <span className="flex items-center gap-2">
               <input type="checkbox" checked={v.app_access !== false} onChange={(e) => setV({ ...v, app_access: e.target.checked })} />
-              On the app (beta)
+              On the app
             </span>
             <span className="text-xs font-normal text-muted">
               {v.app_access !== false

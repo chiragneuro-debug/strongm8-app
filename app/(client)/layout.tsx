@@ -49,7 +49,7 @@ export default async function ClientLayout({ children }: { children: React.React
     .eq("client_id", client.id)
     .eq("sender", "coach")
     .is("read_at", null);
-  // Beta: remember the first time they used the app (for the one-week feedback ask)
+  // Remember the first time they used the app (for the one-week feedback ask)
   // (only until it's recorded, and without holding up the page)
   const admin = createAdminClient();
   if (admin && !client.app_first_seen_at) {

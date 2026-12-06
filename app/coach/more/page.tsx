@@ -27,7 +27,7 @@ export default async function MorePage() {
     { href: "/coach/waitlist", label: "Waitlist", note: leads ? `${leads} waiting` : "No one waiting", badge: leads ?? 0 },
     { href: "/coach/payments", label: "Payments", note: overdue ? `${overdue} overdue` : "Everyone paid up", badge: overdue ?? 0 },
     { href: "/coach/notifications", label: "Notifications log", note: "What the app sent clients, and whether it got through" },
-    { href: "/coach/app-feedback", label: "App feedback (beta)", note: `${feedback ?? 0} response${feedback === 1 ? "" : "s"}` },
+    { href: "/coach/app-feedback", label: "App feedback", note: `${feedback ?? 0} response${feedback === 1 ? "" : "s"}` },
   ];
   return (
     <>

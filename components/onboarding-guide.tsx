@@ -115,7 +115,7 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
         <div><dt className="font-semibold">How much time does it take?</dt><dd>Usually 3–5 days a week, about an hour a day including cardio and mobility. We set this together on your Start call.</dd></div>
         <div><dt className="font-semibold">What if I travel or have a busy week?</dt><dd>Tell me and I&apos;ll adjust the week. If you need longer off, we can pause.</dd></div>
         <div><dt className="font-semibold">I have an injury or a medical condition.</dt><dd>Tell me on the registration form and the health questionnaire. Everything is planned around it, and I may ask for your doctor&apos;s go-ahead first.</dd></div>
-        <div><dt className="font-semibold">Is the app finished?</dt><dd>It&apos;s new and in beta. If something doesn&apos;t work or feels clunky, tell me in Chat.</dd></div>
+        <div><dt className="font-semibold">Something in the app isn&apos;t working?</dt><dd>Tell me in Chat, with a screenshot if you can.</dd></div>
       </dl>
     ),
   },

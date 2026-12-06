@@ -82,10 +82,6 @@ def icon_globe(c, x, y, s=20):
 def header(c, title, sub):
     c.setFillColor(PAPER); c.rect(0, H - 118, W, 118, stroke=0, fill=1)
     logo(c, M, H - 52, 22)
-    # Beta badge next to the logo
-    bx = M + c.stringWidth("StrongM8", "Helvetica-Bold", 22) + 10
-    c.setFillColor(AMBER_TINT); c.roundRect(bx, H - 54, 40, 16, 8, stroke=0, fill=1)
-    c.setFillColor(HexColor("#9A5419")); c.setFont("Helvetica-Bold", 8); c.drawCentredString(bx + 20, H - 49, "BETA")
     app_tile(c, W - M - 46, H - 70, 46)
     c.setFont("Helvetica-Bold", 22); c.setFillColor(INK); c.drawString(M, H - 86, title)
     c.setFont("Helvetica", 10.5); c.setFillColor(MUTED); c.drawString(M, H - 104, sub)
@@ -132,6 +128,7 @@ def build(path):
     header(c, "Install the StrongM8 app", "It takes about a minute. No App Store needed: the app installs straight from the website.")
     y = H - 140
     y = callout(c, y, "Before you start", "Use the <b>same email address</b> you gave Chirag. That's how the app knows it's you and shows your plan.")
+    y = callout(c, y, "Already training with Chirag?", "Your current week, your past weeks, weigh-ins and fitness tests have been moved into the app. From now on, <b>log everything in the app</b>: your Google Sheet is closed.", tone="amber")
     c.setFont("Helvetica-Bold", 15); c.setFillColor(NAVY); c.drawString(M, y - 4, "On an iPhone or iPad"); y -= 26
     y = steps(c, [
         (icon_globe, "Open Safari and go to <font color='#2B4C7E'>app.strongm8.com</font>", "Use Safari for this step (on recent iPhones Chrome works too)."),
@@ -163,7 +160,7 @@ def build(path):
         (icon_key, "Gmail address? Tap <i>Continue with Google</i>", "Pick the Google account with the email you gave Chirag."),
         (icon_key, "Any other email: type it and tap <i>Email me a sign-in link</i>", "Check your inbox (and spam). <b>Type the code from the email into the app</b> and tap <i>Sign in</i>. The code is the most reliable way, especially on iPhone."),
     ], y)
-    y = callout(c, y, "First time in?", "The app is new and in <b>beta</b>, so tell Chirag if anything doesn't work or feels clunky. A short tour shows you around: your weekly plan, logging sessions, check-ins, chat, form videos and progress photos. You can skip it and come back to it later from <i>Me</i>.")
+    y = callout(c, y, "First time in?", "A short tour shows you around: your weekly plan, logging sessions, daily check-ins, chat with Chirag, form videos, progress photos and booking calls. You can skip it and come back to it later from <i>Me</i>.")
     y = callout(c, y, "Something not working?", "Message Chirag on WhatsApp with a screenshot. Most problems are fixed by opening the app from the home-screen icon, or asking for a new sign-in email.", tone="amber")
     footer(c, 2)
     c.save()

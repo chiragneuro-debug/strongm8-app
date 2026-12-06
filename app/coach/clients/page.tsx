@@ -46,6 +46,7 @@ export default async function ClientsPage() {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const plans = new Map((await planStatus(today)).map((p) => [p.client.id, p]));
   const active = clients.filter((c) => c.status === "active").length;
+  const notIn = clients.filter((c) => c.app_access && !c.auth_user_id && !["waitlisted", "completed", "cancelled"].includes(c.status)).length;
 
   return (
     <>
@@ -53,9 +54,16 @@ export default async function ClientsPage() {
         title="Clients"
         eyebrow={`${active} of ${CAPACITY} active`}
         aside={
-          <Link href="/coach/clients/new" className="rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white">
-            Add client
-          </Link>
+          <div className="flex flex-wrap justify-end gap-2">
+            {notIn > 0 && (
+              <Link href="/coach/clients/invite" className="rounded-lg border border-[#1E7A4A] bg-white px-3 py-2 text-sm font-medium text-[#1E7A4A]">
+                💬 Invite to the app ({notIn})
+              </Link>
+            )}
+            <Link href="/coach/clients/new" className="rounded-lg bg-navy px-3 py-2 text-sm font-medium text-white">
+              Add client
+            </Link>
+          </div>
         }
       />
       {clients.length === 0 && <p className="text-sm text-muted">No clients yet.</p>}
