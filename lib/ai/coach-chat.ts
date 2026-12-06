@@ -347,7 +347,7 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const clientId = String(input.client_id);
       const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
       if (!c) throw new Error("No client with that id.");
-      const { error } = await admin.from("coach_notes").insert({ client_id: clientId, kind: "note", body: String(input.body).trim(), source: "Ask AI" });
+      const { error } = await admin.from("coach_notes").insert({ client_id: clientId, kind: "timeline", body: String(input.body).trim(), source: "Ask AI" }); // same kind as notes typed on the client page
       if (error) throw new Error(error.message);
       return { text: "Note added.", action: { label: `${c.name}: coach note added`, href: `/coach/clients/${clientId}?tab=profile&view=notes` } };
     }
