@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import RememberSort from "@/components/coach/remember-sort";
 import { STATUS_LABEL, isOnboarding } from "@/lib/status";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
@@ -35,8 +37,16 @@ const GROUPS: { key: string; title: string; test: (s: string) => boolean }[] = [
   { key: "past", title: "Past clients", test: (s) => s === "completed" || s === "cancelled" },
 ];
 
+type Sort = "name" | "week" | "due";
+const SORTS: [Sort, string][] = [["name", "Name"], ["week", "Week"], ["due", "Plan due"]];
+// The direction each sort starts in: A–Z, highest week first, soonest plan first
+const FIRST_DIR: Record<Sort, "asc" | "desc"> = { name: "asc", week: "desc", due: "asc" };
+
 // Every client as a card: who, where they are, and whether they've paid.
-export default async function ClientsPage() {
+export default async function ClientsPage({ searchParams }: { searchParams: { sort?: string; dir?: string } }) {
+  const saved = decodeURIComponent(cookies().get("sm8-client-sort")?.value ?? "").split(":");
+  const sort: Sort = (SORTS.map(([k]) => k) as string[]).includes(searchParams.sort ?? "") ? (searchParams.sort as Sort) : (SORTS.map(([k]) => k) as string[]).includes(saved[0]) ? (saved[0] as Sort) : "name";
+  const dir: "asc" | "desc" = searchParams.sort ? (searchParams.dir === "desc" ? "desc" : searchParams.dir === "asc" ? "asc" : FIRST_DIR[sort]) : saved[0] === sort && (saved[1] === "asc" || saved[1] === "desc") ? saved[1] : FIRST_DIR[sort];
   const sb = createClient();
   const { data } = await sb
     .from("clients")
@@ -46,6 +56,25 @@ export default async function ClientsPage() {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const plans = new Map((await planStatus(today)).map((p) => [p.client.id, p]));
   const active = clients.filter((c) => c.status === "active").length;
+  // Name breaks ties; clients without a week or plan date go last either way
+  const byName = (a: Row, b: Row) => a.name.localeCompare(b.name);
+  const keyOf = (c: Row): number | string | null => {
+    if (sort === "week") return c.status === "active" && c.current_week ? c.current_week : null;
+    if (sort === "due") {
+      const p = c.status === "active" ? plans.get(c.id) : undefined;
+      return p ? (p.due ?? "0000-00-00") : null; // "No plan yet" counts as most urgent
+    }
+    return null;
+  };
+  const ordered = (list: Row[]) =>
+    sort === "name"
+      ? [...list].sort((a, b) => (dir === "asc" ? byName(a, b) : byName(b, a)))
+      : [...list].sort((a, b) => {
+          const x = keyOf(a), y = keyOf(b);
+          if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
+          if (x === y) return byName(a, b);
+          return (x < y ? -1 : 1) * (dir === "asc" ? 1 : -1);
+        });
   const notIn = clients.filter((c) => c.app_access && !c.auth_user_id && !["waitlisted", "completed", "cancelled"].includes(c.status)).length;
 
   return (
@@ -66,10 +95,35 @@ export default async function ClientsPage() {
           </div>
         }
       />
+      <RememberSort value={`${sort}:${dir}`} />
+      {clients.length > 0 && (
+        <div className="mb-4 flex items-center gap-2 text-sm">
+          <span className="text-xs text-muted">Sort</span>
+          <div className="flex rounded-xl border border-line bg-white p-0.5">
+            {SORTS.map(([k, label]) => {
+              const on = k === sort;
+              const next = on ? (dir === "asc" ? "desc" : "asc") : FIRST_DIR[k];
+              return (
+                <Link
+                  key={k}
+                  href={`/coach/clients?sort=${k}&dir=${next}`}
+                  replace
+                  scroll={false}
+                  className={`rounded-lg px-3 py-1.5 ${on ? "bg-navy font-medium text-white" : "text-ink"}`}
+                  aria-current={on ? "true" : undefined}
+                >
+                  {label}
+                  {on && <span className="ml-1 text-xs">{dir === "asc" ? "↑" : "↓"}</span>}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {clients.length === 0 && <p className="text-sm text-muted">No clients yet.</p>}
       <div className="flex flex-col gap-5">
         {GROUPS.map((g) => {
-          const list = clients.filter((c) => g.test(c.status));
+          const list = ordered(clients.filter((c) => g.test(c.status)));
           if (!list.length) return null;
           const past = g.key === "past";
           const body = (
