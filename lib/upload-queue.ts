@@ -11,7 +11,7 @@
 import { registerUpload } from "@/app/actions/chat";
 import { logUploadFailure } from "@/app/actions/upload-log";
 import { muteVideo } from "@/lib/mute-video";
-import { UploadError, uploadFile, videoDuration } from "@/lib/upload";
+import { READ_ERROR, UploadError, ownCopy, uploadFile, videoDuration } from "@/lib/upload";
 
 export type QueueItem = {
   id: string;
@@ -34,6 +34,10 @@ export type QueueItem = {
   memoryOnly?: boolean;
   /** a live line while sending, e.g. "Connection dropped, trying again…" */
   note?: string | null;
+  /** the stored file is the app's own copy, not the phone's original */
+  copied?: boolean;
+  /** loaded from the phone's storage when the app opened (not picked this time) */
+  restored?: boolean;
 };
 
 type State = { items: QueueItem[]; sent: number; lastSentAt: number | null };
@@ -163,6 +167,12 @@ const drop = async (id: string) => {
   return tx("readwrite", (s) => s.delete(id));
 };
 
+// Copies being made right after picking; the queue waits for a video's copy
+// before sending it, so the phone's original is read only once.
+const copying = new Map<string, Promise<void>>();
+/** The phone can't read it any more: retrying won't help, it has to be picked again. */
+const unreadable = (i: QueueItem) => i.error === READ_ERROR;
+
 // ------------------------------------------------------------- running
 
 let running = false;
@@ -195,7 +205,10 @@ async function process() {
       const next = state.items.find((i) => i.status === "waiting");
       if (!next) break;
       await within(keepAwake(true), 3_000, undefined);
-      let item = next;
+      await copying.get(next.id);
+      const fresh = state.items.find((i) => i.id === next.id);
+      if (!fresh || fresh.status !== "waiting") continue; // cancelled, or the copy failed
+      let item = fresh;
       const controller = new AbortController();
       current = { id: item.id, controller };
       try {
@@ -255,8 +268,10 @@ async function process() {
         const tries = item.tries + 1;
         update(item.id, { status: "failed", error: message, tries, progress: 0, note: null });
         void save({ ...item, status: "failed", error: message, tries });
+        // How long it waited and where the file came from, to trace "couldn't read" failures
+        const ctx = ` [picked ${Math.round((Date.now() - item.addedAt) / 1000)} s before${item.copied ? ", app copy" : ", phone's original"}${item.restored ? ", reloaded when the app opened" : ""}]`;
         logUploadFailure({
-          message: String((e as Error)?.message ?? e).slice(0, 500),
+          message: (String((e as Error)?.message ?? e).slice(0, 400) + ctx).slice(0, 500),
           stage: item.prepared || !item.mute ? "upload" : "mute",
           fileType: item.file.type,
           fileSize: item.file.size,
@@ -279,7 +294,7 @@ function retryFailed(auto = true) {
   let any = false;
   set({
     items: state.items.map((i) => {
-      if (i.status !== "failed" || (auto && i.tries >= 5)) return i;
+      if (i.status !== "failed" || unreadable(i) || (auto && i.tries >= 5)) return i;
       any = true;
       return { ...i, status: "waiting", error: null };
     }),
@@ -293,7 +308,7 @@ export async function startUploads(clientId: string) {
   started = clientId;
   const saved = ((await tx("readonly", (s) => s.getAll())) ?? []) as QueueItem[];
   const mine = saved.filter((i) => i.clientId === clientId && !state.items.some((x) => x.id === i.id));
-  if (mine.length) set({ items: [...state.items, ...mine.map((i) => ({ ...i, status: i.status === "failed" ? ("failed" as const) : ("waiting" as const), progress: 0 }))].sort((a, b) => a.addedAt - b.addedAt) });
+  if (mine.length) set({ items: [...state.items, ...mine.map((i) => ({ ...i, status: i.status === "failed" ? ("failed" as const) : ("waiting" as const), progress: 0, restored: true }))].sort((a, b) => a.addedAt - b.addedAt) });
   window.addEventListener("online", () => retryFailed());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
@@ -332,19 +347,50 @@ export async function enqueueVideos(
   // doing nothing when the phone was slow to save a large video.
   set({ items: [...state.items, ...items], sent: state.items.length ? state.sent : 0 });
   void process();
-  // Not waited for: the picker closes as soon as the videos are on the list
-  void Promise.all(
-    items.map(async (i) => {
-      const ok = (await save(i)) !== null;
-      // Already sent or cancelled while it was being saved: don't leave it on the phone
-      if (gone(i.id)) void drop(i.id);
-      else if (!ok) update(i.id, { memoryOnly: true });
-    })
-  );
+  // Not waited for: the picker closes as soon as the videos are on the list.
+  // One at a time, each video is copied into the app's own memory (while the
+  // phone still lets us read it), then that copy is saved on the phone.
+  let chain = Promise.resolve();
+  for (const i of items) {
+    const p = (chain = chain.then(() => copyAndSave(i.id)));
+    copying.set(i.id, p);
+    void p.finally(() => copying.get(i.id) === p && copying.delete(i.id));
+  }
+}
+
+async function copyAndSave(id: string) {
+  const i = state.items.find((x) => x.id === id);
+  if (!i) return; // cancelled already
+  try {
+    const file = await ownCopy(i.file);
+    if (gone(id)) return;
+    update(id, { file, copied: true });
+  } catch (e) {
+    if (gone(id)) return;
+    const message = e instanceof UploadError ? e.message : READ_ERROR;
+    update(id, { status: "failed", error: message, tries: i.tries + 1 });
+    logUploadFailure({
+      message: `${message} [while copying it right after picking]`,
+      stage: "upload",
+      fileType: i.file.type,
+      fileSize: i.file.size,
+      tries: i.tries + 1,
+      online: navigator.onLine,
+      userAgent: navigator.userAgent.slice(0, 300),
+    }).catch(() => undefined);
+    return;
+  }
+  const now = state.items.find((x) => x.id === id);
+  if (!now) return;
+  const ok = (await save(now)) !== null;
+  // Already sent or cancelled while it was being saved: don't leave it on the phone
+  if (gone(id)) void drop(id);
+  else if (!ok) update(id, { memoryOnly: true });
 }
 
 export function retryUpload(id?: string) {
   if (!id) return retryFailed(false);
+  if (state.items.some((i) => i.id === id && unreadable(i))) return; // has to be picked again
   update(id, { status: "waiting", error: null });
   void process();
 }

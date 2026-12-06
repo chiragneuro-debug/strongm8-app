@@ -7,6 +7,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clearSent, removeUpload, retryUpload, startUploads, uploads, type QueueItem } from "@/lib/upload-queue";
+import { READ_ERROR } from "@/lib/upload";
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 / 1024))} MB`;
 
@@ -102,9 +103,11 @@ function Row({ item: i }: { item: QueueItem }) {
       {i.status === "failed" && (
         <div className="mt-1 flex items-center gap-3">
           <p className="flex-1 text-xs text-[#9A5419]">{i.error}</p>
-          <button onClick={() => retryUpload(i.id)} className="text-xs font-semibold text-navy">
-            Retry
-          </button>
+          {i.error !== READ_ERROR && (
+            <button onClick={() => retryUpload(i.id)} className="text-xs font-semibold text-navy">
+              Retry
+            </button>
+          )}
           <button onClick={() => removeUpload(i.id)} className="text-xs text-muted">
             Remove
           </button>

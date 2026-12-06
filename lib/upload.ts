@@ -104,7 +104,7 @@ export function tooBig(file: File) {
  * the file we get a clear error instead of a stuck upload. 6 MB at a time keeps
  * memory low however big the video is.
  */
-const READ_ERROR = "Your phone couldn't read this video any more. Pick it again from Photos and resend it.";
+export const READ_ERROR = "Your phone couldn't read this video any more. Pick it again from Photos and resend it.";
 const memoryReader = {
   async openFile(input: Blob) {
     return {
@@ -123,6 +123,27 @@ const memoryReader = {
     };
   },
 };
+
+/**
+ * The app's own copy of a picked video, read in 6 MB pieces straight away.
+ * On Android, the browser can lose access to a picked file a few minutes later
+ * (while it waits in the queue behind other videos, or after the app was in the
+ * background), and then every read fails until it's picked again. Copying it
+ * the moment it's picked means the queue never needs the original again.
+ * Same name, size, type and date, so a re-picked video still resumes.
+ */
+export async function ownCopy(file: File): Promise<File> {
+  const STEP = 6 * 1024 * 1024;
+  const parts: Blob[] = [];
+  for (let at = 0; at < file.size; at += STEP) {
+    try {
+      parts.push(new Blob([await file.slice(at, Math.min(at + STEP, file.size)).arrayBuffer()]));
+    } catch {
+      throw new UploadError(READ_ERROR);
+    }
+  }
+  return new File(parts, file.name, { type: file.type, lastModified: file.lastModified });
+}
 
 /** No progress for this long while sending = the connection is stuck: drop it and pick up again. */
 const STALL_MS = 40_000;
