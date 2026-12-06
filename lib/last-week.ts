@@ -6,6 +6,7 @@ import type { FullWeek, WeekLogs } from "@/lib/coach";
 import { fmtSet, fmtTarget, setTargets, variesBySet } from "@/lib/logging";
 import { prescriptionLine } from "@/lib/program";
 import { videoKey } from "@/lib/video";
+import { cardioText } from "@/lib/cardio-text";
 
 export type LastExercise = {
   session: string;
@@ -53,10 +54,7 @@ export type LastWeek = {
   unit: string;
 };
 
-const cardioText = (l: WeekLogs["cardio"][number]) =>
-  [l.duration_minutes != null && `${l.duration_minutes} min`, l.distance_km != null && `${l.distance_km} km`, l.avg_heart_rate != null && `${l.avg_heart_rate} bpm`, l.notes]
-    .filter(Boolean)
-    .join(" · ") || "Logged";
+const cardioLine = (l: WeekLogs["cardio"][number]) => cardioText(l) || "Logged";
 
 export function buildLastWeek(
   week: FullWeek,
@@ -97,7 +95,7 @@ export function buildLastWeek(
       day: c.day_number,
       mode: c.mode,
       plan: [c.duration, c.intensity, c.work_rest && `work:rest ${c.work_rest}`].filter(Boolean).join(", "),
-      done: logs.cardio.filter((l) => l.cardio_prescription_id === c.id).sort((a, b) => a.log_date.localeCompare(b.log_date)).map((l) => ({ date: l.log_date, text: cardioText(l) })),
+      done: logs.cardio.filter((l) => l.cardio_prescription_id === c.id).sort((a, b) => a.log_date.localeCompare(b.log_date)).map((l) => ({ date: l.log_date, text: cardioLine(l) })),
     };
     if (c.mode) (cardio[videoKey(c.mode)] ??= []).push(item);
     return item;
@@ -116,7 +114,7 @@ export function buildLastWeek(
     exercises,
     cardio,
     cardioList,
-    unplannedCardio: logs.unplannedCardio.map((l) => ({ date: l.log_date, mode: l.mode ?? "Cardio", text: cardioText(l) })),
+    unplannedCardio: logs.unplannedCardio.map((l) => ({ date: l.log_date, mode: l.mode ?? "Cardio", text: cardioLine(l) })),
     food,
     targets,
     weightWeeks,

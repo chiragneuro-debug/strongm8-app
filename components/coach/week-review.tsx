@@ -4,6 +4,7 @@ import { prescriptionLine } from "@/lib/program";
 import { Card, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
+import { cardioText } from "@/lib/cardio-text";
 
 const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
 
@@ -161,9 +162,7 @@ export default function WeekReview({
                   </p>
                   <p className={log ? "text-ink/80" : "text-muted"}>
                     {log
-                      ? [log.duration_minutes && `${log.duration_minutes} min`, log.distance_km && `${log.distance_km} km`, log.avg_heart_rate && `${log.avg_heart_rate} bpm`, log.notes]
-                          .filter(Boolean)
-                          .join(" · ")
+                      ? cardioText(log) || "Done"
                       : "Not logged"}
                   </p>
                 </li>
@@ -177,7 +176,7 @@ export default function WeekReview({
                 {logs.unplannedCardio.map((l, i) => (
                   <li key={i} className="text-ink/80">
                     <span className="font-medium text-ink">{l.mode ?? "Cardio"}</span> · {day(l.log_date)} ·{" "}
-                    {[l.duration_minutes && `${l.duration_minutes} min`, l.distance_km && `${l.distance_km} km`, l.avg_heart_rate && `${l.avg_heart_rate} bpm`, l.notes].filter(Boolean).join(" · ")}
+                    {cardioText(l)}
                   </li>
                 ))}
               </ul>

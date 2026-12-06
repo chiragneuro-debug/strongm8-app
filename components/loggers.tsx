@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { num } from "@/lib/logging";
+import { cardioNote } from "@/lib/cardio-text";
 
 const inputCls =
   "w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy";
@@ -69,7 +70,7 @@ export function CardioLogger({
         duration: p.duration_minutes != null ? String(p.duration_minutes) : "",
         distance: p.distance_km != null ? String(p.distance_km) : "",
         hr: p.avg_heart_rate != null ? String(p.avg_heart_rate) : "",
-        notes: (p.notes as string) ?? "",
+        notes: cardioNote(p.notes as string) ?? "",
       });
     }
   }, [key]);
@@ -173,7 +174,7 @@ export function ExtraCardio({
 }) {
   const toDraft = (l: ExtraCardioLog): ExtraDraft => ({
     id: l.id, pid: l.cardio_prescription_id ?? OTHER, date: l.log_date, mode: l.mode ?? "",
-    duration: l.duration_minutes?.toString() ?? "", distance: l.distance_km?.toString() ?? "", hr: l.avg_heart_rate?.toString() ?? "", notes: l.notes ?? "",
+    duration: l.duration_minutes?.toString() ?? "", distance: l.distance_km?.toString() ?? "", hr: l.avg_heart_rate?.toString() ?? "", notes: cardioNote(l.notes) ?? "",
   });
   const dates = Array.from({ length: 7 }, (_, i) => addDaysTo(today, i - 6));
   const [logs, setLogs] = useState<ExtraDraft[]>(existing.map(toDraft));
