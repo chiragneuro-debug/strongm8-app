@@ -1,14 +1,11 @@
 // "How training with me works": shown to new clients before they pay the
-// onboarding fee, and any time after from Getting started. DRAFT written from
-// how Chirag works; items marked [Chirag: confirm] need his wording.
+// onboarding fee, and any time after from Getting started. Wording confirmed
+// by Chirag (6 Dec 2026).
 
 import type { ReactNode } from "react";
 
-export const GUIDE_DRAFT = true; // the "[Chirag: confirm]" markers still need answers
+export const GUIDE_DRAFT = false; // all wording confirmed (6 Dec 2026)
 
-const Confirm = ({ children }: { children: ReactNode }) => (
-  <mark className="rounded bg-amber-tint px-1 text-[#9A5419]">[Chirag: confirm] {children}</mark>
-);
 
 export const GUIDE: { title: string; body: ReactNode }[] = [
   {
@@ -80,10 +77,10 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
         <li>A plan written for you, progressed carefully, and changed around injuries, travel and busy weeks.</li>
         <li>A weekly 10-minute call and a short written note on your progress.</li>
         <li>
-          Replies in Chat <Confirm>usually within a day</Confirm>.
+          Replies in Chat, usually within a day.
         </li>
         <li>
-          Calorie and protein targets for your goal, and guidance on your food log <Confirm>(not a fixed meal plan)</Confirm>.
+          Calorie and protein targets for your goal, and guidance on your food log (not a fixed meal plan).
         </li>
       </ul>
     ),
@@ -101,7 +98,11 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
           once your plan starts.
         </li>
         <li>
-          Pausing or stopping: message me <Confirm>with at least a week&apos;s notice</Confirm>. <Confirm>Refunds: say what applies.</Confirm>
+          Pausing or stopping: message me. Refunds follow the{" "}
+          <a href="https://strongm8.com/refund_returns/" target="_blank" rel="noreferrer" className="underline">
+            Refund policy
+          </a>
+          .
         </li>
       </ul>
     ),
