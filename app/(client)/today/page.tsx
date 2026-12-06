@@ -354,7 +354,7 @@ export default async function TodayPage() {
           </Card>
         )}
 
-        <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} />
+        <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} weekId={client.status === "active" ? (week?.id ?? null) : undefined} />
 
         {!session && sessionsList}
 

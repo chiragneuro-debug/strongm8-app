@@ -243,6 +243,12 @@ export async function unpublishWeek(weekId: string) {
   }
 }
 
+/** The "ask them to book a call" tick on a draft (sent when it's published) */
+export async function setAskToBook(weekId: string, on: boolean) {
+  const sb = createClient();
+  must(await sb.from("weeks").update({ ask_to_book: on }).eq("id", weekId));
+}
+
 export async function deleteDraft(weekId: string) {
   const sb = createClient();
   must(await sb.from("weeks").delete().eq("id", weekId).neq("status", "live"));

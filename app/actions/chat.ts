@@ -367,10 +367,10 @@ export async function notifyWeekLive(weekId: string) {
     if (!admin) return;
     const { data: w } = await admin
       .from("weeks")
-      .select("id, status, week_number, programs!inner ( client_id, clients!inner ( name, auth_user_id, status ) )")
+      .select("id, status, week_number, ask_to_book, programs!inner ( client_id, clients!inner ( name, auth_user_id, status ) )")
       .eq("id", weekId)
       .maybeSingle();
-    const week = w as unknown as { status: string; week_number: number; programs: { client_id: string; clients: { name: string; auth_user_id: string | null; status: string } } } | null;
+    const week = w as unknown as { status: string; week_number: number; ask_to_book: boolean | null; programs: { client_id: string; clients: { name: string; auth_user_id: string | null; status: string } } } | null;
     if (!week || week.status !== "live" || !week.programs.clients.auth_user_id) return;
     // Still onboarding: publishing their first week means the plan is ready (they subscribe to open it)
     if (week.programs.clients.status === "post_assessment") {
@@ -392,5 +392,22 @@ export async function notifyWeekLive(weekId: string) {
         },
       }
     );
+    // Chirag ticked "ask them to book a follow-up call" on the draft
+    if (week.ask_to_book) {
+      await notifyUser(
+        admin,
+        week.programs.clients.auth_user_id,
+        "messages",
+        { title: "Book a call with Chirag", body: `Chirag would like a follow-up call with you this week. Pick a time that suits you.`, url: "/book", tag: "book-call" },
+        {
+          once: `book-ask:${weekId}`,
+          emailNow: {
+            subject: "Book a follow-up call with Chirag",
+            lines: [`Hi ${first},`, `Chirag would like a follow-up call with you this week (Week ${week.week_number}). Pick a time that suits you in the StrongM8 app.`],
+            button: "Book a call",
+          },
+        }
+      );
+    }
   });
 }

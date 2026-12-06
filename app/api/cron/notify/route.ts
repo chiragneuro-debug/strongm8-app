@@ -144,6 +144,29 @@ export async function GET(req: Request) {
         const { data: fb } = await admin.from("weekly_feedback").select("id").eq("client_id", c.id).eq("week_id", week.id).maybeSingle();
         feedbackDue = !fb;
       }
+      // Day 5 of the week onwards, with no call booked in the next 7 days: one
+      // push a week to book their follow-up (at their reminder hour)
+      if (week && date >= addDays(week.start_date, 4)) {
+        const { data: next } = await admin
+          .from("bookings")
+          .select("id")
+          .eq("client_id", c.id)
+          .eq("status", "booked")
+          .gt("ends_at", new Date().toISOString())
+          .lt("starts_at", new Date(Date.now() + 7 * 86400000).toISOString())
+          .limit(1);
+        if (!next?.length) {
+          const b = await notifyUser(
+            admin,
+            c.auth_user_id,
+            "reminders",
+            { title: "Book your call with Chirag", body: "You haven't booked a follow-up call yet. Pick a time that suits you.", url: "/book", tag: "book-call" },
+            { once: `book-call:${week.id}` }
+          );
+          if (b.push) out.reminders++;
+        }
+      }
+
       if (!missing.length && !feedbackDue) continue;
 
       const parts = [

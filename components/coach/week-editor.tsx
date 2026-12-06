@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { applyProgressions, approveWeek, deleteDraft, saveWeek, unpublishWeek, type EditableWeek, type PrevWeekForCompare } from "@/lib/program-actions";
+import { applyProgressions, approveWeek, deleteDraft, saveWeek, setAskToBook, unpublishWeek, type EditableWeek, type PrevWeekForCompare } from "@/lib/program-actions";
 import { notifyWeekLive } from "@/app/actions/chat";
 import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
@@ -75,7 +75,10 @@ export default function WeekEditor({
   forms = {},
   doneBefore = [],
   reviewChat = null,
+  askToBook = false,
 }: {
+  /** Ticked: publishing also asks the client to book a follow-up call */
+  askToBook?: boolean;
   /** The "Discuss with AI" conversation about this draft, if there is one */
   reviewChat?: { id: string; display: DisplayEntry[] } | null;
   clientId: string;
@@ -123,6 +126,7 @@ export default function WeekEditor({
   // "Discuss with AI": which item was picked to talk about
   const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
   const [discuss, setDiscuss] = useState(!!reviewChat?.display.length);
+  const [askBook, setAskBook] = useState(askToBook);
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
   const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
   const libById = useMemo(() => new Map(library.map((l) => [l.id, l])), [library]);
@@ -941,6 +945,26 @@ export default function WeekEditor({
               <p className="text-muted">{autoState === "saved" ? "All changes saved as a draft." : "Saved as a draft. Changes save automatically."}</p>
             )}
           </div>
+          {!live && (
+            <label className="flex cursor-pointer items-center gap-1.5 text-sm text-ink" title="When you publish, they get a push (or email) asking them to book a call, and their Today screen shows it">
+              <input
+                type="checkbox"
+                checked={askBook}
+                disabled={!!busy}
+                onChange={async (e) => {
+                  const on = e.target.checked;
+                  setAskBook(on);
+                  try {
+                    await setAskToBook(w.id, on);
+                  } catch (err) {
+                    setAskBook(!on);
+                    setError(`Couldn't save that tick (${err instanceof Error ? err.message : String(err)}).`);
+                  }
+                }}
+              />
+              Ask {clientName.split(/\s+/)[0]} to book a call
+            </label>
+          )}
           {!live && (
             <button
               onClick={() => confirm("Delete this draft week?") && run("delete", async () => {
