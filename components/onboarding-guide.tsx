@@ -90,11 +90,11 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
     body: (
       <ul className="list-disc space-y-1.5 pl-5">
         <li>
-          <b>Onboarding fee:</b> ₹2,000 once (₹4,000 from 1 January 2027), or the same in your currency. It covers your assessment, my review of it and your
+          <b>Onboarding fee:</b> ₹4,000 once, or the same in your currency. It covers your assessment, my review of it and your
           Start call.
         </li>
         <li>
-          <b>Weekly coaching:</b> ₹1,000 a week (₹1,500 from 1 January 2027), or the same in your currency, charged automatically each week by UPI Autopay or card
+          <b>Weekly coaching:</b> ₹1,500 a week, or the same in your currency, charged automatically each week by UPI Autopay or card
           once your plan starts.
         </li>
         <li>

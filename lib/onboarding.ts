@@ -1,4 +1,5 @@
 import "server-only";
+import { priceDateFor } from "@/lib/billing";
 import type { Admin } from "@/lib/supabase/admin";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { suggestLevel } from "@/lib/registration";
@@ -134,7 +135,8 @@ export async function advance(admin: Admin, clientId: string) {
 // (European Central Bank, via frankfurter.dev), rounded up to a whole unit.
 // ---------------------------------------------------------------------------
 export async function feeQuote(admin: Admin, currency: string, today: string) {
-  const { data } = await admin.from("onboarding_fees").select("effective_from, amount_inr_minor").lte("effective_from", today).order("effective_from", { ascending: false }).limit(1);
+  // Only new clients pay it, so it's always at the new-client price (lib/billing NEW_PRICES_FROM)
+  const { data } = await admin.from("onboarding_fees").select("effective_from, amount_inr_minor").lte("effective_from", priceDateFor(today, true)).order("effective_from", { ascending: false }).limit(1);
   const inrMinor = (data?.[0]?.amount_inr_minor as number | undefined) ?? 200000;
   if (currency === "INR") return { amountMinor: inrMinor, currency: "INR", inrMinor, rate: 1 };
   const rate = await inrRate(currency);

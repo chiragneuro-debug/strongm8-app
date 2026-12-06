@@ -56,6 +56,14 @@ export async function prices(admin: Admin, currency: string) {
   return (data ?? []) as Price[];
 }
 
+/**
+ * New clients (the new way in, pathway v2) pay the 1 January 2027 prices
+ * straight away; everyone already coaching keeps today's price until their
+ * first renewal on or after 1 January (Chirag, 6 Dec 2026).
+ */
+export const NEW_PRICES_FROM = "2027-01-01";
+export const priceDateFor = (today: string, newClient: boolean) => (newClient && today < NEW_PRICES_FROM ? NEW_PRICES_FROM : today);
+
 /** The price in effect on a date (YYYY-MM-DD). */
 export function priceOn(list: Price[], date: string) {
   return [...list].reverse().find((p) => p.effective_from <= date) ?? null;
@@ -205,10 +213,14 @@ export function renewalOnOrAfter(chargeAt: string | null, date: string) {
 }
 
 export async function billingState(admin: Admin, clientId: string, currency: string, today: string): Promise<BillingState> {
-  const [{ data }, list] = await Promise.all([admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId), prices(admin, currency)]);
+  const [{ data }, list, { data: onb }] = await Promise.all([
+    admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId),
+    prices(admin, currency),
+    admin.from("onboarding").select("pathway").eq("client_id", clientId).maybeSingle(),
+  ]);
   const rows = (data ?? []) as SubRow[];
   const main = mainSubscription(rows);
-  const currentPrice = priceOn(list, today);
+  const currentPrice = priceOn(list, priceDateFor(today, onb?.pathway === "v2"));
   const ENDED = ["cancelled", "completed", "expired"];
   const lapsed = !rows.some((s) => LIVE.includes(s.status)) && !!main && ENDED.includes(main.status);
   const state: BillingState = { main, overdue: !!main && isOverdue(main), lapsed, approval: null, scheduled: null, currentPrice };
