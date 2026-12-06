@@ -2,7 +2,8 @@ import Link from "next/link";
 import { STATUS_LABEL, isOnboarding } from "@/lib/status";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Pill } from "@/components/ui";
-import { niceDate } from "@/lib/dates";
+import { niceDate, relDay, daysFrom } from "@/lib/dates";
+import { planStatus, type PlanRow } from "@/lib/plan-status";
 import { CAPACITY } from "@/lib/capacity";
 import { termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
@@ -42,7 +43,8 @@ export default async function ClientsPage() {
     .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id, app_access, terms_version, date_of_birth, guardian_consent_version")
     .order("name");
   const clients = (data ?? []) as Row[];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const plans = new Map((await planStatus(today)).map((p) => [p.client.id, p]));
   const active = clients.filter((c) => c.status === "active").length;
 
   return (
@@ -76,6 +78,7 @@ export default async function ClientsPage() {
                       <p className="text-sm text-muted">
                         {[c.current_week && c.status === "active" ? `Week ${c.current_week}` : null, c.phase, c.nutrition_phase].filter(Boolean).join(" · ") || "–"}
                       </p>
+                      {c.status === "active" && <NextPlan p={plans.get(c.id)} today={today} />}
                       <p className="flex flex-wrap gap-x-3 text-xs">
                         {c.paid_till && (
                           <span className={overdue ? "font-semibold text-[#9A5419]" : "text-muted"}>
@@ -108,5 +111,21 @@ export default async function ClientsPage() {
         })}
       </div>
     </>
+  );
+}
+
+// "Next plan Mon 7 Dec", with a nudge when the week still needs building or approving
+function NextPlan({ p, today }: { p: PlanRow | undefined; today: string }) {
+  if (!p) return null; // not on the app: planned in sheets
+  if (!p.due) return <p className="text-xs font-semibold text-[#9A5419]">No plan yet</p>;
+  const n = daysFrom(p.due, today);
+  const day = Math.abs(n) <= 1 ? relDay(p.due, today) : niceDate(p.due);
+  const late = n <= 1 && p.state !== "ok";
+  const what = p.state === "draft" ? " · draft to approve" : p.state === "build" ? " · to build" : "";
+  return (
+    <p className={`text-xs ${late ? "font-semibold text-[#9A5419]" : "text-ink"}`}>
+      {n < 0 ? "Plan was due" : "Next plan"} {day}
+      {what}
+    </p>
   );
 }

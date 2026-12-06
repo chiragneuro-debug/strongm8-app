@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { requireCoach } from "@/lib/auth";
+import { calendarMonth, istDay, addDays, type CalDay } from "@/lib/coach-calendar";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DOCS_SCOPE, googleConfigured } from "@/lib/google";
@@ -23,23 +25,16 @@ const IST = "Asia/Kolkata";
 const when = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: IST, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso));
 
-export default async function CalendarPage({ searchParams }: { searchParams: { google?: string } }) {
+export default async function CalendarPage({ searchParams }: { searchParams: { google?: string; m?: string; d?: string } }) {
   await requireCoach();
   const sb = createClient();
   const admin = createAdminClient();
   const notice = searchParams.google ? NOTICES[searchParams.google] : null;
 
-  const [{ data: conn }, { data: types }, { data: settings }, { data: bookings }] = await Promise.all([
+  const [{ data: conn }, { data: types }, { data: settings }] = await Promise.all([
     admin ? admin.from("google_connections").select("email, connected_at, calendar_timezone, scope").maybeSingle() : Promise.resolve({ data: null }),
     sb.from("call_types").select(CALL_TYPE_COLS).order("sort_order"),
     sb.from("booking_settings").select("available_title, slot_step_minutes, max_days_ahead").maybeSingle(),
-    sb
-      .from("bookings")
-      .select("id, client_id, call_type, starts_at, meet_link, clients ( name )")
-      .eq("status", "booked")
-      .gt("ends_at", new Date().toISOString())
-      .order("starts_at")
-      .limit(100),
   ]);
 
   // Health check: can we read the calendar, and are there Available blocks?
@@ -57,8 +52,25 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
     }
   }
 
-  type B = { id: string; client_id: string; call_type: string; starts_at: string; meet_link: string | null; clients: { name: string } | null };
   const label = (code: string) => (types as CallType[] | null)?.find((t) => t.code === code)?.label ?? code;
+
+  // The month on show (?m=2026-12) and the day picked (?d=2026-12-07)
+  const today = istDay(new Date());
+  const month = /^\d{4}-\d{2}$/.test(searchParams.m ?? "") ? searchParams.m! : today.slice(0, 7);
+  const first = `${month}-01`;
+  const last = addDays(addDays(first, 32).slice(0, 7) + "-01", -1);
+  const picked = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.d ?? "") && searchParams.d!.startsWith(month) ? searchParams.d! : today.startsWith(month) ? today : first;
+  const lead = (new Date(first + "T12:00:00Z").getUTCDay() + 6) % 7; // Monday first
+  const gridStart = addDays(first, -lead);
+  const cells = Array.from({ length: Math.ceil((lead + Number(last.slice(8))) / 7) * 7 }, (_, i) => addDays(gridStart, i));
+  const { days, googleError } = await calendarMonth(gridStart, cells[cells.length - 1], today, label);
+  const prevM = addDays(first, -1).slice(0, 7);
+  const nextM = addDays(last, 1).slice(0, 7);
+  const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(first + "T12:00:00Z"));
+  const sel: CalDay = days.get(picked) ?? { plans: [], calls: [] };
+  const selName = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(picked + "T12:00:00Z"));
+  const time = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: IST, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso)).replace(/\s?([ap])m/i, " $1m");
+  const PLAN_TEXT = { live: "plan sent", draft: "draft to approve", build: "to build", expected: "due" } as const;
 
   return (
     <>
@@ -68,30 +80,96 @@ export default async function CalendarPage({ searchParams }: { searchParams: { g
 
 
         <Card>
-          <SectionTitle aside={<Pill tone="muted">{bookings?.length ?? 0}</Pill>}>Upcoming calls</SectionTitle>
-          {bookings?.length ? (
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <Link href={`/coach/calendar?m=${prevM}`} aria-label="Previous month" className="rounded-lg px-3 py-1.5 text-lg text-navy active:bg-paper">‹</Link>
+            <div className="text-center">
+              <p className="font-semibold text-ink">{monthName}</p>
+              {!today.startsWith(month) && <Link href="/coach/calendar" className="text-xs font-medium text-navy">Back to today</Link>}
+            </div>
+            <Link href={`/coach/calendar?m=${nextM}`} aria-label="Next month" className="rounded-lg px-3 py-1.5 text-lg text-navy active:bg-paper">›</Link>
+          </div>
+          <div className="grid grid-cols-7 text-center text-[11px] font-semibold uppercase tracking-wider text-muted">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="pb-1">{d.slice(0, 1)}<span className="hidden sm:inline">{d.slice(1)}</span></div>)}
+          </div>
+          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-line bg-line">
+            {cells.map((d) => {
+              const x = days.get(d);
+              const out = !d.startsWith(month);
+              const isToday = d === today;
+              const isPicked = d === picked;
+              const items = [
+                ...(x?.calls ?? []).map((c) => ({ k: c.key, t: `${time(c.startsAt).replace(" ", "")} ${c.name.split(" ")[0]}`, cls: "bg-navy text-white" })),
+                ...(x?.plans ?? []).map((p) => ({
+                  k: p.clientId + p.state,
+                  t: p.name.split(" ")[0],
+                  cls: p.state === "build" || (p.state === "draft" && d <= addDays(today, 1)) ? "bg-amber-tint text-[#9A5419]" : p.state === "expected" ? "border border-dashed border-line text-muted" : "bg-navy-tint text-navy",
+                })),
+              ];
+              return (
+                <Link
+                  key={d}
+                  href={`/coach/calendar?m=${d.slice(0, 7)}&d=${d}`}
+                  scroll={false}
+                  className={`flex min-h-[56px] flex-col gap-0.5 p-1 sm:min-h-[96px] ${isPicked ? "bg-navy-tint" : "bg-white"} ${out ? "opacity-40" : ""}`}
+                >
+                  <span className={`self-start rounded-full px-1.5 text-xs ${isToday ? "bg-navy font-bold text-white" : "font-medium text-ink"}`}>{Number(d.slice(8))}</span>
+                  {/* Phone: counts. Wider: names. */}
+                  <span className="flex flex-wrap gap-0.5 sm:hidden">
+                    {x?.calls.length ? <span className="rounded bg-navy px-1 text-[10px] font-semibold text-white">{x.calls.length}</span> : null}
+                    {x?.plans.length ? (
+                      <span className={`rounded px-1 text-[10px] font-semibold ${x.plans.some((p) => p.state === "build" || (p.state === "draft" && d <= addDays(today, 1))) ? "bg-amber-tint text-[#9A5419]" : "bg-navy-tint text-navy"}`}>{x.plans.length}</span>
+                    ) : null}
+                  </span>
+                  <span className="hidden flex-col gap-0.5 sm:flex">
+                    {items.slice(0, 4).map((i) => <span key={i.k} className={`truncate rounded px-1 text-[11px] leading-4 ${i.cls}`}>{i.t}</span>)}
+                    {items.length > 4 && <span className="px-1 text-[11px] text-muted">+{items.length - 4} more</span>}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+          <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
+            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-navy" />Calls</span>
+            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-navy-tint" />Plans</span>
+            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-amber-tint" />Plan needs you</span>
+            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm border border-dashed border-muted" />Expected (weekly)</span>
+          </p>
+          {googleError && <p className="mt-2 text-xs text-[#9A5419]">Couldn&apos;t read Google Calendar, so only calls booked in the app show: {googleError}</p>}
+        </Card>
+
+        <Card>
+          <SectionTitle>{picked === today ? `Today, ${selName}` : selName}</SectionTitle>
+          {!sel.calls.length && !sel.plans.length && <p className="text-sm text-muted">Nothing on this day.</p>}
+          {sel.calls.length > 0 && (
             <ul className="divide-y divide-line">
-              {(bookings as unknown as B[]).map((b) => (
-                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              {sel.calls.map((c) => (
+                <li key={c.key} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <div className="min-w-0">
-                    <a href={`/coach/clients/${b.client_id}#call-prep`} className="font-semibold text-navy hover:underline">{b.clients?.name}</a>
-                    <p className="text-sm text-muted">
-                      {label(b.call_type)} · {when(b.starts_at)}
-                    </p>
+                    {c.clientId ? <Link href={`/coach/clients/${c.clientId}#call-prep`} className="font-semibold text-navy hover:underline">{c.name}</Link> : <p className="font-semibold text-ink">{c.name}</p>}
+                    <p className="text-sm text-muted">{time(c.startsAt)} · {c.label}{c.bookingId ? "" : " · on Google Calendar"}</p>
                   </div>
                   <div className="flex items-center gap-3 text-sm">
-                    {b.meet_link && (
-                      <a href={b.meet_link} target="_blank" rel="noreferrer" className="font-medium text-navy">
-                        Meet
-                      </a>
-                    )}
-                    <CoachCancelButton id={b.id} label={`${b.clients?.name}'s ${label(b.call_type).toLowerCase()} on ${when(b.starts_at)}`} />
+                    {c.meetLink && <a href={c.meetLink} target="_blank" rel="noreferrer" className="font-medium text-navy">Meet</a>}
+                    {c.bookingId && c.startsAt > new Date().toISOString() && <CoachCancelButton id={c.bookingId} label={`${c.name}'s ${c.label.toLowerCase()} on ${when(c.startsAt)}`} />}
                   </div>
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm text-muted">No calls booked in the app yet. Calls you put on the calendar yourself don&apos;t show here.</p>
+          )}
+          {sel.plans.length > 0 && (
+            <>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-muted">Plans</p>
+              <ul className="divide-y divide-line">
+                {sel.plans.map((p) => (
+                  <li key={p.clientId + p.state} className="flex items-center justify-between gap-2 py-2.5">
+                    <Link href={`/coach/clients/${p.clientId}`} className="min-w-0 font-semibold text-navy hover:underline">{p.name}</Link>
+                    <span className={`shrink-0 text-sm ${p.state === "build" || (p.state === "draft" && picked <= addDays(today, 1)) ? "font-semibold text-[#9A5419]" : "text-muted"}`}>
+                      {p.week ? `Week ${p.week} ` : ""}{PLAN_TEXT[p.state]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </Card>
         <Card>
