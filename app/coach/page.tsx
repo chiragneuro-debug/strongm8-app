@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { unreadMessages } from "@/lib/inbox";
 import { isOnboarding } from "@/lib/status";
 import { needsAPush } from "@/lib/flags";
 import { planStatus } from "@/lib/plan-status";
@@ -138,7 +139,11 @@ export default async function TodayPage() {
   const status = (counts ?? []) as { status: string }[];
   const active = status.filter((c) => c.status === "active").length;
   const onboardingCount = status.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
-  const unread = (threads ?? []) as { client_id: string; name: string; last_body: string | null; last_has_media: boolean; unread: number }[];
+  // Form videos waiting for review count once, under videos, not again as unread messages
+  const realUnread = await unreadMessages(sb);
+  const unread = ((threads ?? []) as { client_id: string; name: string; last_body: string | null; last_has_media: boolean; unread: number }[])
+    .map((t) => ({ ...t, unread: realUnread.byClient.get(t.client_id) ?? 0 }))
+    .filter((t) => t.unread > 0);
   const newLeads = (leads ?? []) as { id: string; name: string; created_at: string }[];
   const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length;
 

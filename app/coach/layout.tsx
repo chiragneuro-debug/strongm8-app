@@ -4,6 +4,7 @@ import SignOutButton from "@/components/sign-out-button";
 import AppRefresh from "@/components/app-refresh";
 import { requireCoach } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { unreadMessages } from "@/lib/inbox";
 
 // Pages that live under More on the phone
 const MORE = ["/coach/more", "/coach/ai", "/coach/programs", "/coach/library", "/coach/waitlist", "/coach/payments", "/coach/notifications", "/coach/app-feedback"];
@@ -11,8 +12,8 @@ const MORE = ["/coach/more", "/coach/ai", "/coach/programs", "/coach/library", "
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
   const viewer = await requireCoach();
   const sb = createClient();
-  const [{ count: unread }, { count: videos }, { count: leads }] = await Promise.all([
-    sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", "client").is("read_at", null),
+  const [{ total: unread }, { count: videos }, { count: leads }] = await Promise.all([
+    unreadMessages(sb),
     sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").is("reviewed_at", null),
     sb.from("waitlist_leads").select("id", { count: "exact", head: true }).eq("status", "new"),
   ]);

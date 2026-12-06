@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import PushSetup from "@/components/push-setup";
 import NewChat from "@/components/coach/new-chat";
+import { unreadMessages } from "@/lib/inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ function when(iso: string) {
 export default async function InboxPage() {
   await requireCoach();
   const sb = createClient();
-  const [{ data: threads }, { data: videos }, { data: clients }] = await Promise.all([
+  const [{ data: threads }, { data: videos }, { data: clients }, unread] = await Promise.all([
     sb.from("coach_threads").select("*").order("last_at", { ascending: false }),
     sb
       .from("media_uploads")
@@ -40,8 +41,10 @@ export default async function InboxPage() {
       .order("created_at")
       .limit(50),
     sb.from("clients").select("id, name").in("status", ["onboarded", "pre_assessment", "in_assessment", "post_assessment", "active", "paused"]).order("name"),
+    unreadMessages(sb),
   ]);
-  const list = (threads ?? []) as Thread[];
+  // Form videos waiting for review are listed above, so their messages don't count as unread here too
+  const list = ((threads ?? []) as Thread[]).map((t) => ({ ...t, unread: unread.byClient.get(t.client_id) ?? 0 }));
   const withThread = new Set(list.map((t) => t.client_id));
   const noThread = (clients ?? []).filter((c) => !withThread.has(c.id));
   type V = { id: string; client_id: string; caption: string | null; created_at: string; duration_seconds: number | null; clients: { name: string } | null };
