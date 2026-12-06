@@ -25,11 +25,12 @@ export type DisplayEntry = { role: "user" | "assistant"; text: string; actions?:
 const CHAT_RULES = `# Ask AI (chat with Chirag)
 You are talking with Chirag directly, inside his coach app. Answer his questions about his clients and help him run the business.
 - Look things up with the tools instead of guessing. Use list_clients for roster questions; client_details for anything about one client (plan vs logs, check-ins, chat, call notes, coach notes, health register, the current draft with item ids).
-- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. Never claim to have changed anything a tool didn't confirm.
+- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. Never claim to have changed anything a tool didn't confirm.
 - You cannot change live weeks, message clients, approve or publish anything, or change payments. If he asks, say what he needs to tap instead (e.g. "Approve & publish" on the draft). Only name buttons and screens you know exist.
 - A client's current week is always their latest live week; there is no setting for it. To move a client back a week, Chirag opens the newer live week on the client's Program tab and taps Unpublish (it becomes a draft again, and the client's app shows the week before).
 - Be brief and concrete: short answers, numbers and dates from the data, client names. Use plain text with short lists; no tables, no headings.
-- When you refer to a client's draft, say which week it is.`;
+- When you refer to a client's draft, say which week it is.
+- When Chirag opens the chat from a draft's AI review, he usually wants to talk through the "Check these" items. Before changing anything, say briefly what you'd change and why (citing the data), unless he has already told you exactly what to do. After changing, list what changed in one line each.`;
 
 const tool = (name: string, description: string, properties: Record<string, unknown>): Anthropic.Beta.BetaTool => ({
   name,
@@ -78,6 +79,56 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
           additionalProperties: false,
         },
       },
+    }
+  ),
+  tool(
+    "add_draft_exercise",
+    "Add an exercise to a session of a DRAFT week (at the end of the session unless after_exercise_id is given). The name must be an exact exercise-library name.",
+    {
+      week_id: S("The draft week's id."),
+      session_id: S("The session id from the draft."),
+      exercise_name: S("Exact exercise-library name."),
+      sets: { type: "integer", description: "Working sets." },
+      reps: S("Reps, e.g. '10 to 12'."),
+      weight: NS("Short weight value, or null."),
+      rest: NS("Rest, e.g. '60s', or null."),
+      instructions: NS("Instructions for the client, or null."),
+      after_exercise_id: NS("Put it straight after this exercise id, or null for the end."),
+    }
+  ),
+  tool("remove_draft_exercise", "Remove one exercise from a DRAFT week.", { week_id: S("The draft week's id."), exercise_id: S("The exercise id from the draft.") }),
+  tool(
+    "update_draft_cardio",
+    "Change one cardio session in a DRAFT week. Pass null for anything to keep.",
+    {
+      week_id: S("The draft week's id."),
+      cardio_id: S("The cardio id from the draft."),
+      mode: NS("e.g. 'Walk', 'Cycle', 'Zone 2', or null."),
+      type: NS("e.g. 'Steady state', 'Intervals', or null."),
+      duration: NS("e.g. '30 mins', or null."),
+      work_rest: NS("e.g. '30s on / 90s off x 8', or null."),
+      intensity: NS("e.g. 'HR 120-135' or 'RPE 6', or null."),
+      instructions: NS("Instructions for the client, or null."),
+    }
+  ),
+  tool(
+    "update_draft_mobility",
+    "Change one mobility drill in a DRAFT week. Pass null for anything to keep.",
+    {
+      week_id: S("The draft week's id."),
+      mobility_id: S("The mobility id from the draft."),
+      exercise_name: NS("New drill name: an exact exercise-library name, or null."),
+      sets: { type: ["integer", "null"], description: "New sets, or null." },
+      reps: NS("New reps or hold, e.g. '30s each side', or null."),
+    }
+  ),
+  tool(
+    "set_week_details",
+    "Set a DRAFT week's 'Concerns' text and/or its 'Important instructions' list (both shown to the client). Pass null to keep one as it is. For instructions send the full list you want.",
+    {
+      week_id: S("The draft week's id."),
+      concerns: NS("The new Concerns text ('' clears it), or null to keep."),
+      important_instructions: { type: ["array", "null"], items: { type: "string" }, description: "The full new list of instructions, or null to keep." },
     }
   ),
   tool("set_new_this_week_note", "Set the 'New this week' note on a DRAFT week (the client reads it once the week is approved). Chirag's voice, 1-3 short sentences. Null clears it.", { week_id: S("The draft week's id."), note: NS("The note, or null.") }),
@@ -208,6 +259,77 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       if (error) throw new Error(error.message);
       return { text: `${w.name}'s draft Week ${w.week_number} now has ${list.length} personal check-in question(s).`, action: { label: `${w.name} W${w.week_number}: check-in questions set (${list.length})`, href: w.href } };
     }
+    case "add_draft_exercise": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: sess } = await admin.from("sessions").select("id, label, week_id, exercise_prescriptions ( id, order_index )").eq("id", String(input.session_id)).maybeSingle();
+      const se = sess as unknown as { id: string; label: string; week_id: string; exercise_prescriptions: { id: string; order_index: number }[] } | null;
+      if (!se || se.week_id !== w.id) throw new Error("That session isn't in this draft.");
+      const { data: lib } = await admin.from("exercise_library").select("id, name, pattern, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
+      if (!lib) return { text: `"${input.exercise_name}" isn't in Chirag's exercise library, so nothing was added. Use search_exercise_library and pick an exact name.` };
+      const list = [...se.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index);
+      const at = input.after_exercise_id ? list.findIndex((x) => x.id === input.after_exercise_id) + 1 : list.length;
+      const pos = at <= 0 ? list.length : at;
+      // Make room: everything after the new one moves down one
+      for (let i = list.length - 1; i >= pos; i--) await admin.from("exercise_prescriptions").update({ order_index: i + 1 }).eq("id", list[i].id);
+      const { error } = await admin.from("exercise_prescriptions").insert({
+        session_id: se.id, pattern: lib.pattern ?? "Accessory", exercise_name: lib.name, exercise_library_id: lib.id, video_link: lib.video_url ?? null,
+        prescribed_sets: Math.min(12, Math.max(1, Number(input.sets) || 3)), prescribed_reps: String(input.reps), prescribed_weight: input.weight ?? null,
+        prescribed_rest: input.rest ?? null, instructions: input.instructions ?? null, order_index: pos,
+      });
+      if (error) throw new Error(error.message);
+      return { text: `Added ${lib.name} to ${se.label}.`, action: { label: `${w.name} W${w.week_number}: added ${lib.name} (${se.label})`, href: w.href } };
+    }
+    case "remove_draft_exercise": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: ex } = await admin.from("exercise_prescriptions").select("id, exercise_name, sessions!inner ( week_id, label )").eq("id", String(input.exercise_id)).maybeSingle();
+      const e = ex as unknown as { id: string; exercise_name: string; sessions: { week_id: string; label: string } } | null;
+      if (!e || e.sessions.week_id !== w.id) throw new Error("That exercise isn't in this draft.");
+      const { error } = await admin.from("exercise_prescriptions").delete().eq("id", e.id);
+      if (error) throw new Error(error.message);
+      return { text: `Removed ${e.exercise_name} from ${e.sessions.label}.`, action: { label: `${w.name} W${w.week_number}: removed ${e.exercise_name} (${e.sessions.label})`, href: w.href } };
+    }
+    case "update_draft_cardio": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: cp } = await admin.from("cardio_prescriptions").select("id, mode, day_number, week_id").eq("id", String(input.cardio_id)).maybeSingle();
+      if (!cp || cp.week_id !== w.id) throw new Error("That cardio session isn't in this draft.");
+      const patch: Record<string, unknown> = {};
+      for (const k of ["mode", "type", "duration", "work_rest", "intensity", "instructions"]) if (input[k] != null) patch[k] = String(input[k]).trim() || null;
+      if (patch.mode === null) delete patch.mode; // every session needs a mode
+      if (!Object.keys(patch).length) return { text: "Nothing to change." };
+      const { error } = await admin.from("cardio_prescriptions").update(patch).eq("id", cp.id);
+      if (error) throw new Error(error.message);
+      return { text: "Cardio updated.", action: { label: `${w.name} W${w.week_number}: changed cardio${cp.day_number ? ` (day ${cp.day_number})` : ""}`, href: w.href } };
+    }
+    case "update_draft_mobility": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: m } = await admin.from("mobility_prescriptions").select("id, exercise_name, week_id").eq("id", String(input.mobility_id)).maybeSingle();
+      if (!m || m.week_id !== w.id) throw new Error("That mobility drill isn't in this draft.");
+      const patch: Record<string, unknown> = {};
+      if (input.exercise_name != null) {
+        const { data: lib } = await admin.from("exercise_library").select("id, name, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
+        if (!lib) return { text: `"${input.exercise_name}" isn't in Chirag's exercise library, so nothing changed. Use search_exercise_library and pick an exact name.` };
+        patch.exercise_name = lib.name;
+        patch.exercise_library_id = lib.id;
+        patch.video_link = lib.video_url ?? null;
+      }
+      if (input.sets != null) patch.sets = Number(input.sets);
+      if (input.reps != null) patch.reps = String(input.reps);
+      if (!Object.keys(patch).length) return { text: "Nothing to change." };
+      const { error } = await admin.from("mobility_prescriptions").update(patch).eq("id", m.id);
+      if (error) throw new Error(error.message);
+      return { text: "Mobility updated.", action: { label: `${w.name} W${w.week_number}: changed ${patch.exercise_name ? `${m.exercise_name} → ${patch.exercise_name}` : m.exercise_name}`, href: w.href } };
+    }
+    case "set_week_details": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const patch: Record<string, unknown> = {};
+      if (input.concerns != null) patch.concerns = String(input.concerns).trim() || null;
+      if (input.important_instructions != null) patch.important_instructions = (input.important_instructions as string[]).map((x) => String(x).trim()).filter(Boolean).slice(0, 15);
+      if (!Object.keys(patch).length) return { text: "Nothing to change." };
+      const { error } = await admin.from("weeks").update(patch).eq("id", w.id).eq("status", "draft");
+      if (error) throw new Error(error.message);
+      const what = [patch.concerns !== undefined ? "concerns" : null, patch.important_instructions !== undefined ? "important instructions" : null].filter(Boolean).join(" and ");
+      return { text: `Updated the ${what}.`, action: { label: `${w.name} W${w.week_number}: ${what} updated`, href: w.href } };
+    }
     case "set_new_this_week_note": {
       const w = await draftWeek(admin, String(input.week_id));
       const note = input.note == null ? null : String(input.note).trim() || null;
@@ -239,6 +361,19 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
   throw new Error(`Unknown tool ${name}`);
 }
 
+/** Opening context when Chirag starts a chat from a draft's AI review. */
+async function reviewIntro(admin: Admin, weekId: string) {
+  const w = await draftWeek(admin, weekId);
+  const { data: d } = await admin.from("ai_drafts").select("payload, created_at").eq("week_id", weekId).eq("kind", "week_plan").eq("status", "proposed").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const r = (d?.payload ?? null) as { overall?: string; flags?: string[] } | null;
+  return [
+    `(Chirag opened this chat from the AI review of ${w.name}'s DRAFT Week ${w.week_number}: client id ${w.clientId}, draft week id ${w.id}. Use client_details for the draft's item ids before changing anything.`,
+    r?.overall ? `Your review's summary: ${r.overall}` : null,
+    r?.flags?.length ? `Your review's "Check these" items:\n${r.flags.map((f, i) => `${i + 1}. ${f}`).join("\n")}` : null,
+    ")",
+  ].filter(Boolean).join("\n") + "\n";
+}
+
 export function costOf(u: Anthropic.Beta.BetaUsage) {
   return (
     ((u.input_tokens ?? 0) * PRICE.input +
@@ -258,17 +393,17 @@ export async function spentThisMonth(admin: Admin) {
 }
 
 /** One turn: Chirag's message in, the AI's answer (after any lookups and draft changes) out. */
-export async function chatTurn(admin: Admin, opts: { chatId?: string | null; clientId?: string | null; text: string }) {
+export async function chatTurn(admin: Admin, opts: { chatId?: string | null; clientId?: string | null; weekId?: string | null; text: string }) {
   const cap = monthlyCap();
   if ((await spentThisMonth(admin)) >= cap) throw new Error(`This month's Ask AI limit ($${cap}) is used up. It resets on the 1st, or raise COACH_AI_MONTHLY_USD on Vercel.`);
 
-  let chat: { id: string; messages: Anthropic.Beta.BetaMessageParam[]; display: DisplayEntry[]; cost_usd: number; client_id: string | null };
+  let chat: { id: string; messages: Anthropic.Beta.BetaMessageParam[]; display: DisplayEntry[]; cost_usd: number; client_id: string | null; week_id?: string | null };
   if (opts.chatId) {
     const { data, error } = await admin.from("coach_ai_chats").select("id, messages, display, cost_usd, client_id").eq("id", opts.chatId).single();
     if (error || !data) throw new Error("Chat not found.");
     chat = data as typeof chat;
   } else {
-    const { data, error } = await admin.from("coach_ai_chats").insert({ title: opts.text.trim().slice(0, 60), client_id: opts.clientId ?? null }).select("id, messages, display, cost_usd, client_id").single();
+    const { data, error } = await admin.from("coach_ai_chats").insert({ title: opts.text.trim().slice(0, 60), client_id: opts.clientId ?? null, ...(opts.weekId ? { week_id: opts.weekId } : {}) }).select("id, messages, display, cost_usd, client_id").single();
     if (error || !data) throw new Error(error?.message ?? "Couldn't start the chat.");
     chat = data as typeof chat;
   }
@@ -279,6 +414,7 @@ export async function chatTurn(admin: Admin, opts: { chatId?: string | null; cli
     const { data: c } = await admin.from("clients").select("name").eq("id", chat.client_id).maybeSingle();
     if (c) intro = `(Chirag opened this chat from ${c.name}'s page; client id ${chat.client_id}.)\n`;
   }
+  if (!messages.length && opts.weekId) intro = await reviewIntro(admin, opts.weekId).catch(() => intro);
   messages.push({ role: "user", content: `[Today: ${new Date().toISOString().slice(0, 10)}]\n${intro}${opts.text.trim()}` });
   const display: DisplayEntry[] = [...chat.display, { role: "user", text: opts.text.trim(), at: new Date().toISOString() }];
   const actions: ChatAction[] = [];

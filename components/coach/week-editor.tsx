@@ -9,7 +9,7 @@ import { Card, Pill, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
 import AutoTextarea from "@/components/auto-textarea";
 import { niceDate } from "@/lib/dates";
-import { AiButton, AiSuggestion, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
+import { AiButton, AiSuggestion, isStuck, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
 import CheckinEditor from "@/components/coach/checkin-editor";
@@ -20,6 +20,8 @@ import { CardioAside, CardioButton, ExerciseAside, LastWeekCard } from "@/compon
 import { videoKey } from "@/lib/video";
 import { REASON_LABEL, videoRequest, type FormStatus, type VideoReason } from "@/lib/form-checks";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
+import AiChat from "@/components/coach/ai-chat";
+import type { DisplayEntry } from "@/lib/ai/coach-chat";
 
 type LibItem = { id: string; name: string; pattern: string | null; movement?: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
@@ -72,7 +74,10 @@ export default function WeekEditor({
   lastWeek = null,
   forms = {},
   doneBefore = [],
+  reviewChat = null,
 }: {
+  /** The "Discuss with AI" conversation about this draft, if there is one */
+  reviewChat?: { id: string; display: DisplayEntry[] } | null;
   clientId: string;
   clientName: string;
   status: "draft" | "pending_approval" | "live";
@@ -115,6 +120,9 @@ export default function WeekEditor({
     mobilityIds: x.mobility.map((m) => m.id),
   });
   const savedIds = useRef(idsOf(initial));
+  // "Discuss with AI": which item was picked to talk about
+  const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
+  const [discuss, setDiscuss] = useState(!!reviewChat?.display.length);
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
   const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
   const libById = useMemo(() => new Map(library.map((l) => [l.id, l])), [library]);
@@ -178,6 +186,15 @@ export default function WeekEditor({
   useEffect(() => {
     if (autoState === "saved" && error?.startsWith("Couldn't save")) setError(null);
   }, [autoState, error]);
+
+  // Fresh data from the server (e.g. the AI changed the draft): take it, unless
+  // there are edits here still waiting to save
+  useEffect(() => {
+    if (live || unsaved()) return;
+    setW(initial);
+    savedIds.current = idsOf(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
 
   useEffect(() => {
     // Leaving: drafts save right away; live weeks with unsaved edits ask first
@@ -378,9 +395,50 @@ export default function WeekEditor({
                   <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wide text-[#9A5419] [&::-webkit-details-marker]:hidden">
                     Check these ({review.flags.length}) <span className="font-normal normal-case group-open:hidden">· tap to open</span>
                   </summary>
-                  <div className="mt-1"><Bullets items={review.flags} /></div>
+                  <ul className="mt-1 flex flex-col gap-1.5 text-sm text-ink">
+                    {review.flags.map((f, i) => (
+                      <li key={i} className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">• {f}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDiscuss(true);
+                            setSeed((s) => ({ text: `About "${f}": `, n: (s?.n ?? 0) + 1 }));
+                          }}
+                          className="shrink-0 rounded-md border border-[#9A5419]/30 bg-white px-2 py-0.5 text-xs font-semibold text-[#9A5419]"
+                        >
+                          Discuss
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </details>
               )}
+              <div className="rounded-xl border border-line px-3 py-2">
+                <button type="button" onClick={() => setDiscuss((d) => !d)} className="flex w-full items-center justify-between text-left text-sm font-semibold text-navy">
+                  <span>💬 Discuss with AI{reviewChat?.display.length ? ` (${Math.ceil(reviewChat.display.length / 2)})` : ""}</span>
+                  <span className="text-xs font-normal text-muted">{discuss ? "Hide" : "Ask it to change or explain anything"}</span>
+                </button>
+                {discuss && (
+                  <div className="mt-2">
+                    <p className="mb-2 text-xs text-muted">
+                      Talk through the review: ask why, push back, or tell it what to change (exercises, cardio, mobility, instructions, check-in, the note). Changes land in this draft straight away, and the page reloads them; you still approve the week.
+                    </p>
+                    <AiChat
+                      chatId={reviewChat?.id ?? null}
+                      clientId={clientId}
+                      clientName={clientName}
+                      initial={reviewChat?.display ?? []}
+                      weekId={w.id}
+                      seed={seed}
+                      beforeSend={async () => {
+                        if (unsaved()) await persist();
+                      }}
+                      onChanged={() => router.refresh()}
+                    />
+                  </div>
+                )}
+              </div>
               {review.client_note && (
                 <div className="rounded-lg bg-paper px-3 py-2 text-sm">
                   <p className="text-xs font-semibold text-muted">Suggested &ldquo;New this week&rdquo; note</p>

@@ -13,7 +13,29 @@ const EXAMPLES = [
 ];
 
 /** The "Ask AI" conversation: Chirag's questions and the AI's answers, with the changes it made. */
-export default function AiChat({ chatId, clientId, clientName, initial }: { chatId: string | null; clientId: string | null; clientName: string | null; initial: DisplayEntry[] }) {
+export default function AiChat({
+  chatId,
+  clientId,
+  clientName,
+  initial,
+  weekId = null,
+  seed = null,
+  beforeSend,
+  onChanged,
+}: {
+  chatId: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  initial: DisplayEntry[];
+  /** Set when the chat sits on a draft week's AI review (it remembers that week) */
+  weekId?: string | null;
+  /** Text to put in the box (e.g. a "Check these" item); n changes each time */
+  seed?: { text: string; n: number } | null;
+  /** Runs before each message (the week editor saves first) */
+  beforeSend?: () => Promise<void>;
+  /** After the AI changed something */
+  onChanged?: () => void;
+}) {
   const router = useRouter();
   const [entries, setEntries] = useState<DisplayEntry[]>(initial);
   const [id, setId] = useState(chatId);
@@ -21,10 +43,18 @@ export default function AiChat({ chatId, clientId, clientName, initial }: { chat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (entries.length || busy) end.current?.scrollIntoView({ block: "end" });
-  }, [entries.length, busy]);
+    if (!seed) return;
+    setText(seed.text);
+    box.current?.focus();
+    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [seed]);
+
+  useEffect(() => {
+    if (!weekId && (entries.length || busy)) end.current?.scrollIntoView({ block: "end" });
+  }, [entries.length, busy, weekId]);
 
   async function send(q: string) {
     const question = q.trim();
@@ -34,15 +64,17 @@ export default function AiChat({ chatId, clientId, clientName, initial }: { chat
     setText("");
     setEntries((e) => [...e, { role: "user", text: question, at: new Date().toISOString() }]);
     try {
-      const res = await fetch("/api/coach-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: id, clientId, text: question }) });
+      if (beforeSend) await beforeSend();
+      const res = await fetch("/api/coach-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: id, clientId, weekId, text: question }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Something went wrong.");
       setEntries((e) => [...e, { role: "assistant", text: json.answer || "(No answer.)", actions: json.actions?.length ? json.actions : undefined, at: new Date().toISOString() }]);
       if (!id) {
         setId(json.chatId);
-        router.replace(`/coach/ai?chat=${json.chatId}`, { scroll: false });
+        if (!weekId) router.replace(`/coach/ai?chat=${json.chatId}`, { scroll: false });
       }
-      router.refresh();
+      if (json.actions?.length) onChanged?.();
+      else if (!weekId) router.refresh();
     } catch (e) {
       setError((e as Error).message);
       setText(question);
@@ -54,7 +86,7 @@ export default function AiChat({ chatId, clientId, clientName, initial }: { chat
 
   return (
     <div className="flex flex-col gap-3">
-      {entries.length === 0 && (
+      {entries.length === 0 && !weekId && (
         <div className="rounded-2xl border border-line bg-white p-4 text-sm">
           <p className="font-semibold text-ink">{clientName ? `Ask about ${clientName}, or anyone else` : "Ask about any client"}</p>
           <p className="mt-1 text-muted">It looks up plans, logs, check-ins, chat and call notes. It can change drafts when you ask; you still approve every week.</p>
@@ -93,9 +125,10 @@ export default function AiChat({ chatId, clientId, clientName, initial }: { chat
           e.preventDefault();
           send(text);
         }}
-        className="sticky bottom-20 z-10 flex items-end gap-2 rounded-2xl border border-line bg-white p-2 shadow-sm md:bottom-4"
+        className={`${weekId ? "" : "sticky bottom-20 z-10 shadow-sm md:bottom-4"} flex items-end gap-2 rounded-2xl border border-line bg-white p-2`}
       >
         <textarea
+          ref={box}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -105,7 +138,7 @@ export default function AiChat({ chatId, clientId, clientName, initial }: { chat
             }
           }}
           rows={2}
-          placeholder="Ask anything about your clients…"
+          placeholder={weekId ? "Ask about an item, or tell it what to change…" : "Ask anything about your clients…"}
           className="min-h-[2.75rem] flex-1 resize-none px-2 py-1.5 text-base outline-none"
         />
         <button disabled={busy || !text.trim()} className="rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">

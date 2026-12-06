@@ -7,6 +7,7 @@ import type { EditableWeek, PrevWeekForCompare } from "@/lib/program-actions";
 import WeekEditor from "@/components/coach/week-editor";
 import type { AiDraft } from "@/components/coach/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
+import type { DisplayEntry } from "@/lib/ai/coach-chat";
 import { asQuestions } from "@/lib/checkin";
 import { exerciseHistory } from "@/lib/exercise-history";
 import { formStatuses } from "@/lib/form-checks";
@@ -20,7 +21,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const prevRow = [...weeks].reverse().find((w) => w.week_number < week.week_number);
   const prevWeek = prevRow ? await getFullWeek(prevRow.id) : null;
 
-  const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }] = await Promise.all([
+  const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }, { data: reviewChat }] = await Promise.all([
     supabase.from("exercise_library").select("id, name, pattern, movement, video_url, library_tab").order("name"),
     supabase.from("coach_notes").select("id, body").eq("week_id", week.id).eq("kind", "suggestion").is("resolved_at", null),
     week.template_id ? supabase.from("templates").select("name").eq("id", week.template_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -31,6 +32,8 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         : Promise.resolve({ data: [] as { exercise_prescription_id: string }[] });
     })(),
     supabase.from("ai_drafts").select("id, status, payload, error, created_at").eq("week_id", week.id).eq("kind", "week_plan").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    // The "Discuss with AI" chat for this draft (none until migration 0035 has run)
+    supabase.from("coach_ai_chats").select("id, display").eq("week_id", week.id).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   // History pop-up: each exercise over the last 4 live weeks before this one
@@ -136,6 +139,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         lastWeek={lastWeek}
         forms={forms}
         doneBefore={doneBefore}
+        reviewChat={reviewChat as { id: string; display: DisplayEntry[] } | null}
       />
     </>
   );
