@@ -98,7 +98,7 @@ export default function TestsForm({ clientId, tests, today, level }: { clientId:
                         />
                         {t.unit && <span className="text-sm text-muted">{t.unit}</span>}
                       </div>
-                      <input className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-sm outline-none focus:border-navy" placeholder="Notes (optional)" value={r.notes} onChange={(e) => set(t.name, { notes: e.target.value })} />
+                      <input className="mt-1.5 w-full rounded-xl border border-line px-3 py-1.5 text-sm outline-none focus:border-navy" placeholder="Notes, or why you couldn&apos;t do it" value={r.notes} onChange={(e) => set(t.name, { notes: e.target.value })} />
                       {t.camera && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted">
                           {r.files.length > 0 && <span className="text-done">{r.files.length} file{r.files.length > 1 ? "s" : ""} sent ✓</span>}
