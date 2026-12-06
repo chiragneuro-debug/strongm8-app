@@ -9,38 +9,21 @@ import { planStatus, type PlanRow } from "@/lib/plan-status";
 import { CAPACITY } from "@/lib/capacity";
 import { termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
+import ClientTable, { SORTS, FIRST_DIR, type Row, type Sort } from "@/components/coach/client-table";
 
 export const dynamic = "force-dynamic";
 
 
-type Row = {
-  app_access: boolean;
-  terms_version: string | null;
-  date_of_birth: string | null;
-  guardian_consent_version: string | null;
-  id: string;
-  name: string;
-  status: string;
-  phase: string | null;
-  nutrition_phase: string | null;
-  current_week: number | null;
-  paid_till: string | null;
-  auth_user_id: string | null;
-  email: string | null;
-};
 
-const GROUPS: { key: string; title: string; test: (s: string) => boolean }[] = [
-  { key: "active", title: "Active", test: (s) => s === "active" },
-  { key: "joining", title: "Onboarding", test: (s) => isOnboarding(s) && s !== "waitlisted" },
-  { key: "invited", title: "Invited", test: (s) => s === "waitlisted" },
-  { key: "paused", title: "Paused", test: (s) => s === "paused" },
-  { key: "past", title: "Past clients", test: (s) => s === "completed" || s === "cancelled" },
+// colour: the matching ClickUp status colour, used for the group's heading on bigger screens
+const GROUPS: { key: string; title: string; colour: string; test: (s: string) => boolean }[] = [
+  { key: "active", title: "Active", colour: "#5f55ee", test: (s) => s === "active" },
+  { key: "joining", title: "Onboarding", colour: "#87909e", test: (s) => isOnboarding(s) && s !== "waitlisted" },
+  { key: "invited", title: "Invited", colour: "#87909e", test: (s) => s === "waitlisted" },
+  { key: "paused", title: "Paused", colour: "#aa8d80", test: (s) => s === "paused" },
+  { key: "past", title: "Past clients", colour: "#0f9d9f", test: (s) => s === "completed" || s === "cancelled" },
 ];
 
-type Sort = "name" | "week" | "due";
-const SORTS: [Sort, string][] = [["name", "Name"], ["week", "Week"], ["due", "Plan due"]];
-// The direction each sort starts in: A–Z, highest week first, soonest plan first
-const FIRST_DIR: Record<Sort, "asc" | "desc"> = { name: "asc", week: "desc", due: "asc" };
 
 // Every client as a card: who, where they are, and whether they've paid.
 export default async function ClientsPage({ searchParams }: { searchParams: { sort?: string; dir?: string } }) {
@@ -50,7 +33,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
   const sb = createClient();
   const { data } = await sb
     .from("clients")
-    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id, app_access, terms_version, date_of_birth, guardian_consent_version")
+    .select("id, name, email, status, phase, nutrition_phase, current_week, paid_till, auth_user_id, app_access, terms_version, date_of_birth, guardian_consent_version, training_status, subscription_status")
     .order("name");
   const clients = (data ?? []) as Row[];
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -64,6 +47,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
       const p = c.status === "active" ? plans.get(c.id) : undefined;
       return p ? (p.due ?? "0000-00-00") : null; // "No plan yet" counts as most urgent
     }
+    if (sort === "paid") return c.paid_till;
     return null;
   };
   const ordered = (list: Row[]) =>
@@ -97,10 +81,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
       />
       <RememberSort value={`${sort}:${dir}`} />
       {clients.length > 0 && (
-        <div className="mb-4 flex items-center gap-2 text-sm">
+        <div className="mb-4 flex items-center gap-2 text-sm md:hidden">
           <span className="text-xs text-muted">Sort</span>
           <div className="flex rounded-xl border border-line bg-white p-0.5">
-            {SORTS.map(([k, label]) => {
+            {SORTS.slice(0, 3).map(([k, label]) => {
               const on = k === sort;
               const next = on ? (dir === "asc" ? "desc" : "asc") : FIRST_DIR[k];
               return (
@@ -126,8 +110,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
           const list = ordered(clients.filter((c) => g.test(c.status)));
           if (!list.length) return null;
           const past = g.key === "past";
-          const body = (
-            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          const cards = (
+            <ul className="grid gap-2 sm:grid-cols-2 md:hidden">
               {list.map((c) => {
                 const overdue = c.paid_till !== null && c.paid_till < today && c.status === "active";
                 return (
@@ -155,18 +139,31 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
               })}
             </ul>
           );
+          const body = (
+            <>
+              {cards}
+              <ClientTable list={list} plans={plans} today={today} sort={sort} dir={dir} />
+            </>
+          );
+          const heading = (
+            <>
+              <span className="md:hidden">{g.title} ({list.length})</span>
+              <span className="hidden items-center gap-2 md:inline-flex">
+                <span className="rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white" style={{ background: g.colour }}>
+                  {g.title}
+                </span>
+                <span className="font-normal normal-case tracking-normal text-muted">{list.length}</span>
+              </span>
+            </>
+          );
           return past ? (
             <details key={g.key}>
-              <summary className="mb-2 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-                {g.title} ({list.length})
-              </summary>
+              <summary className="mb-2 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">{heading}</summary>
               {body}
             </details>
           ) : (
             <section key={g.key}>
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">
-                {g.title} ({list.length})
-              </h2>
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">{heading}</h2>
               {body}
             </section>
           );
