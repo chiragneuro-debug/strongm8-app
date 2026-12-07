@@ -9,7 +9,7 @@ import { dayLabel, niceDate, niceTime, relDay } from "@/lib/dates";
 import { Pill } from "@/components/ui";
 import WorkProgress, { type WorkPart } from "@/components/coach/work-progress";
 import { CAPACITY } from "@/lib/capacity";
-import { daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
+import { addDays, daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
 
 export const dynamic = "force-dynamic";
 
@@ -95,8 +95,11 @@ export default async function TodayPage() {
   // Plans: drafts to approve (soonest plan day first), then weeks nobody has
   // built. Only what needs doing now (Chirag, 7 Dec): overdue, due today, or
   // due later when the client has already marked their week finished.
+  // Drafts already AI-reviewed and due tomorrow show too, so they can be
+  // approved a day early (Chirag, 7 Dec).
   const actionable = (p: (typeof plans)[number]) => (p.due !== null && p.due <= today) || !!p.live?.completedAt;
-  const toApprove = plans.filter((p) => p.state === "draft" && actionable(p)).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
+  const tomorrow = addDays(today, 1);
+  const toApprove = plans.filter((p) => p.state === "draft" && (actionable(p) || (p.due === tomorrow && !!p.draft?.aiReviewed))).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
   const toBuild = plans.filter((p) => p.state === "build" && actionable(p));
 
   type N = { id: string; kind: string; client_id: string; clients: { name: string } | null; weeks: { week_number: number } | null };
