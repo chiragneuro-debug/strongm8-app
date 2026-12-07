@@ -7,6 +7,7 @@ import { needsAPush } from "@/lib/flags";
 import { planStatus } from "@/lib/plan-status";
 import { dayLabel, niceDate, niceTime, relDay } from "@/lib/dates";
 import { Pill } from "@/components/ui";
+import WorkProgress, { type WorkPart } from "@/components/coach/work-progress";
 import { CAPACITY } from "@/lib/capacity";
 import { daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
 
@@ -147,6 +148,25 @@ export default async function TodayPage() {
     .map((t) => ({ ...t, unread: realUnread.byClient.get(t.client_id) ?? 0 }))
     .filter((t) => t.unread > 0);
   const newLeads = (leads ?? []) as { id: string; name: string; created_at: string }[];
+  // Done today (India time), for the progress bar
+  const dayStart = new Date(`${today}T00:00:00+05:30`).toISOString();
+  const [{ count: published }, { count: notesSent }, { count: reviewed }, { data: replied }] = await Promise.all([
+    sb.from("weeks").select("id", { count: "exact", head: true }).eq("status", "live").gte("published_at", dayStart),
+    sb.from("ai_drafts").select("id", { count: "exact", head: true }).in("kind", ["weekly_summary", "profile"]).eq("status", "approved").gte("decided_at", dayStart),
+    sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").gte("reviewed_at", dayStart),
+    sb.from("messages").select("client_id").eq("sender", "coach").gte("created_at", dayStart).limit(1000),
+  ]);
+  const unreadIds = new Set(unread.map((t) => t.client_id));
+  const repliedTo = new Set(((replied ?? []) as { client_id: string }[]).map((m) => m.client_id).filter((id) => !unreadIds.has(id)));
+  const work: WorkPart[] = [
+    { label: "Plans", done: published ?? 0, left: toApprove.length + toBuild.length },
+    { label: "Calls", done: todays.filter((b) => b.ends_at <= nowIso).length, left: todays.filter((b) => b.ends_at > nowIso).length },
+    { label: "Progress notes", done: notesSent ?? 0, left: noteList.length },
+    { label: "Videos", done: reviewed ?? 0, left: videos ?? 0 },
+    { label: "Chats", done: repliedTo.size, left: unread.length },
+    { label: "Onboarding", done: 0, left: yourMove.filter((y) => y.you).length },
+  ];
+
   const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length;
 
   return (
@@ -161,6 +181,8 @@ export default async function TodayPage() {
           {onboardingCount > 0 && <span className="block text-xs">+ {onboardingCount} onboarding</span>}
         </Link>
       </header>
+
+      <WorkProgress parts={work} />
 
       <div className="flex flex-col gap-4">
         {nothing && <p className="rounded-2xl bg-navy-tint px-4 py-3 text-sm text-navy">You&apos;re all caught up.</p>}
