@@ -5,6 +5,9 @@ import type { CallPrep } from "@/lib/ai/tasks";
 
 const LABEL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
+/** Calls often run past their slot: the prep stays up this long after the booked end. */
+const AFTER_END_MS = 3 * 3600000;
+
 /** The client's next call (within 2 days) and its AI prep, made the evening before. */
 export default async function CallPrepCard({ clientId }: { clientId: string }) {
   const sb = createClient();
@@ -13,7 +16,7 @@ export default async function CallPrepCard({ clientId }: { clientId: string }) {
     .select("id, call_type, starts_at, meet_link")
     .eq("client_id", clientId)
     .eq("status", "booked")
-    .gt("ends_at", new Date().toISOString())
+    .gt("ends_at", new Date(Date.now() - AFTER_END_MS).toISOString())
     .lt("starts_at", new Date(Date.now() + 48 * 3600000).toISOString())
     .order("starts_at")
     .limit(1)

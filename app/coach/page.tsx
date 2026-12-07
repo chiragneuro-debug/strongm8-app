@@ -53,6 +53,8 @@ export default async function TodayPage() {
   const sb = createClient();
   const today = istDay(new Date().toISOString());
   const nowIso = new Date().toISOString();
+  // A call stays on Today for 3 hours after its booked end (calls run over)
+  const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
   const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }] = await Promise.all([
     planStatus(today),
@@ -68,7 +70,7 @@ export default async function TodayPage() {
       .from("bookings")
       .select("id, client_id, call_type, starts_at, ends_at, meet_link, clients ( name )")
       .eq("status", "booked")
-      .gt("ends_at", nowIso)
+      .gt("ends_at", sinceIso)
       .order("starts_at")
       .limit(20),
     sb
@@ -83,10 +85,10 @@ export default async function TodayPage() {
   ]);
 
   // Calls: today's, or the next one if today is free
-  type B = { id: string; client_id: string; call_type: string; starts_at: string; meet_link: string | null; clients: { name: string } | null };
+  type B = { id: string; client_id: string; call_type: string; starts_at: string; ends_at: string; meet_link: string | null; clients: { name: string } | null };
   const calls = (bookings ?? []) as unknown as B[];
   const todays = calls.filter((b) => istDay(b.starts_at) === today);
-  const next = todays.length ? null : calls[0] ?? null;
+  const next = todays.length ? null : calls.find((b) => b.ends_at > nowIso) ?? null;
   const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
   // Plans: drafts to approve (soonest plan day first), then weeks nobody has built
