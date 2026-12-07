@@ -56,7 +56,7 @@ export async function confirmLevel(clientId: string, level: string) {
   const testsWait = o.parq_flagged && !o.parq_cleared_at;
   await tellClient(
     admin, clientId, `onb-assess-open:${clientId}`, testsWait ? "Your level is set" : "Your fitness tests are open",
-    `${testsWait ? "Your fitness tests open as soon as I've been through your health answers." : "Your fitness tests for your level are now in the app: they take about 45 minutes."} Please finish them and have your Start call with me by ${fmtDay(deadline)}. Book the call now for a day after you'll have done the tests.`
+    `${testsWait ? "Your fitness tests open as soon as I've been through your health answers." : "Your fitness tests for your level are now in the app: they take about 45 minutes."} Please finish your assessments and have your Start call with me by ${fmtDay(deadline)}. Once they're all in, the app lets you book the call.`
   );
   done(clientId);
 }
@@ -91,7 +91,7 @@ export async function coachStep(clientId: string, step: CoachStep) {
     const testsWait = o.parq_flagged && !o.parq_cleared_at;
     await tellClient(
       admin, clientId, `onb-assess-open:${clientId}`, "Your fitness tests are open",
-      `Thanks for the call! ${testsWait ? "Your fitness tests open once I've reviewed your health answers." : "Your fitness tests are now in the app."} Please finish your assessments and have your assessment call by ${fmtDay(deadline)}: book it now so we keep your place.`
+      `Thanks for the call! ${testsWait ? "Your fitness tests open once I've reviewed your health answers." : "Your fitness tests are now in the app."} Please finish your assessments and have your assessment call by ${fmtDay(deadline)}. Once they're all in, the app lets you book the call.`
     );
   }
 

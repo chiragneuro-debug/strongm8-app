@@ -37,8 +37,8 @@ async function clientInfo(admin: Admin, clientId: string) {
   return { ...(data as { id: string; name: string; email: string | null; status: string; timezone: string; auth_user_id: string | null }), pathway: (o?.pathway as string | undefined) ?? "v2" };
 }
 
-function allowed(t: CallType, client: { status: string; pathway: string }, role: "client" | "coach") {
-  return role === "coach" || (t.client_statuses.includes(client.status) && pathwayAllows(t.code, client.status, client.pathway));
+function allowed(t: CallType, client: { status: string; pathway: string }, role: "client" | "coach", rescheduling = false) {
+  return role === "coach" || (t.client_statuses.includes(client.status) && pathwayAllows(t.code, client.status, client.pathway, { rescheduling }));
 }
 
 async function notifyCoach(admin: Admin, title: string, body: string, url = "/coach/calendar") {
@@ -54,7 +54,7 @@ export async function getSlots(callType: string, opts: { clientId?: string; resc
   const client = await clientInfo(admin, clientId);
   const { types, settings } = await loadConfig(admin);
   const t = types.find((x) => x.code === callType);
-  if (!t || !allowed(t, client, role)) throw new Error("That call type isn't available to book.");
+  if (!t || !allowed(t, client, role, !!opts.rescheduleId)) throw new Error("That call type isn't available to book.");
   try {
     const { slots } = await slotsFor(admin, t, settings, { ignoreBookingId: opts.rescheduleId, coach: role === "coach" });
     return slots.map((s) => s.start);
@@ -68,12 +68,12 @@ export async function bookCall(callType: string, start: number, opts: { clientId
   const client = await clientInfo(admin, clientId);
   const { types, settings } = await loadConfig(admin);
   const t = types.find((x) => x.code === callType);
-  if (!t || !allowed(t, client, role)) throw new Error("That call type isn't available to book.");
+  if (!t || !allowed(t, client, role, !!opts.rescheduleId)) throw new Error("That call type isn't available to book.");
 
   let existing: { id: string; google_event_id: string | null; starts_at: string; call_type: string } | null = null;
   if (opts.rescheduleId) {
     const { data } = await admin.from("bookings").select("id, google_event_id, starts_at, call_type, client_id, status").eq("id", opts.rescheduleId).single();
-    if (!data || data.client_id !== clientId || data.status !== "booked") throw new Error("That booking can't be changed.");
+    if (!data || data.client_id !== clientId || data.status !== "booked" || data.call_type !== callType) throw new Error("That booking can't be changed.");
     if (role === "client" && Date.parse(data.starts_at) - Date.now() < t.cancel_notice_hours * 3600000)
       throw new Error(`Calls can only be moved more than ${t.cancel_notice_hours} hours ahead. Message Chirag in Chat instead.`);
     existing = data;

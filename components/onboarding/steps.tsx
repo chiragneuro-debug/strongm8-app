@@ -52,7 +52,10 @@ async function StepsV2({ clientId, status, o, today, timeZone }: { clientId: str
     const food = tasks.find((t) => t.key === "food")!;
     if (!food.done) next = { title: "While I check your level", body: "Start your 3-day food log and send your recent workouts. Your fitness tests open as soon as I've checked your level, usually within a day.", href: "/start/food", cta: "Start the food log" };
   } else if (!tests.done && !tests.locked) {
-    next = { title: "Do your fitness tests", body: `About 45 minutes, in one go if you can. ${startBooked ? "" : "Book your Start call for a day after you'll have done them."}`.trim(), href: "/start/tests", cta: "Open the tests" };
+    next = { title: "Do your fitness tests", body: `About 45 minutes, in one go if you can. ${startBooked ? "" : "Once your assessments are all in, you can book your Start call."}`.trim(), href: "/start/tests", cta: "Open the tests" };
+  } else if (status === "pre_assessment" && !startBooked) {
+    const todo = tasks.find((t) => !t.done && !t.locked && !t.optional);
+    if (todo) next = { title: "Finish your assessments", body: `Next up: ${todo.label}. Once they're all in, you can book your Start call.`, href: todo.href, cta: "Continue" };
   } else if (!startBooked) {
     next = {
       title: "Book your Start call",
@@ -105,8 +108,8 @@ async function StepsV2({ clientId, status, o, today, timeZone }: { clientId: str
             now={levelDone && leftRequired === 0 && !startBooked}
             title="Start call (40 minutes)"
             sub={startBooked ? `Booked: ${when(startBooked.starts_at)}` : deadline ? `By ${fmtDay(deadline)}` : "Within a week of your tests opening"}
-            href={levelDone ? "/book" : undefined}
-            action={levelDone ? (startBooked ? "Change" : "Book") : undefined}
+            href={levelDone && (startBooked || status !== "pre_assessment") ? "/book" : undefined}
+            action={levelDone && (startBooked || status !== "pre_assessment") ? (startBooked ? "Change" : "Book") : undefined}
           />
           <Row title="Your plan" sub="Usually ready within a day or two of the call" />
         </ol>
@@ -141,10 +144,13 @@ async function StepsV1({ clientId, status, o, today, timeZone }: { clientId: str
   let next: { title: string; body: string; href: string; cta: string } | null = null;
   if (status === "onboarded" && !onbBooked)
     next = { title: "Book your onboarding call", body: "30 minutes with me on Google Meet: your history, health, goals and routine. Your fitness tests open after it.", href: "/book", cta: "Pick a time" };
-  else if (status !== "onboarded" && !assessBooked)
+  else if (status === "pre_assessment" && !assessBooked) {
+    const todo = tasks.find((t) => !t.done && !t.locked);
+    if (todo) next = { title: "Finish your assessments", body: `${tasks.filter((t) => !t.done && !t.optional).length} to go. Once they're all in, you can book your assessment call: we go through your results and agree your plan.`, href: todo.href, cta: "Continue" };
+  } else if (status !== "onboarded" && !assessBooked)
     next = {
       title: "Book your assessment call",
-      body: `${status === "in_assessment" ? "Your assessments are done. " : "Pick a date by when you'll have finished your assessments. "}We go through your results and agree your plan.`,
+      body: `${status === "in_assessment" ? "Your assessments are done. " : ""}We go through your results and agree your plan.`,
       href: "/book",
       cta: "Pick a time",
     };
@@ -202,8 +208,8 @@ async function StepsV1({ clientId, status, o, today, timeZone }: { clientId: str
             now={status !== "onboarded" && left === 0}
             title="Assessment call"
             sub={assessBooked ? `Booked: ${when(assessBooked.starts_at)}` : deadline ? `By ${fmtDay(deadline)}` : "Within 2 weeks of the onboarding call"}
-            href={status !== "onboarded" ? "/book" : undefined}
-            action={status !== "onboarded" ? (assessBooked ? "Change" : "Book") : undefined}
+            href={status !== "onboarded" && (assessBooked || status !== "pre_assessment") ? "/book" : undefined}
+            action={status !== "onboarded" && (assessBooked || status !== "pre_assessment") ? (assessBooked ? "Change" : "Book") : undefined}
           />
           <Row title="Your plan" sub="Usually ready a few days after the assessment call" />
         </ol>

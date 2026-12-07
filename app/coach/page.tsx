@@ -134,7 +134,7 @@ export default async function TodayPage() {
       if (c.status === "in_assessment") return [{ c, text: `Assessments done: waiting for them to book the call${by}`, you: false, late: false }];
       const keys = v2 && !o.labs_required ? ["tests_at", "food_log_at", "workout_logs_at"] : ["tests_at", "labs_at", "food_log_at", "workout_logs_at"];
       const done = keys.filter((k) => o[k]).length;
-      return [{ c, text: `Assessments ${done} of ${keys.length} done, no call booked${by}${left !== null && left <= 3 ? ` (${left === 0 ? "today" : `${left} days left`})` : ""}`, you: false, late: left !== null && left <= 3 }];
+      return [{ c, text: `Assessments ${done} of ${keys.length} done${by}${left !== null && left <= 3 ? ` (${left === 0 ? "today" : `${left} days left`})` : ""}`, you: false, late: left !== null && left <= 3 }];
     }
     if (c.status === "post_assessment" && !o.plan_ready_at) return [{ c, text: `Build and publish their Week 1${inStage(ago(o.assessment_call_done_at))}`, you: true, late: false }];
     if (c.status === "post_assessment") return [{ c, text: "Plan ready: waiting for them to subscribe", you: false, late: false }];

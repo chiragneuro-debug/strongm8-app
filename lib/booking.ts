@@ -72,8 +72,13 @@ export function fmtWhen(iso: string | number, timeZone: string) {
  */
 const V1_ONLY = ["onboarding", "assessment"];
 const V2_ONLY = ["start", "hello"];
+const AFTER_ASSESSMENTS = ["assessment", "start"];
 const ONBOARDING_STATUSES = ["waitlisted", "onboarded", "pre_assessment", "in_assessment", "post_assessment"];
-export function pathwayAllows(code: string, status: string, pathway: string | null | undefined) {
+export function pathwayAllows(code: string, status: string, pathway: string | null | undefined, opts: { rescheduling?: boolean } = {}) {
+  // The assessment / Start call opens once every assessment is in (Chirag, 7 Dec):
+  // booking it in Pre-Assessment let clients book before doing any tests. A call
+  // booked before this rule can still be moved.
+  if (status === "pre_assessment" && AFTER_ASSESSMENTS.includes(code) && !opts.rescheduling) return false;
   if (!ONBOARDING_STATUSES.includes(status)) return !V2_ONLY.includes(code);
   return pathway === "v1" ? !V2_ONLY.includes(code) : !V1_ONLY.includes(code);
 }

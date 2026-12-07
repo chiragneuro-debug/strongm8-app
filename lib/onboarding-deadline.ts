@@ -77,7 +77,7 @@ export async function onboardingReminders(admin: Admin) {
     if (c.status === "waitlisted" && o.fee_paid_at && !o.registration_at && since(o.fee_paid_at) >= 2)
       await tell("nudge-register", "Your “About you” form", v2 ? "It takes about 10 minutes. Then I check your level and your fitness tests open." : "It takes about 10 minutes, and then you can book your onboarding call.");
     if (v2 && c.status === "pre_assessment" && !o.tests_at && since(o.level_confirmed_at) >= 2)
-      await tell("nudge-tests", "Your fitness tests", "About 45 minutes, in one go if you can. Then book your Start call: everything's in the app.", "/start/tests");
+      await tell("nudge-tests", "Your fitness tests", "About 45 minutes, in one go if you can. Once your assessments are all in, you can book your Start call.", "/start/tests");
     if (!v2 && c.status === "onboarded" && !call && since(o.registration_at) >= 2)
       await tell("nudge-book-onb", "Book your onboarding call", "Pick a time that suits you. Meanwhile you can start your food log and send your blood tests and recent workouts.", "/book");
     if (c.status === "in_assessment" && !call && since(o.assessments_done_at) >= 2)
@@ -91,23 +91,33 @@ export async function onboardingReminders(admin: Admin) {
       const onTime = call?.call_type === (v2 ? "start" : "assessment") && localDate(call.starts_at, tz) <= dl;
       if (onTime) continue;
       const by = fmtDay(dl);
+      // Still doing the assessments: the call can't be booked until they're in
+      const pre = c.status === "pre_assessment";
+      const url = pre ? "/start" : "/book";
       if (left === 7 && !v2)
-        await tell(`dl7-${dl}`, "One week to your assessment call", `Your assessments and assessment call are due by ${by}. Book the call now so we keep your place: you can finish the assessments before it.`, "/book");
+        await tell(
+          `dl7-${dl}`,
+          "One week to your assessment call",
+          pre
+            ? `Your assessments and assessment call are due by ${by}. Please finish your assessments in the next few days: once they're all in, you can book the call.`
+            : `Your assessment call is due by ${by}. Book it now so we keep your place.`,
+          url
+        );
       if (left === 3)
         await tell(
           `dl3-${dl}`,
-          `3 days left to book your ${callName}`,
+          pre ? `3 days left for your assessments and ${callName}` : `3 days left to book your ${callName}`,
           v2
             ? `Please have your Start call by ${by}. If it isn't done by then, your place may be passed to someone on the waitlist (refund policy: ${REFUND_URL}).`
             : `Please have your assessment call by ${by}. If it isn't done by then, your place may be passed to someone on the waitlist. Under the refund policy, the onboarding fee isn't refundable after the onboarding call (${REFUND_URL}).`,
-          "/book"
+          url
         );
       if (left === 0)
         await tell(
           `dl0-${dl}`,
           `Today's the deadline for your ${callName}`,
-          `Book it today, or message Chirag if you need more time. After today your place may be passed to someone on the waitlist (refund policy: ${REFUND_URL}).`,
-          "/book"
+          `${pre ? "Finish your assessments and book it today" : "Book it today"}, or message Chirag if you need more time. After today your place may be passed to someone on the waitlist (refund policy: ${REFUND_URL}).`,
+          url
         );
       if (left === -1) {
         for (const uid of await coachUserIds(admin))
