@@ -8,6 +8,8 @@ export type PlanRow = {
   client: { id: string; name: string; current_week: number | null; signedIn: boolean };
   /** completedAt: when the client marked the week finished ("I'm done with this week") */
   live: { id: string; week_number: number; start_date: string | null; completedAt: string | null } | null;
+  /** The live week before it (last week, once a new one has started) */
+  prev: { week_number: number; completedAt: string | null } | null;
   liveEnds: string | null; // last day of the live week
   draft: { id: string; week_number: number; start_date: string | null; aiReviewed: boolean } | null;
   state: "draft" | "build" | "ok";
@@ -42,12 +44,15 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
   return ((clients ?? []) as { id: string; name: string; current_week: number | null; auth_user_id: string | null }[]).map((c) => {
     const ws = (byClient.get(c.id) ?? []).sort((a, b) => a.week_number - b.week_number);
     const d = ws.filter((w) => w.status !== "live").pop() ?? null;
-    const l = ws.filter((w) => w.status === "live").pop() ?? null;
+    const lives = ws.filter((w) => w.status === "live");
+    const l = lives[lives.length - 1] ?? null;
+    const pw = lives[lives.length - 2] ?? null;
     const liveEnds = l?.start_date ? addDays(l.start_date, 6) : null;
     const needsNext = !d && (!l || (liveEnds !== null && liveEnds <= addDays(today, 1)));
     return {
       client: { id: c.id, name: c.name, current_week: c.current_week, signedIn: !!c.auth_user_id },
       live: l ? { id: l.id, week_number: l.week_number, start_date: l.start_date, completedAt: l.client_completed_at } : null,
+      prev: pw ? { week_number: pw.week_number, completedAt: pw.client_completed_at } : null,
       liveEnds,
       draft: d ? { id: d.id, week_number: d.week_number, start_date: d.start_date, aiReviewed: reviewed.has(d.id) } : null,
       state: d ? "draft" : needsNext ? "build" : "ok",

@@ -59,9 +59,13 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
           if (x === y) return byName(a, b);
           return (x < y ? -1 : 1) * (dir === "asc" ? 1 : -1);
         });
-  // Active clients who've marked their current week finished
-  const finished = clients.filter((c) => c.status === "active" && plans.get(c.id)?.live?.completedAt);
-  const onApp = clients.filter((c) => c.status === "active" && plans.has(c.id)).length;
+  // Who marked their week finished: this week (so far) and last week
+  const onAppList = clients.filter((c) => c.status === "active" && plans.has(c.id));
+  const onApp = onAppList.length;
+  const finished = onAppList.filter((c) => plans.get(c.id)?.live?.completedAt);
+  const withPrev = onAppList.filter((c) => plans.get(c.id)?.prev);
+  const prevDone = withPrev.filter((c) => plans.get(c.id)!.prev!.completedAt);
+  const prevNot = withPrev.filter((c) => !plans.get(c.id)!.prev!.completedAt);
   const notIn = clients.filter((c) => c.app_access && !c.auth_user_id && !["waitlisted", "completed", "cancelled"].includes(c.status)).length;
 
   return (
@@ -84,20 +88,30 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
       />
       <RememberSort value={`${sort}:${dir}`} />
       {onApp > 0 && (
-        <div className="mb-4 rounded-2xl border border-line bg-white px-4 py-3 text-sm">
-          <p className="font-semibold text-ink">
-            <span className="text-done">✓</span> Finished their week: {finished.length} of {onApp}
-          </p>
-          {finished.length > 0 ? (
-            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-              {ordered(finished).map((c) => (
-                <Link key={c.id} href={`/coach/clients/${c.id}`} className="font-medium text-navy">
-                  {c.name} <span className="text-xs font-normal text-muted">W{plans.get(c.id)!.live!.week_number}</span>
-                </Link>
-              ))}
+        <div className="mb-4 grid gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-sm md:grid-cols-2">
+          <div>
+            <p className="font-semibold text-ink">
+              <span className="text-done">✓</span> Finished this week: {finished.length} of {onApp}
             </p>
-          ) : (
-            <p className="mt-1 text-xs text-muted">Nobody has pressed &ldquo;I&apos;m done with this week&rdquo; yet.</p>
+            {finished.length > 0 ? (
+              <NameList list={ordered(finished)} week={(c) => plans.get(c.id)!.live!.week_number} />
+            ) : (
+              <p className="mt-1 text-xs text-muted">Nobody yet. Clients press &ldquo;I&apos;m done with this week&rdquo; once they&apos;ve logged it all.</p>
+            )}
+          </div>
+          {withPrev.length > 0 && (
+            <div>
+              <p className="font-semibold text-ink">
+                Last week: {prevDone.length} of {withPrev.length} finished
+              </p>
+              {prevDone.length > 0 && <NameList list={ordered(prevDone)} week={(c) => plans.get(c.id)!.prev!.week_number} />}
+              {prevNot.length > 0 && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-xs text-muted">Didn&apos;t mark it finished ({prevNot.length})</summary>
+                  <NameList list={ordered(prevNot)} week={(c) => plans.get(c.id)!.prev!.week_number} muted />
+                </details>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -207,6 +221,18 @@ function NextPlan({ p, today }: { p: PlanRow | undefined; today: string }) {
     <p className={`text-xs ${late ? "font-semibold text-[#9A5419]" : "text-ink"}`}>
       {n < 0 ? "Plan was due" : "Next plan"} {day}
       {what}
+    </p>
+  );
+}
+
+function NameList({ list, week, muted }: { list: Row[]; week: (c: Row) => number; muted?: boolean }) {
+  return (
+    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+      {list.map((c) => (
+        <Link key={c.id} href={`/coach/clients/${c.id}`} className={`font-medium ${muted ? "text-ink" : "text-navy"}`}>
+          {c.name} <span className="text-xs font-normal text-muted">W{week(c)}</span>
+        </Link>
+      ))}
     </p>
   );
 }

@@ -124,9 +124,10 @@ const Dash = () => <span className="text-muted">–</span>;
 
 /** The client marked their current week finished ("I'm done with this week") */
 export function WeekDone({ p }: { p: PlanRow | undefined }) {
-  if (!p?.live?.completedAt) return null;
-  const day = new Date(p.live.completedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-  return <span className="block text-[11px] font-semibold text-done" title={`Week ${p.live.week_number} marked finished ${day}`}>✓ Finished {day}</span>;
+  const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  if (p?.live?.completedAt) return <span className="block text-[11px] font-semibold text-done" title={`Week ${p.live.week_number} marked finished ${day(p.live.completedAt)}`}>✓ Finished {day(p.live.completedAt)}</span>;
+  if (p?.prev?.completedAt) return <span className="block text-[11px] text-done" title={`Week ${p.prev.week_number} marked finished ${day(p.prev.completedAt)}`}>✓ W{p.prev.week_number} finished</span>;
+  return null;
 }
 
 // A ClickUp-style dropdown tag; unknown values show as plain grey
