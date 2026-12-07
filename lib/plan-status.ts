@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 
 export type PlanRow = {
   client: { id: string; name: string; current_week: number | null; signedIn: boolean };
-  live: { id: string; week_number: number; start_date: string | null } | null;
+  /** completedAt: when the client marked the week finished ("I'm done with this week") */
+  live: { id: string; week_number: number; start_date: string | null; completedAt: string | null } | null;
   liveEnds: string | null; // last day of the live week
   draft: { id: string; week_number: number; start_date: string | null; aiReviewed: boolean } | null;
   state: "draft" | "build" | "ok";
@@ -24,11 +25,11 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
     sb.from("clients").select("id, name, current_week, auth_user_id").eq("status", "active").eq("app_access", true).order("name"),
     sb
       .from("weeks")
-      .select("id, week_number, status, start_date, programs!inner ( client_id, is_active )")
+      .select("id, week_number, status, start_date, client_completed_at, programs!inner ( client_id, is_active )")
       .eq("programs.is_active", true)
       .or(`status.neq.live,start_date.gte.${recent},start_date.is.null`),
   ]);
-  type W = { id: string; week_number: number; status: string; start_date: string | null; programs: { client_id: string } };
+  type W = { id: string; week_number: number; status: string; start_date: string | null; client_completed_at: string | null; programs: { client_id: string } };
   const all = (weeks ?? []) as unknown as W[];
   const draftIds = all.filter((w) => w.status !== "live").map((w) => w.id);
   const { data: reviews } = draftIds.length
@@ -46,7 +47,7 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
     const needsNext = !d && (!l || (liveEnds !== null && liveEnds <= addDays(today, 1)));
     return {
       client: { id: c.id, name: c.name, current_week: c.current_week, signedIn: !!c.auth_user_id },
-      live: l ? { id: l.id, week_number: l.week_number, start_date: l.start_date } : null,
+      live: l ? { id: l.id, week_number: l.week_number, start_date: l.start_date, completedAt: l.client_completed_at } : null,
       liveEnds,
       draft: d ? { id: d.id, week_number: d.week_number, start_date: d.start_date, aiReviewed: reviewed.has(d.id) } : null,
       state: d ? "draft" : needsNext ? "build" : "ok",

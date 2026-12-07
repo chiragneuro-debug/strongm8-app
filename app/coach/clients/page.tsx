@@ -9,7 +9,7 @@ import { planStatus, type PlanRow } from "@/lib/plan-status";
 import { CAPACITY } from "@/lib/capacity";
 import { termsCurrent } from "@/lib/terms";
 import { needsGuardian } from "@/lib/guardian";
-import ClientTable, { SORTS, FIRST_DIR, type Row, type Sort } from "@/components/coach/client-table";
+import ClientTable, { SORTS, FIRST_DIR, WeekDone, type Row, type Sort } from "@/components/coach/client-table";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +59,9 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
           if (x === y) return byName(a, b);
           return (x < y ? -1 : 1) * (dir === "asc" ? 1 : -1);
         });
+  // Active clients who've marked their current week finished
+  const finished = clients.filter((c) => c.status === "active" && plans.get(c.id)?.live?.completedAt);
+  const onApp = clients.filter((c) => c.status === "active" && plans.has(c.id)).length;
   const notIn = clients.filter((c) => c.app_access && !c.auth_user_id && !["waitlisted", "completed", "cancelled"].includes(c.status)).length;
 
   return (
@@ -80,6 +83,24 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
         }
       />
       <RememberSort value={`${sort}:${dir}`} />
+      {onApp > 0 && (
+        <div className="mb-4 rounded-2xl border border-line bg-white px-4 py-3 text-sm">
+          <p className="font-semibold text-ink">
+            <span className="text-done">✓</span> Finished their week: {finished.length} of {onApp}
+          </p>
+          {finished.length > 0 ? (
+            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              {ordered(finished).map((c) => (
+                <Link key={c.id} href={`/coach/clients/${c.id}`} className="font-medium text-navy">
+                  {c.name} <span className="text-xs font-normal text-muted">W{plans.get(c.id)!.live!.week_number}</span>
+                </Link>
+              ))}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-muted">Nobody has pressed &ldquo;I&apos;m done with this week&rdquo; yet.</p>
+          )}
+        </div>
+      )}
       {clients.length > 0 && (
         <div className="mb-4 flex items-center gap-2 text-sm md:hidden">
           <span className="text-xs text-muted">Sort</span>
@@ -124,6 +145,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: { so
                       <p className="text-sm text-muted">
                         {[c.current_week && c.status === "active" ? `Week ${c.current_week}` : null, c.phase, c.nutrition_phase].filter(Boolean).join(" · ") || "–"}
                       </p>
+                      {c.status === "active" && <WeekDone p={plans.get(c.id)} />}
                       {c.status === "active" && <NextPlan p={plans.get(c.id)} today={today} />}
                       <p className="flex flex-wrap gap-x-3 text-xs">
                         {c.paid_till && (

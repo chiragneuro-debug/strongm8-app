@@ -95,7 +95,7 @@ export default function ClientTable({ list, plans, today, sort, dir }: { list: R
                     </span>
                   </Link>
                 </td>
-                {cell(active && c.current_week ? <span className="tabular-nums text-ink">{c.current_week}</span> : <Dash />)}
+                {cell(active && c.current_week ? <><span className="tabular-nums text-ink">{c.current_week}</span><WeekDone p={plans.get(c.id)} /></> : <Dash />)}
                 {cell(active ? <PlanCell p={plans.get(c.id)} today={today} /> : !active && c.status !== "paused" ? <Pill tone={isOnboarding(c.status) ? "amber" : "muted"}>{STATUS_LABEL[c.status] ?? c.status}</Pill> : <Dash />)}
                 {cell(<Tag v={c.phase} />)}
                 {cell(<Tag v={c.nutrition_phase} />)}
@@ -121,6 +121,13 @@ export default function ClientTable({ list, plans, today, sort, dir }: { list: R
 }
 
 const Dash = () => <span className="text-muted">–</span>;
+
+/** The client marked their current week finished ("I'm done with this week") */
+export function WeekDone({ p }: { p: PlanRow | undefined }) {
+  if (!p?.live?.completedAt) return null;
+  const day = new Date(p.live.completedAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return <span className="block text-[11px] font-semibold text-done" title={`Week ${p.live.week_number} marked finished ${day}`}>✓ Finished {day}</span>;
+}
 
 // A ClickUp-style dropdown tag; unknown values show as plain grey
 function Tag({ v }: { v: string | null }) {
