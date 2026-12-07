@@ -83,7 +83,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const since = shown[0]?.start_date ?? d(daysAgo(35));
 
   const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes] = await Promise.all([
-    admin.from("health_restrictions").select("condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
+    admin.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
     admin.from("goal_entries").select("description, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
     admin.from("nutrition_targets").select("effective_from, goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g, notes").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1),
@@ -124,8 +124,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(`Today: ${new Date().toISOString().slice(0, 10)}. Client's current week: ${c.current_week ?? "–"}.`);
 
   push("\n## Health register (never program around these; respect every one)");
-  const rs = (restr.data ?? []) as { condition: string; status: string; programming_notes: string | null; last_confirmed: string | null }[];
-  if (rs.length) for (const r of rs) push(`- ${r.condition} [${r.status}${r.last_confirmed ? `, confirmed ${r.last_confirmed}` : ""}]${r.programming_notes ? `: ${clean(r.programming_notes)}` : ""}`);
+  const rs = (restr.data ?? []) as { id: string; condition: string; status: string; programming_notes: string | null; last_confirmed: string | null }[];
+  if (rs.length) for (const r of rs) push(`- ${r.condition} [${r.status}${r.last_confirmed ? `, confirmed ${r.last_confirmed}` : ""}; item id ${r.id}]${r.programming_notes ? `: ${clean(r.programming_notes)}` : ""}`);
   else push("- None recorded.");
 
   push("\n## Goals");

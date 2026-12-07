@@ -25,7 +25,7 @@ export type DisplayEntry = { role: "user" | "assistant"; text: string; actions?:
 const CHAT_RULES = `# Ask AI (chat with Chirag)
 You are talking with Chirag directly, inside his coach app. Answer his questions about his clients and help him run the business.
 - Look things up with the tools instead of guessing. Use list_clients for roster questions; client_details for anything about one client (plan vs logs, check-ins, chat, call notes, coach notes, health register, the current draft with item ids).
-- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. When he asks, you may also set a client's training level, training phase, nutrition phase, target weight and main goal (update_client_settings), their nutrition targets (set_nutrition_targets: new targets apply from today, earlier weeks keep theirs) and which block template their program follows (list_templates, then set_program_template). Point out anything in his numbers that doesn't add up before changing it, but if he confirms, make the change. Never claim to have changed anything a tool didn't confirm.
+- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. When he asks, you may also set a client's training level, training phase, nutrition phase, target weight and main goal (update_client_settings), their nutrition targets (set_nutrition_targets: new targets apply from today, earlier weeks keep theirs) and which block template their program follows (list_templates, then set_program_template). You may add items to a client's health register or update them (add_health_item, update_health_item; item ids are in client_details): conditions, injuries and medical findings that programming must respect. New items are coach-only until Chirag ticks "show to client" on the profile, so say so. Point out anything in his numbers that doesn't add up before changing it, but if he confirms, make the change. Never claim to have changed anything a tool didn't confirm.
 - You cannot change live weeks, message clients, approve or publish anything, or change payments. If he asks, say what he needs to tap instead (e.g. "Approve & publish" on the draft). Only name buttons and screens you know exist.
 - A client's current week is always their latest live week; there is no setting for it. To move a client back a week, Chirag opens the newer live week on the client's Program tab and taps Unpublish (it becomes a draft again, and the client's app shows the week before).
 - Be brief and concrete: short answers, numbers and dates from the data, client names. Use plain text with short lists; no tables, no headings.
@@ -165,6 +165,31 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
       fat_min: { type: ["integer", "null"], description: "grams, or null." },
       fat_max: { type: ["integer", "null"], description: "grams, or null." },
       fiber_g: { type: ["integer", "null"], description: "grams, or null." },
+    },
+    false
+  ),
+  tool(
+    "add_health_item",
+    "Add a condition, injury or medical finding to a client's health register (coach-only until Chirag shows it to the client). Every draft is checked against the register.",
+    {
+      client_id: S("The client's id."),
+      condition: S("Coach wording, e.g. 'Pre-diabetes (HbA1c 6.1%, Mar 2026)' or 'Low back ache / sciatica history (L lower back strain, Aug 2026)'."),
+      status: { type: "string", enum: ["Active", "Unverified", "Resolved"], description: "Active: confirmed and current. Unverified: from notes or a sheet, not yet confirmed with the client." },
+      programming_notes: NS("What to program around it, coach-only, e.g. 'Avoid loaded spinal flexion; stop if pain above 3/10'. Or null."),
+      client_label: NS("Short client-facing name, e.g. 'Lower back', for when Chirag shows it. Or null."),
+      client_explanation: NS("One client-facing line, e.g. 'We keep heavy bending under load out for now'. Or null."),
+    },
+    false
+  ),
+  tool(
+    "update_health_item",
+    "Update an item in a client's health register: status, wording or programming notes. Null leaves a field as it is.",
+    {
+      item_id: S("The item id from client_details."),
+      condition: NS("New coach wording, or null."),
+      status: { type: ["string", "null"], enum: ["Active", "Unverified", "Resolved", null], description: "New status, or null." },
+      programming_notes: NS("New programming notes, or null."),
+      confirmed_today: { type: "boolean", description: "True if Chirag has just confirmed it with the client (sets last confirmed to today)." },
     },
     false
   ),
@@ -436,6 +461,41 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const fat = row.fat_min === row.fat_max ? `${row.fat_min}` : `${row.fat_min}-${row.fat_max}`;
       const said = `${kcal} kcal, ${row.protein_g} g protein, ${row.carbs_g ?? "–"} g carbs, ${fat} g fat, ${row.fiber_g} g fiber`;
       return { text: `Nutrition targets saved from ${from}: ${said}.`, action: { label: `${c.name}: targets ${said}`, href: `/coach/clients/${clientId}?tab=profile&view=details` } };
+    }
+    case "add_health_item": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const condition = String(input.condition ?? "").trim();
+      if (!condition) throw new Error("Say what the condition is.");
+      const status = ["Active", "Unverified", "Resolved"].includes(String(input.status)) ? String(input.status) : "Unverified";
+      const txt = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+      const { error } = await admin.from("health_restrictions").insert({
+        client_id: clientId, condition: condition.slice(0, 300), status,
+        programming_notes: txt(input.programming_notes, 1000), client_label: txt(input.client_label, 80), client_explanation: txt(input.client_explanation, 300),
+        // Clients only see what Chirag has approved: he ticks "show to client" himself
+        show_to_client: false,
+        last_confirmed: status === "Active" ? today : null,
+      });
+      if (error) throw new Error(error.message);
+      return { text: `Added to the health register (${status}, not shown to the client yet).`, action: { label: `${c.name}: health register + ${condition.slice(0, 60)}`, href: `/coach/clients/${clientId}?tab=profile&view=notes` } };
+    }
+    case "update_health_item": {
+      const { data: r } = await admin.from("health_restrictions").select("id, client_id, condition, clients ( name )").eq("id", String(input.item_id)).maybeSingle();
+      if (!r) throw new Error("No health register item with that id.");
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (typeof input.condition === "string" && input.condition.trim()) patch.condition = input.condition.trim().slice(0, 300);
+      if (input.status != null) {
+        if (!["Active", "Unverified", "Resolved"].includes(String(input.status))) throw new Error("Status must be Active, Unverified or Resolved.");
+        patch.status = String(input.status);
+      }
+      if (typeof input.programming_notes === "string") patch.programming_notes = input.programming_notes.trim().slice(0, 1000) || null;
+      if (input.confirmed_today === true) patch.last_confirmed = today;
+      if (Object.keys(patch).length === 1) throw new Error("Nothing to change.");
+      const { error } = await admin.from("health_restrictions").update(patch).eq("id", r.id);
+      if (error) throw new Error(error.message);
+      const name = (r.clients as unknown as { name: string } | null)?.name ?? "Client";
+      return { text: "Health register item updated.", action: { label: `${name}: ${String(patch.condition ?? r.condition).slice(0, 60)} updated`, href: `/coach/clients/${r.client_id}?tab=profile&view=notes` } };
     }
     case "list_templates": {
       const { data } = await admin.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase").order("days_per_week");
