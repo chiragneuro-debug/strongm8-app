@@ -93,32 +93,61 @@ export function LastExerciseSets({ entries, compact = false }: { entries: LastEx
   );
 }
 
-/** Tiny trend of the top set (or volume) over the last few weeks. */
+/** A tiny line of one value over the last few weeks. */
+function Spark({ vals }: { vals: (number | null)[] }) {
+  const ys = vals.filter((v): v is number => v != null);
+  const lo = Math.min(...ys), hi = Math.max(...ys);
+  const W = 200, H = 36, P = 4;
+  const sx = (i: number) => P + (i / (vals.length - 1)) * (W - 2 * P);
+  const sy = (v: number) => (hi === lo ? H / 2 : P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P));
+  const pts = vals.map((v, i) => (v == null ? null : `${sx(i)},${sy(v)}`)).filter(Boolean).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 h-9 w-full" preserveAspectRatio="none" aria-hidden>
+      <polyline points={pts} fill="none" stroke="#2B4C7E" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      {vals.map((v, i) => (v == null ? null : <circle key={i} cx={sx(i)} cy={sy(v)} r="2.5" fill="#2B4C7E" />))}
+    </svg>
+  );
+}
+
+const pct = (a: number, b: number) => (a > 0 ? Math.round(((b - a) / a) * 100) : null);
+
+/** Tiny trends over the last few weeks: top set and volume (reps × weight), or total reps/time without weight. */
 export function Trend({ points, unit }: { points: HistPoint[] | undefined; unit: string }) {
   if (!points || points.length < 2) return null;
   const weighted = points.some((p) => p.topWeight != null);
-  const vals = points.map((p) => (weighted ? p.topWeight : p.volume));
-  const ys = vals.filter((v): v is number => v != null);
-  if (ys.length < 2) return null;
-  const lo = Math.min(...ys), hi = Math.max(...ys);
-  const W = 200, H = 36, P = 4;
-  const sx = (i: number) => P + (i / (points.length - 1)) * (W - 2 * P);
-  const sy = (v: number) => (hi === lo ? H / 2 : P + (1 - (v - lo) / (hi - lo)) * (H - 2 * P));
-  const pts = vals.map((v, i) => (v == null ? null : `${sx(i)},${sy(v)}`)).filter(Boolean).join(" ");
   const first = points[0], last = points[points.length - 1];
   const secs = !weighted && last.volumeKind === "seconds";
-  const fmt = (p: HistPoint) => (weighted ? p.top ?? "–" : secs ? `${p.volume}s` : `${p.volume}`);
+  const tops = points.map((p) => p.topWeight);
+  const vols = points.map((p) => (p.sets ? p.volume : null));
+  const showTop = weighted && tops.filter((v) => v != null).length >= 2;
+  const showVol = vols.filter((v) => v != null).length >= 2;
+  if (!showTop && !showVol) return null;
+  const n = (v: number) => Math.round(v).toLocaleString("en-IN");
+  const fmtVol = (p: HistPoint) => (weighted ? `${n(p.volume)} ${unit}` : secs ? `${n(p.volume)}s` : n(p.volume));
+  const change = pct(first.volume, last.volume);
   return (
     <div className="mt-2 border-t border-line pt-2">
-      <Label>{weighted ? "Top set" : secs ? "Total time" : "Total reps"}, weeks {first.week}–{last.week}</Label>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 h-9 w-full" preserveAspectRatio="none" aria-hidden>
-        <polyline points={pts} fill="none" stroke="#2B4C7E" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        {vals.map((v, i) => (v == null ? null : <circle key={i} cx={sx(i)} cy={sy(v)} r="2.5" fill="#2B4C7E" />))}
-      </svg>
-      <p className="text-xs text-ink">
-        W{first.week} {fmt(first)} → W{last.week} <b>{fmt(last)}</b>
-        {weighted && last.e1rm != null ? <span className="text-muted"> · e1RM {last.e1rm} {unit}</span> : null}
-      </p>
+      {showTop && (
+        <>
+          <Label>Top set, weeks {first.week}–{last.week}</Label>
+          <Spark vals={tops} />
+          <p className="text-xs text-ink">
+            W{first.week} {first.top ?? "–"} → W{last.week} <b>{last.top ?? "–"}</b>
+            {last.e1rm != null ? <span className="text-muted"> · e1RM {last.e1rm} {unit}</span> : null}
+          </p>
+        </>
+      )}
+      {showVol && (
+        <div className={showTop ? "mt-2" : ""}>
+          <Label>{weighted ? "Volume (reps × weight)" : secs ? "Total time" : "Total reps"}, weeks {first.week}–{last.week}</Label>
+          <Spark vals={vols} />
+          <p className="text-xs text-ink">
+            W{first.week} {fmtVol(first)} → W{last.week} <b>{fmtVol(last)}</b>
+            {change != null && change !== 0 ? <span className={change > 0 ? "text-done" : "text-[#9A5419]"}> · {change > 0 ? "+" : ""}{change}%</span> : null}
+            <span className="text-muted"> · {last.sets} set{last.sets === 1 ? "" : "s"}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
