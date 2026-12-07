@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Exercise } from "@/lib/program";
 import { endSession, startRest, touchSession, activeSession } from "@/lib/active-session";
 import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
-import { deleteRow, flush, localDate, pendingRow, saveRow } from "@/lib/outbox";
+import { deleteRow, flush, localDate, localRow, pendingRow, saveRow } from "@/lib/outbox";
 import { exerciseSuggested } from "@/app/actions/suggest";
 import { checkSet, type SetCheck } from "@/lib/set-checks";
 import FormVideoButton from "@/components/form-video-button";
+import VideoStatus, { VideoSummary, type SentVideo } from "@/components/video-status";
 import { FormLine } from "@/components/program-blocks";
 import { approvedNoVideoNeeded, formLine } from "@/lib/form-checks";
 import VideoPicker, { type PickerExercise } from "@/components/video-picker";
@@ -32,6 +33,7 @@ export default function SessionLogger({
   lastTime,
   lastDate,
   markedComplete,
+  sentVideos = {},
 }: {
   clientId: string;
   clientTimezone: string;
@@ -44,6 +46,7 @@ export default function SessionLogger({
   lastTime: Record<string, LoggedSet[]>;
   lastDate: Record<string, string>;
   markedComplete: boolean;
+  sentVideos?: Record<string, SentVideo[]>;
 }) {
   const [marked, setMarked] = useState(markedComplete);
   // Each exercise's sets as logged so far, for the session-wide "Send videos"
@@ -116,6 +119,7 @@ export default function SessionLogger({
       onProgress={(n) => report(ex.id, n)}
       onRemove={onRemove}
       onVideoInfo={(info) => (videoInfo.current[ex.id] = info)}
+      sentVideos={sentVideos[ex.id] ?? []}
       startOpen={ex.added_by_client || ex.id === openId}
       openNow={ex.id === openId}
     />
@@ -228,6 +232,7 @@ function ExerciseLogger({
   onVideoInfo,
   startOpen,
   openNow,
+  sentVideos,
 }: {
   ex: Exercise;
   clientId: string;
@@ -249,6 +254,8 @@ function ExerciseLogger({
   startOpen: boolean;
   /** Becomes true when the exercise before this one is finished */
   openNow: boolean;
+  /** Form videos already sent for this exercise */
+  sentVideos: SentVideo[];
 }) {
   const timed = isTimed(ex.prescribed_reps);
   const prescribed = ex.prescribed_sets ?? 1;
@@ -324,7 +331,7 @@ function ExerciseLogger({
   useEffect(() => {
     setWarm((cur) =>
       cur.map((r, k) => {
-        const pending = pendingRow(warmKey(ex.id, k + 1));
+        const pending = localRow(warmKey(ex.id, k + 1));
         if (pending === undefined) return r;
         if (pending === null) return { ...r, saved: false };
         const amt = timed ? pending.duration_seconds : pending.reps_logged;
@@ -392,11 +399,16 @@ function ExerciseLogger({
   const [noteOpen, setNoteOpen] = useState(!!note);
   const [noteSaved, setNoteSaved] = useState(true);
 
-  // Merge anything logged offline on this phone that hasn't synced yet.
+  // Merge anything logged on this phone that the page doesn't show yet: not
+  // synced (offline), or sent recently but this is an older copy of the page
+  // (the phone's Back button).
   useEffect(() => {
-    setRows((current) =>
-      current.map((r, i) => {
-        const pending = pendingRow(setKey(ex.id, i + 1));
+    setRows((current) => {
+      // Extra sets beyond the plan that this phone logged
+      const extra: Draft[] = [];
+      for (let n = current.length + 1; localRow(setKey(ex.id, n)); n++) extra.push({ amount: "", weight: "", rir: "", notes: "", saved: false });
+      return [...current, ...extra].map((r, i) => {
+        const pending = localRow(setKey(ex.id, i + 1));
         if (pending === undefined) return r;
         if (pending === null) return { ...r, saved: false };
         const amt = timed ? pending.duration_seconds : pending.reps_logged;
@@ -409,9 +421,14 @@ function ExerciseLogger({
           notes: (pending.notes as string) ?? "",
           saved: true,
         };
-      })
-    );
+      });
+    });
   }, [ex.id, timed]);
+
+  // Sets saved at some point on this screen. Only a set's first save starts
+  // the rest timer: correcting one (or re-entering it) doesn't restart it.
+  const everSaved = useRef(new Set<number>());
+  rows.forEach((r, i) => r.saved && everSaved.current.add(i));
 
   useEffect(() => {
     onProgress(savedCount);
@@ -520,8 +537,9 @@ function ExerciseLogger({
     const latest = Math.max(i, ...rows.map((x, j) => (x.saved ? j : -1)));
     saveRow("logged_sets", rowFor(i, r, weight, i === latest && note.trim() ? note.trim() : null), "exercise_prescription_id,set_number", setKey(ex.id, i + 1));
     if (i === latest && note.trim()) moveNoteTo(i);
+    const first = !everSaved.current.has(i);
     update(i, { amount: r.amount, weight, saved: true });
-    onSaved(restNow);
+    onSaved(first ? restNow : null);
   }
 
   // "Keep 40 reps": save exactly what was typed, and don't ask again for these numbers
@@ -606,7 +624,9 @@ function ExerciseLogger({
               {finished ? <span className="mr-2 font-bold text-done">✓</span> : <span className="mr-2 text-muted">{label}</span>}
               {ex.exercise_name}
             </p>
-            <span className="shrink-0 text-xs text-muted">{finished ? `${savedCount} sets` : `${savedCount} of ${prescribed} sets`} · Show</span>
+            <span className="shrink-0 text-xs text-muted">{finished ? `${savedCount} sets` : `${savedCount} of ${prescribed} sets`}
+              <VideoSummary exerciseId={ex.id} sent={sentVideos} /> · Show
+            </span>
           </div>
         </button>
       </li>
@@ -694,6 +714,7 @@ function ExerciseLogger({
           approvedWeek={approvedNoVideoNeeded(ex, ex.form)}
         />
       </div>
+      <VideoStatus exerciseId={ex.id} sent={sentVideos} />
 
       {lastTime.length > 0 && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-navy-tint px-3 py-1.5 text-xs text-navy">

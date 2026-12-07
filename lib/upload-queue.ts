@@ -40,9 +40,11 @@ export type QueueItem = {
   restored?: boolean;
 };
 
-type State = { items: QueueItem[]; sent: number; lastSentAt: number | null };
+/** Videos sent since the app opened, so screens can tick them off without reloading */
+export type SentVideo = { exerciseId: string | null; setNumber: number | null; at: number };
+type State = { items: QueueItem[]; sent: number; lastSentAt: number | null; done: SentVideo[] };
 
-let state: State = { items: [], sent: 0, lastSentAt: null };
+let state: State = { items: [], sent: 0, lastSentAt: null, done: [] };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const set = (patch: Partial<State>) => {
@@ -260,7 +262,7 @@ async function process() {
           notify: rest === 0,
           batchCount: state.sent + 1,
         }), 60_000, "The video went up, but the app couldn't reach the server to add it to chat. It will try again.");
-        set({ items: state.items.filter((i) => i.id !== item.id), sent: state.sent + 1, lastSentAt: Date.now() });
+        set({ items: state.items.filter((i) => i.id !== item.id), sent: state.sent + 1, lastSentAt: Date.now(), done: [...state.done, { exerciseId: item.exerciseId, setNumber: item.setNumber, at: Date.now() }] });
         void drop(item.id);
       } catch (e) {
         if (controller.signal.aborted || gone(item.id)) continue; // cancelled: nothing to report

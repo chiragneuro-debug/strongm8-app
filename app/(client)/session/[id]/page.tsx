@@ -7,6 +7,7 @@ import type { LoggedSet, LoggedWarmup } from "@/lib/logging";
 import SessionLogger from "./session-logger";
 import { libraryVideos, videoKey, withVideo } from "@/lib/video";
 import { formStatuses } from "@/lib/form-checks";
+import type { SentVideo } from "@/components/video-status";
 
 export default async function SessionPage({ params }: { params: { id: string } }) {
   const { client } = await requireClient();
@@ -28,7 +29,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
   const names = Array.from(new Set(sorted.map((e) => e.exercise_name)));
 
   const cols = "exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, rir_logged, notes, session_date";
-  const [{ data: logged }, { data: history }, { data: library }, { data: completion }, { data: warmups }] = await Promise.all([
+  const [{ data: logged }, { data: history }, { data: library }, { data: completion }, { data: warmups }, { data: media }] = await Promise.all([
     supabase.from("logged_sets").select(cols).in("exercise_prescription_id", ids),
     supabase
       .from("logged_sets")
@@ -40,7 +41,12 @@ export default async function SessionPage({ params }: { params: { id: string } }
     supabase.from("exercise_library").select("id, name, pattern, video_url").order("name"),
     supabase.from("session_completions").select("session_id").eq("client_id", client.id).eq("session_id", session.id).maybeSingle(),
     supabase.from("logged_warmups").select("exercise_prescription_id, set_number, reps_logged, duration_seconds, weight_logged, weight_unit").in("exercise_prescription_id", ids),
+    // Form videos already sent for these exercises, shown set by set
+    supabase.from("media_uploads").select("exercise_prescription_id, set_number, reviewed_at, created_at").eq("kind", "form_video").in("exercise_prescription_id", ids).order("created_at"),
   ]);
+  const sentVideos: Record<string, SentVideo[]> = {};
+  for (const m of (media ?? []) as { exercise_prescription_id: string; set_number: number | null; reviewed_at: string | null; created_at: string }[])
+    (sentVideos[m.exercise_prescription_id] ??= []).push({ set: m.set_number, reviewed: !!m.reviewed_at, at: m.created_at });
 
   // An exercise with no link of its own gets the library's video
   const videos = libraryVideos((library ?? []) as { name: string; video_url: string | null }[]);
@@ -74,6 +80,7 @@ export default async function SessionPage({ params }: { params: { id: string } }
         lastTime={lastTime}
         lastDate={lastDate}
         markedComplete={!!completion}
+        sentVideos={sentVideos}
       />
     </>
   );

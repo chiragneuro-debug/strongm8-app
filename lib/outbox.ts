@@ -132,6 +132,7 @@ export function flush(): Promise<void> {
           setStatus({ lastError: "One change couldn't be saved. Please re-enter it." });
         } else {
           sent++;
+          remember(op);
           try {
             localStorage.setItem(LAST_SYNC, String(Date.now()));
           } catch {
@@ -151,6 +152,40 @@ export function flush(): Promise<void> {
     flushing = null;
   });
   return flushing;
+}
+
+// What this phone sent recently, by key, kept for a few hours. Going Back on
+// the phone shows the copy of a page the browser kept from before (Anish,
+// 5 Dec: Stretching, then the phone's Back button, and his last set looked
+// unsaved). Screens merge these in so what was just logged still shows.
+const RECENT_KEY = "sm8-outbox-recent-v1";
+const RECENT_MS = 6 * 60 * 60 * 1000;
+type Recent = Record<string, { row: Record<string, unknown> | null; at: number }>;
+function readRecent(): Recent {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+function remember(op: Op) {
+  const now = Date.now();
+  const all = readRecent();
+  for (const k of Object.keys(all)) if (now - all[k].at > RECENT_MS) delete all[k];
+  all[op.key] = { row: op.kind === "upsert" ? op.row : null, at: now };
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(all));
+  } catch {
+    /* storage full: Back may show the older copy */
+  }
+}
+
+/** Unsent values for a key, else what this phone sent for it in the last few hours (null: deleted). */
+export function localRow(key: string): Record<string, unknown> | null | undefined {
+  const pending = pendingRow(key);
+  if (pending !== undefined) return pending;
+  const r = readRecent()[key];
+  return r && Date.now() - r.at <= RECENT_MS ? r.row : undefined;
 }
 
 // Unsent values for a key, so screens can show what's been logged offline.
