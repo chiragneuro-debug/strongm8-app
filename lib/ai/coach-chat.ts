@@ -25,7 +25,7 @@ export type DisplayEntry = { role: "user" | "assistant"; text: string; actions?:
 const CHAT_RULES = `# Ask AI (chat with Chirag)
 You are talking with Chirag directly, inside his coach app. Answer his questions about his clients and help him run the business.
 - Look things up with the tools instead of guessing. Use list_clients for roster questions; client_details for anything about one client (plan vs logs, check-ins, chat, call notes, coach notes, health register, the current draft with item ids).
-- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. Never claim to have changed anything a tool didn't confirm.
+- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. When he asks, you may also set a client's training level, training phase, nutrition phase, target weight and main goal (update_client_settings), their nutrition targets (set_nutrition_targets: new targets apply from today, earlier weeks keep theirs) and which block template their program follows (list_templates, then set_program_template). Point out anything in his numbers that doesn't add up before changing it, but if he confirms, make the change. Never claim to have changed anything a tool didn't confirm.
 - You cannot change live weeks, message clients, approve or publish anything, or change payments. If he asks, say what he needs to tap instead (e.g. "Approve & publish" on the draft). Only name buttons and screens you know exist.
 - A client's current week is always their latest live week; there is no setting for it. To move a client back a week, Chirag opens the newer live week on the client's Program tab and taps Unpublish (it becomes a draft again, and the client's app shows the week before).
 - Be brief and concrete: short answers, numbers and dates from the data, client names. Use plain text with short lists; no tables, no headings.
@@ -139,6 +139,42 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   ),
   tool("set_new_this_week_note", "Set the 'New this week' note on a DRAFT week (the client reads it once the week is approved). Chirag's voice, 1-3 short sentences. Null clears it.", { week_id: S("The draft week's id."), note: NS("The note, or null.") }),
   tool("add_coach_note", "Add a private coach note to a client's timeline (never shown to the client).", { client_id: S("The client's id."), body: S("The note.") }),
+  tool(
+    "update_client_settings",
+    "Change a client's settings. Only the fields given change; null leaves a field as it is.",
+    {
+      client_id: S("The client's id."),
+      training_level: { type: ["string", "null"], enum: ["Beginner", "Intermediate", "Advanced", null], description: "Experience level, or null." },
+      phase: { type: ["string", "null"], enum: ["Muscular Endurance", "Hypertrophy", "Strength", "Power", "Rehab", "Maintenance", null], description: "Training phase, or null." },
+      nutrition_phase: { type: ["string", "null"], enum: ["Calorie Deficit", "Maintenance", "Calorie Surplus", null], description: "Nutrition phase, or null." },
+      target_weight: { type: ["number", "null"], description: "Target body weight in the client's weight unit, or null." },
+      main_goal: NS("Main goal shown on their profile, e.g. 'Lose 4 kg in 12 weeks', or null."),
+    },
+    false
+  ),
+  tool(
+    "set_nutrition_targets",
+    "Set a client's daily nutrition targets from today. Fields left null keep their current target. For a single calorie or fat number, give the same min and max.",
+    {
+      client_id: S("The client's id."),
+      goal: NS("Short goal label, e.g. 'FAT LOSS', or null."),
+      calories_min: { type: ["integer", "null"], description: "kcal, or null." },
+      calories_max: { type: ["integer", "null"], description: "kcal, or null." },
+      protein_g: { type: ["integer", "null"], description: "grams, or null." },
+      carbs_g: { type: ["integer", "null"], description: "grams, or null." },
+      fat_min: { type: ["integer", "null"], description: "grams, or null." },
+      fat_max: { type: ["integer", "null"], description: "grams, or null." },
+      fiber_g: { type: ["integer", "null"], description: "grams, or null." },
+    },
+    false
+  ),
+  tool("list_templates", "Chirag's 4-week block templates (id, name, level, phase, days per week).", {}),
+  tool(
+    "set_program_template",
+    "Attach a block template to a client's active program (it sets the block's phase, length and days per week used for future drafts). Doesn't create or change any week.",
+    { client_id: S("The client's id."), template_id: S("The template id from list_templates.") },
+    false
+  ),
   tool(
     "add_life_event",
     "Record a life event for a client (coach-only; shown on their charts and given to the AI).",
@@ -350,6 +386,74 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const { error } = await admin.from("coach_notes").insert({ client_id: clientId, kind: "timeline", body: String(input.body).trim(), source: "Ask AI" }); // same kind as notes typed on the client page
       if (error) throw new Error(error.message);
       return { text: "Note added.", action: { label: `${c.name}: coach note added`, href: `/coach/clients/${clientId}?tab=profile&view=notes` } };
+    }
+    case "update_client_settings": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const pick = (v: unknown, allowed: string[]) => {
+        if (v == null) return undefined;
+        if (!allowed.includes(String(v))) throw new Error(`"${v}" isn't one of: ${allowed.join(", ")}.`);
+        return String(v);
+      };
+      const patch: Record<string, unknown> = {};
+      const level = pick(input.training_level, ["Beginner", "Intermediate", "Advanced"]);
+      const phase = pick(input.phase, ["Muscular Endurance", "Hypertrophy", "Strength", "Power", "Rehab", "Maintenance"]);
+      const nutrition = pick(input.nutrition_phase, ["Calorie Deficit", "Maintenance", "Calorie Surplus"]);
+      if (level) patch.training_status = level;
+      if (phase) patch.phase = phase;
+      if (nutrition) patch.nutrition_phase = nutrition;
+      if (input.target_weight != null) {
+        const w = Number(input.target_weight);
+        if (!(w > 20 && w < 400)) throw new Error("Target weight looks wrong.");
+        patch.target_weight = w;
+      }
+      if (typeof input.main_goal === "string" && input.main_goal.trim()) patch.main_goal = input.main_goal.trim().slice(0, 300);
+      if (!Object.keys(patch).length) throw new Error("Nothing to change: give at least one field.");
+      const { error } = await admin.from("clients").update(patch).eq("id", clientId);
+      if (error) throw new Error(error.message);
+      const said = Object.entries(patch).map(([k, v]) => `${k.replace("training_status", "level").replace("_", " ")} ${v}`).join(", ");
+      return { text: `Saved: ${said}.`, action: { label: `${c.name}: ${said}`, href: `/coach/clients/${clientId}?tab=profile&view=details` } };
+    }
+    case "set_nutrition_targets": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name, timezone").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const { data: cur } = await admin.from("nutrition_targets").select("goal, calories_min, calories_max, protein_g, carbs_g, fat_min, fat_max, fiber_g").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1).maybeSingle();
+      const keys = ["calories_min", "calories_max", "protein_g", "carbs_g", "fat_min", "fat_max", "fiber_g"] as const;
+      const row: Record<string, unknown> = { goal: typeof input.goal === "string" && input.goal.trim() ? input.goal.trim().slice(0, 60) : (cur?.goal ?? null) };
+      for (const k of keys) {
+        const v = input[k];
+        if (v != null && !(Number(v) >= 0 && Number(v) < 10000)) throw new Error(`${k} looks wrong.`);
+        row[k] = v != null ? Math.round(Number(v)) : ((cur as Record<string, unknown> | null)?.[k] ?? null);
+      }
+      if (row.calories_min != null && row.calories_max != null && Number(row.calories_min) > Number(row.calories_max)) throw new Error("calories_min is above calories_max.");
+      if (row.fat_min != null && row.fat_max != null && Number(row.fat_min) > Number(row.fat_max)) throw new Error("fat_min is above fat_max.");
+      const from = new Intl.DateTimeFormat("en-CA", { timeZone: (c.timezone as string) || "Asia/Kolkata" }).format(new Date());
+      const { error } = await admin.from("nutrition_targets").upsert({ client_id: clientId, effective_from: from, ...row }, { onConflict: "client_id,effective_from" });
+      if (error) throw new Error(error.message);
+      const kcal = row.calories_min === row.calories_max ? `${row.calories_min}` : `${row.calories_min}-${row.calories_max}`;
+      const fat = row.fat_min === row.fat_max ? `${row.fat_min}` : `${row.fat_min}-${row.fat_max}`;
+      const said = `${kcal} kcal, ${row.protein_g} g protein, ${row.carbs_g ?? "–"} g carbs, ${fat} g fat, ${row.fiber_g} g fiber`;
+      return { text: `Nutrition targets saved from ${from}: ${said}.`, action: { label: `${c.name}: targets ${said}`, href: `/coach/clients/${clientId}?tab=profile&view=details` } };
+    }
+    case "list_templates": {
+      const { data } = await admin.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase").order("days_per_week");
+      return { text: JSON.stringify(data ?? []) };
+    }
+    case "set_program_template": {
+      const clientId = String(input.client_id);
+      const [{ data: c }, { data: tpl }, { data: prog }] = await Promise.all([
+        admin.from("clients").select("name").eq("id", clientId).maybeSingle(),
+        admin.from("templates").select("id, name, level, phase, days_per_week").eq("id", String(input.template_id)).maybeSingle(),
+        admin.from("programs").select("id").eq("client_id", clientId).eq("is_active", true).maybeSingle(),
+      ]);
+      if (!c) throw new Error("No client with that id.");
+      if (!tpl) throw new Error("No template with that id: use list_templates.");
+      if (!prog) throw new Error(`${c.name} has no active program yet. Chirag starts one from a template on their Program tab.`);
+      const { error } = await admin.from("programs").update({ template_id: tpl.id, template_base: tpl.level, current_phase: tpl.phase, days_per_week: tpl.days_per_week }).eq("id", prog.id);
+      if (error) throw new Error(error.message);
+      return { text: `${c.name}'s program now follows "${tpl.name}".`, action: { label: `${c.name}: template ${tpl.name}`, href: `/coach/clients/${clientId}?tab=program` } };
     }
     case "add_life_event": {
       const clientId = String(input.client_id);
