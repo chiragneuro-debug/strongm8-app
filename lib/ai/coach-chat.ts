@@ -502,6 +502,20 @@ export async function spentThisMonth(admin: Admin) {
   return ((data ?? []) as { cost_usd: number }[]).reduce((a, r) => a + Number(r.cost_usd), 0);
 }
 
+/**
+ * Thinking from earlier turns is left out of the request. Each thinking block
+ * is tied to the instructions and tools it was made with, so after an update
+ * to either, an older chat failed with "The block is bound to a different
+ * conversation" (7 Dec). Only the current turn's thinking is needed.
+ */
+function forRequest(messages: Anthropic.Beta.BetaMessageParam[], turnStart: number): Anthropic.Beta.BetaMessageParam[] {
+  return messages.map((m, i) => {
+    if (i >= turnStart || m.role !== "assistant" || !Array.isArray(m.content)) return m;
+    const content = m.content.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
+    return { ...m, content: content.length ? content : [{ type: "text" as const, text: "(no reply)" }] };
+  });
+}
+
 /** One turn: Chirag's message in, the AI's answer (after any lookups and draft changes) out. */
 export async function chatTurn(admin: Admin, opts: { chatId?: string | null; clientId?: string | null; weekId?: string | null; text: string }) {
   const cap = monthlyCap();
@@ -526,6 +540,7 @@ export async function chatTurn(admin: Admin, opts: { chatId?: string | null; cli
   }
   if (!messages.length && opts.weekId) intro = await reviewIntro(admin, opts.weekId).catch(() => intro);
   messages.push({ role: "user", content: `[Today: ${new Date().toISOString().slice(0, 10)}]\n${intro}${opts.text.trim()}` });
+  const turnStart = messages.length - 1;
   const display: DisplayEntry[] = [...chat.display, { role: "user", text: opts.text.trim(), at: new Date().toISOString() }];
   const actions: ChatAction[] = [];
   let cost = 0;
@@ -555,7 +570,7 @@ export async function chatTurn(admin: Admin, opts: { chatId?: string | null; cli
             { type: "text", text: CHAT_RULES, cache_control: { type: "ephemeral" } },
           ],
           tools: TOOLS,
-          messages,
+          messages: forRequest(messages, turnStart),
         })
         .finalMessage();
       const c = costOf(msg.usage);
