@@ -92,9 +92,12 @@ export default async function TodayPage() {
   const next = todays.length ? null : calls.find((b) => b.ends_at > nowIso) ?? null;
   const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
-  // Plans: drafts to approve (soonest plan day first), then weeks nobody has built
-  const toApprove = plans.filter((p) => p.state === "draft").sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
-  const toBuild = plans.filter((p) => p.state === "build");
+  // Plans: drafts to approve (soonest plan day first), then weeks nobody has
+  // built. Only what needs doing now (Chirag, 7 Dec): overdue, due today, or
+  // due later when the client has already marked their week finished.
+  const actionable = (p: (typeof plans)[number]) => (p.due !== null && p.due <= today) || !!p.live?.completedAt;
+  const toApprove = plans.filter((p) => p.state === "draft" && actionable(p)).sort((a, b) => (a.due ?? "9").localeCompare(b.due ?? "9"));
+  const toBuild = plans.filter((p) => p.state === "build" && actionable(p));
 
   type N = { id: string; kind: string; client_id: string; clients: { name: string } | null; weeks: { week_number: number } | null };
   const noteList = (notes ?? []) as unknown as N[];
@@ -218,7 +221,7 @@ export default async function TodayPage() {
                   href={`/coach/clients/${p.client.id}/weeks/${p.draft!.id}`}
                   name={p.client.name}
                   tone={late ? "amber" : undefined}
-                  text={<>Week {p.draft!.week_number} · {p.due ? <>starts {dayLabel(p.due, today)}</> : "no start date"}{p.draft!.aiReviewed ? "" : " · not AI-reviewed"}</>}
+                  text={<>Week {p.draft!.week_number} · {p.due ? <>starts {dayLabel(p.due, today)}</> : "no start date"}{p.due && p.due > today && p.live?.completedAt ? " · week finished" : ""}{p.draft!.aiReviewed ? "" : " · not AI-reviewed"}</>}
                 />
               );
             })}
