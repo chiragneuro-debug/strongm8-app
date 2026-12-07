@@ -1,6 +1,7 @@
 import "server-only";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import type { Admin } from "@/lib/supabase/admin";
+import { formComments, videoExercise } from "@/lib/form-checks";
 
 // Gathers one client's data into plain text for Claude: who they are, their
 // restrictions and goals, the last few weeks of plan vs what they logged,
@@ -8,7 +9,7 @@ import type { Admin } from "@/lib/supabase/admin";
 // (notes, health register) goes to Claude but never to the client.
 
 type Ex = { id: string; pattern: string | null; exercise_name: string; prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null; order_index: number; added_by_client?: boolean; coach_suggestion?: string | null; template_slot?: string | null;
-  set_plan?: { reps: string | null; weight: string | null }[] | null; warmup_sets?: { reps: string | null; weight: string | null }[] | null; superset?: string | null; rep_test?: boolean };
+  set_plan?: { reps: string | null; weight: string | null }[] | null; warmup_sets?: { reps: string | null; weight: string | null }[] | null; superset?: string | null; rep_test?: boolean; record_video?: boolean; video_reason?: string | null };
 type Sess = { id: string; label: string; order_index: number; exercise_prescriptions: Ex[] };
 type Cardio = { id: string; day_number: number | null; mode: string; type: string | null; duration: string | null; work_rest: string | null; intensity: string | null; order_index: number };
 type Mob = { id: string; set_label: string; exercise_name: string; sets: number | null; reps: string | null; order_index: number };
@@ -19,7 +20,7 @@ export type WeekFull = {
 };
 
 const WEEK_SELECT =
-  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot, set_plan, warmup_sets, superset, rep_test ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
+  "id, week_number, phase_label, status, start_date, concerns, client_note, template_week, template_id, checkin_questions, sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, prescribed_sets, prescribed_reps, prescribed_weight, prescribed_rest, order_index, added_by_client, coach_suggestion, template_slot, set_plan, warmup_sets, superset, rep_test, record_video, video_reason ) ), cardio_prescriptions ( id, day_number, mode, type, duration, work_rest, intensity, order_index ), mobility_prescriptions ( id, set_label, exercise_name, sets, reps, order_index ), schedule_days ( day_number, session_id, mobility_set )";
 
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 const d = (iso: string) => iso.slice(0, 10);
@@ -82,10 +83,10 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const weekIds = shown.map((w) => w.id);
   const since = shown[0]?.start_date ?? d(daysAgo(35));
 
-  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes] = await Promise.all([
+  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes, verdicts, replies] = await Promise.all([
     admin.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
-    admin.from("goal_entries").select("description, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
-    admin.from("block_targets").select("from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
+    admin.from("goal_entries").select("id, description, evidence, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
+    admin.from("block_targets").select("id, from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
     admin.from("nutrition_targets").select("effective_from, goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g, notes").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1),
     exIds.length
       ? admin.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, rir_logged, duration_seconds, notes, session_date").in("exercise_prescription_id", exIds)
@@ -96,18 +97,20 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     weekIds.length ? admin.from("weekly_feedback").select("*").eq("client_id", clientId).in("week_id", weekIds) : Promise.resolve({ data: [] }),
     admin.from("weight_logs").select("log_date, weight, unit").eq("client_id", clientId).gte("log_date", d(daysAgo(42))).order("log_date"),
     admin.from("nutrition_logs").select("log_date, calories, protein, carbs, fat, fiber").eq("client_id", clientId).gte("log_date", d(daysAgo(14))).order("log_date"),
-    admin.from("messages").select("sender, body, created_at").eq("client_id", clientId).not("body", "is", null).gte("created_at", daysAgo(14)).order("created_at").limit(120),
-    admin.from("coach_notes").select("kind, body, note_date, source, resolved_at").eq("client_id", clientId).order("note_date", { ascending: false }).limit(40),
+    admin.from("messages").select("sender, body, created_at, media_upload_id, reply_to_media_id, about:media_uploads!reply_to_media_id ( caption, form_exercise )").eq("client_id", clientId).not("body", "is", null).gte("created_at", daysAgo(14)).order("created_at").limit(120),
+    admin.from("coach_notes").select("id, kind, body, note_date, source, resolved_at").eq("client_id", clientId).order("note_date", { ascending: false }).limit(40),
     admin.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", clientId).maybeSingle(),
     admin.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).gte("starts_at", daysAgo(35)).order("starts_at"),
     opts.library ? admin.from("exercise_library").select("name, pattern, movement, library_tab").order("name") : Promise.resolve({ data: null }),
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
-    admin.from("life_events").select("kind, label, starts_on, ends_on, status").eq("client_id", clientId).neq("status", "dismissed").gte("starts_on", d(daysAgo(180))).order("starts_on"),
+    admin.from("life_events").select("id, kind, label, starts_on, ends_on, status").eq("client_id", clientId).neq("status", "dismissed").gte("starts_on", d(daysAgo(180))).order("starts_on"),
     admin.from("call_notes").select("call_title, call_at, body").eq("client_id", clientId).gte("call_at", daysAgo(35)).order("call_at", { ascending: false }).limit(3),
+    admin.from("media_uploads").select("caption, form_exercise, form_verdict, form_note, reviewed_at").eq("client_id", clientId).eq("kind", "form_video").not("form_verdict", "is", null).gte("reviewed_at", daysAgo(60)).order("reviewed_at").limit(60),
+    formComments(admin, clientId, 60),
   ]);
 
-  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events", "call notes"];
-  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes].forEach((r, i) => {
+  const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events", "call notes", "form reviews"];
+  [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes, verdicts].forEach((r, i) => {
     const err = (r as { error?: { message: string } | null }).error;
     if (err) throw new Error(`Couldn't load ${names[i]}: ${err.message}`);
   });
@@ -129,14 +132,14 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   else push("- None recorded.");
 
   push("\n## Goals");
-  const gs = (goals.data ?? []) as { description: string; target_value: string | null; status: string; horizon: string | null; category: string | null }[];
-  for (const g of gs) push(`- [${g.status}${g.horizon ? `, ${g.horizon}-term` : ""}] ${clean(g.description)}${g.target_value ? ` (target ${g.target_value})` : ""}`);
+  const gs = (goals.data ?? []) as { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null }[];
+  for (const g of gs) push(`- [${g.status}${g.horizon ? `, ${g.horizon}-term` : ""}; goal id ${g.id}] ${clean(g.description)}${g.target_value ? ` (target ${g.target_value})` : ""}${g.evidence ? `. Evidence: ${clean(g.evidence)}` : ""}`);
   if (!gs.length) push("- None recorded.");
-  const bt = (blocks.data ?? []) as { from_week: number; description: string; status: string }[];
+  const bt = (blocks.data ?? []) as { id: string; from_week: number; description: string; status: string }[];
   if (bt.length) {
     const latest = bt[0].from_week;
     push(`4-week block targets from week ${latest}:`);
-    for (const t of bt.filter((x) => x.from_week === latest)) push(`- [${t.status}] ${clean(t.description)}`);
+    for (const t of bt.filter((x) => x.from_week === latest)) push(`- [${t.status}; target id ${t.id}] ${clean(t.description)}`);
     const prevBlock = bt.find((x) => x.from_week < latest)?.from_week;
     if (prevBlock != null) {
       push(`Previous block (from week ${prevBlock}):`);
@@ -237,10 +240,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       push(`Template: ${t.name} (${t.level}, ${t.phase}${t.days_per_week ? `, ${t.days_per_week}-day` : ""}), template week ${draft.template_week ?? "–"} of 4. Sets/reps/rest already follow that template week.`);
     } else push("No template attached: sets/reps were copied from last week.");
     push("SET BY SET means Chirag planned each working set separately (S1, S2 ...); those per-set targets are what the client sees, and they override the plain reps/weight. Supersets (same letter) are done back to back. Warm-up sets never count as working sets.");
+    push(`Schedule: ${draft.schedule_days.length ? draft.schedule_days.map((x) => `D${x.day_number}: ${draft.sessions.find((y) => y.id === x.session_id)?.label ?? "rest"}${x.mobility_set ? ` + mobility ${x.mobility_set}` : ""}`).join("; ") : "not set"}`);
     for (const s of draft.sessions) {
       push(`### ${s.label} (id ${s.id})`);
       for (const e of s.exercise_prescriptions.filter((x) => !x.added_by_client))
-        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${extras(e) ? ` | ${extras(e)}` : ""}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
+        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${extras(e) ? ` | ${extras(e)}` : ""}${e.rep_test ? " | rep test on last set" : ""}${e.record_video ? ` | video asked${e.video_reason ? ` (${e.video_reason})` : ""}` : ""}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
     }
     const dq = asQuestions(draft.checkin_questions);
     push("### Personal check-in questions (YOUR CHECK-IN THIS WEEK)");
@@ -280,8 +284,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   else push("- None in the last 5 weeks.");
 
   push("\n## Life events (last 6 months; take them into account, e.g. weight up in a festival week, missed sessions while ill)");
-  const evs = (events.data ?? []) as { kind: string; label: string; starts_on: string; ends_on: string | null; status: string }[];
-  if (evs.length) for (const e of evs) push(`- ${e.starts_on}${e.ends_on ? ` to ${e.ends_on}` : ""}: ${e.kind}, ${clean(e.label)}${e.status === "suggested" ? " (suggested, not yet confirmed by Chirag)" : ""}`);
+  const evs = (events.data ?? []) as { id: string; kind: string; label: string; starts_on: string; ends_on: string | null; status: string }[];
+  if (evs.length) for (const e of evs) push(`- ${e.starts_on}${e.ends_on ? ` to ${e.ends_on}` : ""}: ${e.kind}, ${clean(e.label)}${e.status === "suggested" ? " (suggested, not yet confirmed by Chirag)" : ""} [event id ${e.id}]`);
   else push("- None recorded.");
 
   push("\n## Fitness retest (every 3 months)");
@@ -291,12 +295,26 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(bk.length ? bk.map((b) => `${b.starts_at.slice(0, 16).replace("T", " ")} UTC ${b.call_type} (${b.status})`).join("\n") : "None.");
 
   // --- Chat + notes
-  const ms = (msgs.data ?? []) as { sender: string; body: string; created_at: string }[];
+  // Form checks: Chirag's verdicts, and his chat replies under a form video (a reply is about the exercise that video was filmed for)
+  type Check = { at: string; line: string };
+  const checks: Check[] = [
+    ...((verdicts.data ?? []) as { caption: string | null; form_exercise: string | null; form_verdict: string; form_note: string | null; reviewed_at: string }[]).map((v) => ({
+      at: v.reviewed_at,
+      line: `${videoExercise(v) ?? "Unknown exercise"}: ${v.form_verdict === "approved" ? "form approved" : `form needs improvement${v.form_note ? `: ${clean(v.form_note)}` : ""}`}`,
+    })),
+    ...Object.values(replies).flat().filter((r) => !r.withVerdict).map((r) => ({ at: r.at, line: `${r.exercise}: Chirag replied under the video: "${clean(r.text).slice(0, 400)}"` })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  push("\n## Form checks (Chirag's reviews of exercise videos, last 8 weeks; a reply without a verdict is still his review of that exercise)");
+  push(checks.length ? checks.map((c) => `${d(c.at)} ${c.line}`).join("\n") : "None.");
+
+  const ms = (msgs.data ?? []) as unknown as { sender: string; body: string; created_at: string; media_upload_id: string | null; reply_to_media_id: string | null; about: { caption: string | null; form_exercise: string | null } | null }[];
   push("\n## Chat, last 14 days (client and Chirag)");
-  push(ms.length ? ms.map((m) => `${d(m.created_at)} ${m.sender === "coach" ? "Chirag" : "Client"}: ${clean(m.body).slice(0, 500)}`).join("\n") : "No messages.");
-  const ns = (notes.data ?? []) as { kind: string; body: string; note_date: string; source: string | null; resolved_at: string | null }[];
+  const who = (m: (typeof ms)[number]) =>
+    m.sender === "coach" ? (m.reply_to_media_id ? `Chirag (reply under the client's ${videoExercise(m.about) ?? "exercise"} video)` : "Chirag") : m.media_upload_id ? "Client (sent a video)" : "Client";
+  push(ms.length ? ms.map((m) => `${d(m.created_at)} ${who(m)}: ${clean(m.body).slice(0, 500)}`).join("\n") : "No messages.");
+  const ns = (notes.data ?? []) as { id: string; kind: string; body: string; note_date: string; source: string | null; resolved_at: string | null }[];
   push("\n## Chirag's coach notes (newest first)");
-  push(ns.length ? ns.map((n) => `${n.note_date} [${n.kind}${n.resolved_at ? ", resolved" : ""}]${n.source ? ` (${n.source})` : ""}: ${clean(n.body).slice(0, 600)}`).join("\n") : "None.");
+  push(ns.length ? ns.map((n) => `${n.note_date} [${n.kind}${n.resolved_at ? ", resolved" : ""}; note id ${n.id}]${n.source ? ` (${n.source})` : ""}: ${clean(n.body).slice(0, 600)}`).join("\n") : "None.");
 
   if (lib.data) {
     const items = lib.data as { name: string; pattern: string | null; movement: string | null; library_tab: string | null }[];

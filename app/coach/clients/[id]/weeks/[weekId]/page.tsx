@@ -10,7 +10,7 @@ import type { WeekReview } from "@/lib/ai/tasks";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
 import { asQuestions } from "@/lib/checkin";
 import { exerciseHistory } from "@/lib/exercise-history";
-import { formStatuses } from "@/lib/form-checks";
+import { formComments, formStatuses } from "@/lib/form-checks";
 import { videoKey } from "@/lib/video";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
@@ -68,8 +68,9 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
 
   // Form checks: each exercise's latest review, and what they've done before (a new exercise asks for a video)
   const earlier = weeks.filter((x) => x.week_number < week.week_number).map((x) => x.id);
-  const [forms, { data: earlierEx }] = await Promise.all([
+  const [forms, formNotes, { data: earlierEx }] = await Promise.all([
     formStatuses(supabase, client.id),
+    formComments(supabase, client.id),
     earlier.length ? supabase.from("sessions").select("exercise_prescriptions ( exercise_name )").in("week_id", earlier) : Promise.resolve({ data: [] }),
   ]);
   const doneBefore = Array.from(new Set(((earlierEx ?? []) as { exercise_prescriptions: { exercise_name: string }[] }[]).flatMap((s) => s.exercise_prescriptions.map((e) => videoKey(e.exercise_name)))));
@@ -139,6 +140,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         unit={client.weight_unit}
         lastWeek={lastWeek}
         forms={forms}
+        formNotes={formNotes}
         doneBefore={doneBefore}
         askToBook={!!(askRow as { ask_to_book?: boolean } | null)?.ask_to_book}
         reviewChat={reviewChat as { id: string; display: DisplayEntry[] } | null}

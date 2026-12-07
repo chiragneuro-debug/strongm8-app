@@ -10,8 +10,9 @@ import { needsAPush } from "@/lib/flags";
 import { asQuestions, newQuestionId, type CheckinKind } from "@/lib/checkin";
 
 // "Ask AI": Chirag chats with the app's AI. It can look up any client and
-// change DRAFT weeks only (an exercise, the check-in questions, the "New this
-// week" note), and add coach notes or life events. Anything a client sees
+// change DRAFT weeks only (exercises, cardio, mobility, sessions and schedule,
+// the check-in questions, the "New this week" note) and client records (settings,
+// targets, goals, block targets, health register, coach notes, life events). Anything a client sees
 // still needs Chirag's Approve. It never messages clients or touches live weeks.
 
 // Opus 5.5 list prices, $ per million tokens (cache writes 1.25×, reads 0.05×)
@@ -22,10 +23,12 @@ const MAX_STEPS = 12;
 export type ChatAction = { label: string; href?: string };
 export type DisplayEntry = { role: "user" | "assistant"; text: string; actions?: ChatAction[]; at: string };
 
+const GOAL_STATUS = ["Met", "Partial", "In progress", "Not set", "Not measured"];
+
 const CHAT_RULES = `# Ask AI (chat with Chirag)
 You are talking with Chirag directly, inside his coach app. Answer his questions about his clients and help him run the business.
 - Look things up with the tools instead of guessing. Use list_clients for roster questions; client_details for anything about one client (plan vs logs, check-ins, chat, call notes, coach notes, health register, the current draft with item ids).
-- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. When he asks, you may also set a client's training level, training phase, nutrition phase, target weight and main goal (update_client_settings), their nutrition targets (set_nutrition_targets: new targets apply from today, earlier weeks keep theirs) and which block template their program follows (list_templates, then set_program_template). You may add items to a client's health register or update them (add_health_item, update_health_item; item ids are in client_details): conditions, injuries and medical findings that programming must respect. New items are coach-only until Chirag ticks "show to client" on the profile, so say so. Point out anything in his numbers that doesn't add up before changing it, but if he confirms, make the change. Never claim to have changed anything a tool didn't confirm.
+- You may change DRAFT weeks only, and only when Chirag asks you to (or clearly agrees to your suggestion): an exercise (change, add or remove), a cardio session, a mobility drill, the week's concerns and important instructions, the personal check-in questions, the "New this week" note. You may add coach notes and life events when he asks. When he asks, you may also set a client's training level, training phase, nutrition phase, target weight and main goal (update_client_settings), their nutrition targets (set_nutrition_targets: new targets apply from today, earlier weeks keep theirs) and which block template their program follows (list_templates, then set_program_template). You may add items to a client's health register or update them (add_health_item, update_health_item; item ids are in client_details): conditions, injuries and medical findings that programming must respect. New items are coach-only until Chirag ticks "show to client" on the profile, so say so. You may add, change or remove goals in the client's Goals list (add_goal, update_goal, remove_goal; goal ids are in client_details); clients see their goals. When a goal was achieved, prefer marking it Met (with evidence) over removing it, unless he says remove. On a draft you may also set warm-up sets, supersets, the rep test and "ask for a video" on an exercise (update_draft_exercise), move exercises (move_draft_exercise), add or remove cardio and mobility, and change the week's layout: which session is on which day (set_draft_schedule) and adding, renaming or removing sessions. You may set a client's 4-week block targets (set_block_targets; clients see them), edit coach notes or mark a flag resolved (update_coach_note), and confirm, dismiss or correct life events (update_life_event). Ids for all of these are in client_details. Point out anything in his numbers that doesn't add up before changing it, but if he confirms, make the change. Never claim to have changed anything a tool didn't confirm.
 - You cannot change live weeks, message clients, approve or publish anything, or change payments. If he asks, say what he needs to tap instead (e.g. "Approve & publish" on the draft). Only name buttons and screens you know exist.
 - A client's current week is always their latest live week; there is no setting for it. To move a client back a week, Chirag opens the newer live week on the client's Program tab and taps Unpublish (it becomes a draft again, and the client's app shows the week before).
 - Be brief and concrete: short answers, numbers and dates from the data, client names. Use plain text with short lists; no tables, no headings.
@@ -65,7 +68,27 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
         items: { type: "object", properties: { reps: NS("Reps for this set."), weight: NS("Weight for this set.") }, required: ["reps", "weight"], additionalProperties: false },
         description: "Per-set targets, one per working set, to plan the sets differently (e.g. 10 @ 20 kg, 8 @ 22.5 kg, 6 @ 25 kg); it sets the number of sets too. [] makes every set the same again. Null to keep. Exercises marked SET BY SET must be changed this way, not with reps/weight.",
       },
-    }
+      warmup_sets: {
+        type: ["array", "null"],
+        items: { type: "object", properties: { reps: NS("Reps."), weight: NS("Weight, or null.") }, required: ["reps", "weight"], additionalProperties: false },
+        description: "The full list of warm-up sets before the working sets (they never count as working sets). [] removes them. Null to keep.",
+      },
+      superset: NS("Superset letter, e.g. 'A': exercises in the same session with the same letter are done back to back. '' removes it. Null to keep."),
+      rep_test: { type: ["boolean", "null"], description: "True: the last set is a rep test (as many good reps as possible, 1-2 short of failure; the app estimates a 1RM). False turns it off. Null to keep." },
+      record_video: { type: ["boolean", "null"], description: "True asks the client to film a set this week (form check); false stops asking. Null to keep." },
+    },
+    false
+  ),
+  tool(
+    "move_draft_exercise",
+    "Move an exercise within its session, or to another session of the same DRAFT week.",
+    {
+      week_id: S("The draft week's id."),
+      exercise_id: S("The exercise id."),
+      session_id: NS("Move it to this session (id from the draft), or null to keep it in its session."),
+      after_exercise_id: NS("Put it straight after this exercise id, or null to put it first."),
+    },
+    false
   ),
   tool(
     "set_checkin_questions",
@@ -193,6 +216,143 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     },
     false
   ),
+  tool(
+    "add_goal",
+    "Add a goal to a client's Goals list (the client sees it on their profile).",
+    {
+      client_id: S("The client's id."),
+      description: S("The goal in plain words, e.g. 'Gain 2 kg (mostly lean mass) by the late-January DEXA'."),
+      target_value: NS("Short target, e.g. '64 kg' or 'VO2max 45'. Or null."),
+      horizon: { type: ["string", "null"], enum: ["short", "intermediate", "long", null], description: "short / intermediate / long term, or null." },
+      category: NS("e.g. 'Muscle gain', 'Fat loss', 'Strength', 'Cardio'. Or null."),
+      status: { type: ["string", "null"], enum: [...GOAL_STATUS, null], description: "Default 'In progress'." },
+    },
+    false
+  ),
+  tool(
+    "update_goal",
+    "Change a goal in a client's Goals list: wording, target, horizon, category, status (e.g. 'Met' when achieved) or evidence. Null leaves a field as it is.",
+    {
+      goal_id: S("The goal id from client_details."),
+      description: NS("New wording, or null."),
+      target_value: NS("New target, or null."),
+      horizon: { type: ["string", "null"], enum: ["short", "intermediate", "long", null], description: "New horizon, or null." },
+      category: NS("New category, or null."),
+      status: { type: ["string", "null"], enum: [...GOAL_STATUS, null], description: "New status, or null." },
+      evidence: NS("What shows progress or that it's met, e.g. 'Body fat 25.1% to 16.6% (DEXA, 3 Dec)'. Or null."),
+    },
+    false
+  ),
+  tool(
+    "remove_goal",
+    "Delete a goal from a client's Goals list, when Chirag says to remove it (to keep it as achieved, use update_goal with status 'Met' instead).",
+    { goal_id: S("The goal id from client_details.") },
+    false
+  ),
+  tool(
+    "add_draft_cardio",
+    "Add a cardio session to a DRAFT week.",
+    {
+      week_id: S("The draft week's id."),
+      day_number: { type: ["integer", "null"], description: "Day 1-7 of the week, or null for any day." },
+      mode: S("e.g. 'Incline Treadmill Walk', 'Cycling', 'Elliptical'."),
+      type: NS("e.g. 'Steady state', 'Intervals', or null."),
+      duration: NS("e.g. '30 minutes', or null."),
+      work_rest: NS("e.g. '30s on / 90s off x 8', or null."),
+      intensity: NS("e.g. 'Zone 2' or 'RPE 6', or null."),
+      instructions: NS("Instructions for the client, or null."),
+    },
+    false
+  ),
+  tool("remove_draft_cardio", "Remove a cardio session from a DRAFT week.", { week_id: S("The draft week's id."), cardio_id: S("The cardio id from the draft.") }, false),
+  tool(
+    "add_draft_mobility",
+    "Add a mobility drill to a DRAFT week's mobility set A or B.",
+    {
+      week_id: S("The draft week's id."),
+      set_label: { type: "string", enum: ["A", "B"], description: "Mobility set A or B." },
+      exercise_name: S("Exact exercise-library name."),
+      sets: { type: ["integer", "null"], description: "Sets, or null." },
+      reps: NS("Reps or hold, e.g. '10' or '30s each side', or null."),
+    },
+    false
+  ),
+  tool("remove_draft_mobility", "Remove a mobility drill from a DRAFT week.", { week_id: S("The draft week's id."), mobility_id: S("The mobility id from the draft.") }, false),
+  tool(
+    "set_draft_schedule",
+    "Set which session (and mobility set) falls on each day of a DRAFT week. Send all 7 days; a day with no session is a rest day.",
+    {
+      week_id: S("The draft week's id."),
+      days: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            day_number: { type: "integer", description: "1-7." },
+            session_id: NS("Session id from the draft, or null for rest."),
+            mobility_set: { type: ["string", "null"], enum: ["A", "B", null], description: "Mobility set that day, or null." },
+          },
+          required: ["day_number", "session_id", "mobility_set"],
+          additionalProperties: false,
+        },
+      },
+    },
+    false
+  ),
+  tool(
+    "add_draft_session",
+    "Add an empty training session to a DRAFT week (then add exercises with add_draft_exercise and place it with set_draft_schedule).",
+    { week_id: S("The draft week's id."), label: S("e.g. 'Session 4' or 'Lower 2'.") },
+    false
+  ),
+  tool("rename_draft_session", "Rename a session in a DRAFT week.", { week_id: S("The draft week's id."), session_id: S("The session id."), label: S("The new name.") }, false),
+  tool("remove_draft_session", "Remove a whole session (and its exercises) from a DRAFT week.", { week_id: S("The draft week's id."), session_id: S("The session id.") }, false),
+  tool(
+    "set_block_targets",
+    "Set the 4-week block targets for a client's block starting at from_week (replaces that block's list; the client sees these). Use the latest block's from_week from client_details to edit the current block, or the next block's first week to start a new one.",
+    {
+      client_id: S("The client's id."),
+      from_week: { type: "integer", description: "First week of the 4-week block." },
+      targets: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: NS("Existing target id to keep it (from client_details), or null for new."),
+            description: S("Specific, measurable, written for the client, e.g. 'Hit 8,000 steps on 5 days a week'."),
+            status: { type: "string", enum: ["active", "met", "partly", "not_met"] },
+          },
+          required: ["id", "description", "status"],
+          additionalProperties: false,
+        },
+        description: "The full list for that block (3-5 usually).",
+      },
+    },
+    false
+  ),
+  tool(
+    "update_coach_note",
+    "Edit one of Chirag's coach notes, or mark a flag/suggestion resolved (or open again).",
+    {
+      note_id: S("The note id from client_details."),
+      body: NS("New text, or null to keep."),
+      resolved: { type: ["boolean", "null"], description: "True marks it resolved, false re-opens it, null keeps." },
+    },
+    false
+  ),
+  tool(
+    "update_life_event",
+    "Confirm or dismiss a life event (e.g. one the AI suggested), or fix its kind, label or dates.",
+    {
+      event_id: S("The life event id from client_details."),
+      status: { type: ["string", "null"], enum: ["confirmed", "dismissed", null], description: "New status, or null." },
+      kind: { type: ["string", "null"], enum: ["travel", "illness", "injury", "festival", "procedure", "work", "moved", "other", null] },
+      label: NS("New label, or null."),
+      starts_on: NS("YYYY-MM-DD, or null."),
+      ends_on: NS("YYYY-MM-DD, '' to clear, or null to keep."),
+    },
+    false
+  ),
   tool("list_templates", "Chirag's 4-week block templates (id, name, level, phase, days per week).", {}),
   tool(
     "set_program_template",
@@ -310,6 +470,12 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
           patch.set_plan = Array.from({ length: n }, (_, i) => e.set_plan![i] ?? e.set_plan![e.set_plan!.length - 1]);
         }
       }
+      const warm = input.warmup_sets as { reps: string | null; weight: string | null }[] | null | undefined;
+      if (warm != null) patch.warmup_sets = warm.slice(0, 6).map((t) => ({ reps: t.reps?.trim() || null, weight: t.weight?.trim() || null })).filter((t) => t.reps || t.weight);
+      if (input.superset != null) patch.superset = String(input.superset).trim().toUpperCase().slice(0, 2) || null;
+      if (typeof input.rep_test === "boolean") patch.rep_test = input.rep_test;
+      // Chirag's own tick: no rule reason (lib/form-checks)
+      if (typeof input.record_video === "boolean") { patch.record_video = input.record_video; patch.video_reason = null; }
       if (!Object.keys(patch).length) return { text: "Nothing to change." };
       const { error } = await admin.from("exercise_prescriptions").update(patch).eq("id", e.id);
       if (error) throw new Error(error.message);
@@ -496,6 +662,218 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       if (error) throw new Error(error.message);
       const name = (r.clients as unknown as { name: string } | null)?.name ?? "Client";
       return { text: "Health register item updated.", action: { label: `${name}: ${String(patch.condition ?? r.condition).slice(0, 60)} updated`, href: `/coach/clients/${r.client_id}?tab=profile&view=notes` } };
+    }
+    case "add_goal": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const description = String(input.description ?? "").trim();
+      if (!description) throw new Error("Say what the goal is.");
+      const txt = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+      const { data: last } = await admin.from("goal_entries").select("order_index").eq("client_id", clientId).order("order_index", { ascending: false }).limit(1).maybeSingle();
+      const { error } = await admin.from("goal_entries").insert({
+        client_id: clientId, description: description.slice(0, 300), target_value: txt(input.target_value, 80),
+        horizon: ["short", "intermediate", "long"].includes(String(input.horizon)) ? String(input.horizon) : null,
+        category: txt(input.category, 60),
+        status: GOAL_STATUS.includes(String(input.status)) ? String(input.status) : "In progress",
+        order_index: ((last?.order_index as number | undefined) ?? -1) + 1,
+      });
+      if (error) throw new Error(error.message);
+      return { text: "Goal added.", action: { label: `${c.name}: goal + ${description.slice(0, 60)}`, href: `/coach/clients/${clientId}?tab=profile` } };
+    }
+    case "update_goal": {
+      const { data: g } = await admin.from("goal_entries").select("id, client_id, description, clients ( name )").eq("id", String(input.goal_id)).maybeSingle();
+      if (!g) throw new Error("No goal with that id.");
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      const set = (k: string, n: number) => { if (typeof input[k] === "string" && (input[k] as string).trim()) patch[k] = (input[k] as string).trim().slice(0, n); };
+      set("description", 300); set("target_value", 80); set("category", 60); set("evidence", 500);
+      if (input.horizon != null) {
+        if (!["short", "intermediate", "long"].includes(String(input.horizon))) throw new Error("Horizon must be short, intermediate or long.");
+        patch.horizon = String(input.horizon);
+      }
+      if (input.status != null) {
+        if (!GOAL_STATUS.includes(String(input.status))) throw new Error(`Status must be one of ${GOAL_STATUS.join(", ")}.`);
+        patch.status = String(input.status);
+      }
+      if (Object.keys(patch).length === 1) throw new Error("Nothing to change.");
+      const { error } = await admin.from("goal_entries").update(patch).eq("id", g.id);
+      if (error) throw new Error(error.message);
+      const name = (g.clients as unknown as { name: string } | null)?.name ?? "Client";
+      return { text: "Goal updated.", action: { label: `${name}: goal "${String(patch.description ?? g.description).slice(0, 50)}"${patch.status ? ` → ${patch.status}` : " updated"}`, href: `/coach/clients/${g.client_id}?tab=profile` } };
+    }
+    case "remove_goal": {
+      const { data: g } = await admin.from("goal_entries").select("id, client_id, description, clients ( name )").eq("id", String(input.goal_id)).maybeSingle();
+      if (!g) throw new Error("No goal with that id.");
+      const { error } = await admin.from("goal_entries").delete().eq("id", g.id);
+      if (error) throw new Error(error.message);
+      const name = (g.clients as unknown as { name: string } | null)?.name ?? "Client";
+      return { text: `Goal removed: ${g.description}`, action: { label: `${name}: goal removed (${String(g.description).slice(0, 50)})`, href: `/coach/clients/${g.client_id}?tab=profile` } };
+    }
+    case "move_draft_exercise": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: ex } = await admin.from("exercise_prescriptions").select("id, exercise_name, session_id, sessions!inner ( week_id )").eq("id", String(input.exercise_id)).maybeSingle();
+      const e = ex as unknown as { id: string; exercise_name: string; session_id: string; sessions: { week_id: string } } | null;
+      if (!e || e.sessions.week_id !== w.id) throw new Error("That exercise isn't in this draft.");
+      const to = input.session_id ? String(input.session_id) : e.session_id;
+      const { data: sess } = await admin.from("sessions").select("id, label, week_id, exercise_prescriptions ( id, order_index )").eq("id", to).maybeSingle();
+      const se = sess as unknown as { id: string; label: string; week_id: string; exercise_prescriptions: { id: string; order_index: number }[] } | null;
+      if (!se || se.week_id !== w.id) throw new Error("That session isn't in this draft.");
+      const list = se.exercise_prescriptions.filter((x) => x.id !== e.id).sort((a, b) => a.order_index - b.order_index).map((x) => x.id);
+      const after = input.after_exercise_id ? list.indexOf(String(input.after_exercise_id)) : -1;
+      if (input.after_exercise_id && after < 0) throw new Error("after_exercise_id isn't in that session.");
+      list.splice(after + 1, 0, e.id);
+      if (to !== e.session_id) {
+        const { error } = await admin.from("exercise_prescriptions").update({ session_id: to }).eq("id", e.id);
+        if (error) throw new Error(error.message);
+      }
+      for (const [i, id] of list.entries()) await admin.from("exercise_prescriptions").update({ order_index: i }).eq("id", id);
+      return { text: `Moved ${e.exercise_name} (now number ${after + 2} in ${se.label}).`, action: { label: `${w.name} W${w.week_number}: moved ${e.exercise_name} (${se.label})`, href: w.href } };
+    }
+    case "add_draft_cardio": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const mode = String(input.mode ?? "").trim();
+      if (!mode) throw new Error("Say what kind of cardio (mode).");
+      const day = input.day_number == null ? null : Number(input.day_number);
+      if (day != null && !(day >= 1 && day <= 7)) throw new Error("Day must be 1-7.");
+      const { count } = await admin.from("cardio_prescriptions").select("id", { count: "exact", head: true }).eq("week_id", w.id);
+      const t = (k: string) => (typeof input[k] === "string" && (input[k] as string).trim() ? (input[k] as string).trim() : null);
+      const { error } = await admin.from("cardio_prescriptions").insert({ week_id: w.id, day_number: day, mode, type: t("type"), duration: t("duration"), work_rest: t("work_rest"), intensity: t("intensity"), instructions: t("instructions"), order_index: count ?? 0 });
+      if (error) throw new Error(error.message);
+      return { text: "Cardio added.", action: { label: `${w.name} W${w.week_number}: added cardio ${mode}${day ? ` (day ${day})` : ""}`, href: w.href } };
+    }
+    case "remove_draft_cardio": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: cp } = await admin.from("cardio_prescriptions").select("id, mode, week_id").eq("id", String(input.cardio_id)).maybeSingle();
+      if (!cp || cp.week_id !== w.id) throw new Error("That cardio session isn't in this draft.");
+      const { error } = await admin.from("cardio_prescriptions").delete().eq("id", cp.id);
+      if (error) throw new Error(error.message);
+      return { text: "Cardio removed.", action: { label: `${w.name} W${w.week_number}: removed cardio ${cp.mode}`, href: w.href } };
+    }
+    case "add_draft_mobility": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const set = String(input.set_label) === "B" ? "B" : "A";
+      const { data: lib } = await admin.from("exercise_library").select("id, name, video_url").ilike("name", String(input.exercise_name).trim()).maybeSingle();
+      if (!lib) return { text: `"${input.exercise_name}" isn't in Chirag's exercise library, so nothing was added. Use search_exercise_library and pick an exact name.` };
+      const { data: same } = await admin.from("mobility_prescriptions").select("order_index, set_note").eq("week_id", w.id).eq("set_label", set).order("order_index", { ascending: false });
+      const rows = (same ?? []) as { order_index: number; set_note: string | null }[];
+      const { error } = await admin.from("mobility_prescriptions").insert({
+        week_id: w.id, set_label: set, set_note: rows[0]?.set_note ?? null, exercise_name: lib.name, exercise_library_id: lib.id, video_link: lib.video_url ?? null,
+        sets: input.sets == null ? null : Number(input.sets), reps: typeof input.reps === "string" ? input.reps.trim() || null : null, order_index: (rows[0]?.order_index ?? -1) + 1,
+      });
+      if (error) throw new Error(error.message);
+      return { text: `Added ${lib.name} to mobility set ${set}.`, action: { label: `${w.name} W${w.week_number}: added ${lib.name} (mobility ${set})`, href: w.href } };
+    }
+    case "remove_draft_mobility": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: m } = await admin.from("mobility_prescriptions").select("id, exercise_name, week_id").eq("id", String(input.mobility_id)).maybeSingle();
+      if (!m || m.week_id !== w.id) throw new Error("That mobility drill isn't in this draft.");
+      const { error } = await admin.from("mobility_prescriptions").delete().eq("id", m.id);
+      if (error) throw new Error(error.message);
+      return { text: `Removed ${m.exercise_name}.`, action: { label: `${w.name} W${w.week_number}: removed ${m.exercise_name} (mobility)`, href: w.href } };
+    }
+    case "set_draft_schedule": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: ss } = await admin.from("sessions").select("id, label").eq("week_id", w.id);
+      const label = new Map(((ss ?? []) as { id: string; label: string }[]).map((x) => [x.id, x.label]));
+      const days = (input.days as { day_number: number; session_id: string | null; mobility_set: string | null }[]) ?? [];
+      const rows = Array.from({ length: 7 }, (_, i) => {
+        const d = days.find((x) => Number(x.day_number) === i + 1);
+        if (d?.session_id && !label.has(d.session_id)) throw new Error(`Day ${i + 1}: that session isn't in this draft.`);
+        return { week_id: w.id, day_number: i + 1, session_id: d?.session_id ?? null, mobility_set: d?.mobility_set === "A" || d?.mobility_set === "B" ? d.mobility_set : null };
+      });
+      const { error } = await admin.from("schedule_days").upsert(rows, { onConflict: "week_id,day_number" });
+      if (error) throw new Error(error.message);
+      const said = rows.map((r) => `D${r.day_number}: ${r.session_id ? label.get(r.session_id) : "rest"}${r.mobility_set ? ` + mob ${r.mobility_set}` : ""}`).join("; ");
+      return { text: `Schedule set: ${said}.`, action: { label: `${w.name} W${w.week_number}: schedule changed`, href: w.href } };
+    }
+    case "add_draft_session": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const label = String(input.label ?? "").trim().slice(0, 60);
+      if (!label) throw new Error("Give the session a name.");
+      const { data: ss } = await admin.from("sessions").select("order_index, warmup, cooldown").eq("week_id", w.id).order("order_index", { ascending: false });
+      const last = ((ss ?? []) as { order_index: number; warmup: string | null; cooldown: string | null }[])[0];
+      const { data: row, error } = await admin.from("sessions").insert({ week_id: w.id, label, order_index: (last?.order_index ?? -1) + 1, warmup: last?.warmup ?? null, cooldown: last?.cooldown ?? null }).select("id").single();
+      if (error) throw new Error(error.message);
+      return { text: `Added session "${label}" (id ${row.id}). It has no exercises and no day yet.`, action: { label: `${w.name} W${w.week_number}: added session ${label}`, href: w.href } };
+    }
+    case "rename_draft_session": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const label = String(input.label ?? "").trim().slice(0, 60);
+      if (!label) throw new Error("Give the new name.");
+      const { data, error } = await admin.from("sessions").update({ label }).eq("id", String(input.session_id)).eq("week_id", w.id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error("That session isn't in this draft.");
+      return { text: `Renamed to "${label}".`, action: { label: `${w.name} W${w.week_number}: session renamed ${label}`, href: w.href } };
+    }
+    case "remove_draft_session": {
+      const w = await draftWeek(admin, String(input.week_id));
+      const { data: se } = await admin.from("sessions").select("id, label, week_id").eq("id", String(input.session_id)).maybeSingle();
+      if (!se || se.week_id !== w.id) throw new Error("That session isn't in this draft.");
+      const { count } = await admin.from("logged_sets").select("id, exercise_prescriptions!inner ( session_id )", { count: "exact", head: true }).eq("exercise_prescriptions.session_id", se.id);
+      if (count) throw new Error("The client has already logged sets in that session, so it can't be removed.");
+      const { error } = await admin.from("sessions").delete().eq("id", se.id);
+      if (error) throw new Error(error.message);
+      return { text: `Removed ${se.label}. Its day in the schedule is now a rest day.`, action: { label: `${w.name} W${w.week_number}: removed session ${se.label}`, href: w.href } };
+    }
+    case "set_block_targets": {
+      const clientId = String(input.client_id);
+      const { data: c } = await admin.from("clients").select("name").eq("id", clientId).maybeSingle();
+      if (!c) throw new Error("No client with that id.");
+      const fromWeek = Number(input.from_week);
+      if (!Number.isInteger(fromWeek) || fromWeek < 1) throw new Error("from_week must be a week number.");
+      const ok = ["active", "met", "partly", "not_met"];
+      const items = ((input.targets as { id: string | null; description: string; status: string }[]) ?? []).filter((t) => t.description?.trim()).slice(0, 8);
+      const { data: existing } = await admin.from("block_targets").select("id").eq("client_id", clientId).eq("from_week", fromWeek);
+      const have = new Set(((existing ?? []) as { id: string }[]).map((e) => e.id));
+      const keep = new Set(items.map((t) => t.id).filter((id): id is string => !!id && have.has(id)));
+      const drop = Array.from(have).filter((id) => !keep.has(id));
+      if (drop.length) {
+        const { error } = await admin.from("block_targets").delete().in("id", drop);
+        if (error) throw new Error(error.message);
+      }
+      if (items.length) {
+        const { error } = await admin.from("block_targets").upsert(
+          items.map((t, n) => ({ ...(t.id && keep.has(t.id) ? { id: t.id } : {}), client_id: clientId, from_week: fromWeek, description: t.description.trim().slice(0, 300), status: ok.includes(t.status) ? t.status : "active", order_index: n }))
+        );
+        if (error) throw new Error(error.message);
+      }
+      return { text: `Block targets from week ${fromWeek}: ${items.length} set.`, action: { label: `${c.name}: block targets from W${fromWeek} (${items.length})`, href: `/coach/clients/${clientId}?tab=profile` } };
+    }
+    case "update_coach_note": {
+      const { data: n } = await admin.from("coach_notes").select("id, client_id, body, clients ( name )").eq("id", String(input.note_id)).maybeSingle();
+      if (!n) throw new Error("No coach note with that id.");
+      const patch: Record<string, unknown> = {};
+      if (typeof input.body === "string" && input.body.trim()) patch.body = input.body.trim().slice(0, 4000);
+      if (typeof input.resolved === "boolean") patch.resolved_at = input.resolved ? new Date().toISOString() : null;
+      if (!Object.keys(patch).length) throw new Error("Nothing to change.");
+      const { error } = await admin.from("coach_notes").update(patch).eq("id", n.id);
+      if (error) throw new Error(error.message);
+      const name = (n.clients as unknown as { name: string } | null)?.name ?? "Client";
+      const what = patch.resolved_at !== undefined ? (patch.resolved_at ? "resolved" : "re-opened") : "edited";
+      return { text: `Note ${what}.`, action: { label: `${name}: note ${what} (${String(n.body).slice(0, 50)})`, href: `/coach/clients/${n.client_id}?tab=profile&view=notes` } };
+    }
+    case "update_life_event": {
+      const { data: e } = await admin.from("life_events").select("id, client_id, label, starts_on, ends_on, clients ( name )").eq("id", String(input.event_id)).maybeSingle();
+      if (!e) throw new Error("No life event with that id.");
+      const patch: Record<string, unknown> = {};
+      const date = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (input.status != null) {
+        if (!["confirmed", "dismissed"].includes(String(input.status))) throw new Error("Status must be confirmed or dismissed.");
+        patch.status = String(input.status);
+      }
+      if (input.kind != null) patch.kind = String(input.kind);
+      if (typeof input.label === "string" && input.label.trim()) patch.label = input.label.trim().slice(0, 80);
+      if (input.starts_on != null) { if (!date(input.starts_on)) throw new Error("starts_on must be YYYY-MM-DD."); patch.starts_on = input.starts_on; }
+      if (input.ends_on === "") patch.ends_on = null;
+      else if (input.ends_on != null) { if (!date(input.ends_on)) throw new Error("ends_on must be YYYY-MM-DD."); patch.ends_on = input.ends_on; }
+      const start = String(patch.starts_on ?? e.starts_on);
+      const end = patch.ends_on !== undefined ? (patch.ends_on as string | null) : (e.ends_on as string | null);
+      if (end && end < start) throw new Error("The end date is before the start.");
+      if (!Object.keys(patch).length) throw new Error("Nothing to change.");
+      const { error } = await admin.from("life_events").update(patch).eq("id", e.id);
+      if (error) throw new Error(error.message);
+      const name = (e.clients as unknown as { name: string } | null)?.name ?? "Client";
+      return { text: "Life event updated.", action: { label: `${name}: ${String(patch.label ?? e.label)}${patch.status ? ` ${patch.status}` : " updated"}`, href: `/coach/clients/${e.client_id}?tab=profile&view=notes` } };
     }
     case "list_templates": {
       const { data } = await admin.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase").order("days_per_week");

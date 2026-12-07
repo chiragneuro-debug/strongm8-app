@@ -18,7 +18,7 @@ import type { HistPoint } from "@/lib/exercise-history";
 import type { LastWeek } from "@/lib/last-week";
 import { CardioAside, CardioButton, ExerciseAside, LastWeekCard } from "@/components/coach/last-week";
 import { videoKey } from "@/lib/video";
-import { REASON_LABEL, videoRequest, type FormStatus, type VideoReason } from "@/lib/form-checks";
+import { REASON_LABEL, openComments, videoRequest, type FormComment, type FormStatus, type VideoReason } from "@/lib/form-checks";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 import AiChat from "@/components/coach/ai-chat";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
@@ -35,14 +35,20 @@ const inpG = (progressed: boolean) => `${base} ${progressed ? "bg-progressed" : 
 const uuid = () => crypto.randomUUID();
 
 /** The coach's view of an exercise's form check: why a video is asked for, and its latest review. */
-function FormStatusLine({ status, reason }: { status: FormStatus | undefined; reason: VideoReason | null | undefined }) {
-  if (!status && !reason) return null;
+function FormStatusLine({ status, reason, comments }: { status: FormStatus | undefined; reason: VideoReason | null | undefined; comments?: FormComment[] }) {
+  const open = openComments(comments, status).slice(0, 2);
+  if (!status && !reason && !open.length) return null;
   return (
+    <>
     <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
       {reason && <span className="font-medium text-[#9A5419]">🎥 Video asked: {REASON_LABEL[reason]}</span>}
       {status?.verdict === "approved" && <span className="font-medium text-done">✓ Form approved{status.week ? ` in Week ${status.week}` : ""}</span>}
       {status?.verdict === "needs_work" && <span className="font-medium text-[#9A5419]">⚠️ Form needs improvement{status.note ? `: ${status.note}` : ""}{status.week ? ` (Week ${status.week})` : ""}</span>}
     </p>
+    {open.map((c) => (
+      <p key={c.at} className="text-xs text-ink">💬 <b>Your reply to their video, {niceDate(c.at.slice(0, 10))}:</b> {c.text}</p>
+    ))}
+    </>
   );
 }
 
@@ -73,6 +79,7 @@ export default function WeekEditor({
   unit = "kg",
   lastWeek = null,
   forms = {},
+  formNotes = {},
   doneBefore = [],
   reviewChat = null,
   askToBook = false,
@@ -86,6 +93,8 @@ export default function WeekEditor({
   status: "draft" | "pending_approval" | "live";
   /** Each exercise's latest form review, by loose name (lib/form-checks) */
   forms?: Record<string, FormStatus>;
+  /** Chirag's chat replies under form videos, by loose name (lib/form-checks) */
+  formNotes?: Record<string, FormComment[]>;
   /** Loose names of exercises in earlier weeks: anything else is new and asks for a video */
   doneBefore?: string[];
   templateName: string | null;
@@ -710,7 +719,7 @@ export default function WeekEditor({
                         Rep test (last set)
                       </label>
                     </div>
-                    <FormStatusLine status={e.exercise_name ? forms[videoKey(e.exercise_name)] : undefined} reason={e.record_video ? (e.video_reason as VideoReason | null | undefined) : null} />
+                    <FormStatusLine status={e.exercise_name ? forms[videoKey(e.exercise_name)] : undefined} comments={e.exercise_name ? formNotes[videoKey(e.exercise_name)] : undefined} reason={e.record_video ? (e.video_reason as VideoReason | null | undefined) : null} />
                     {e.coach_suggestion && (
                       <p className="flex items-start justify-between gap-3 rounded-md bg-amber-tint px-2 py-1 text-xs text-ink">
                         <span><b>Suggestion:</b> {e.coach_suggestion}</span>
