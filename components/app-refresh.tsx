@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 const BUILD = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
 const PULL = 70; // px to pull before letting go refreshes
@@ -11,8 +11,22 @@ const PULL = 70; // px to pull before letting go refreshes
 // - pull down at the top of any screen to refresh it,
 // - coming back to the app refreshes the screen,
 // - if a newer release is live, the app reloads itself onto it.
+// But never while something has been typed on this screen (Chirag, 7 Dec:
+// coming back after a release wiped half-filled forms). Then the reload waits
+// for the next move to another screen, and the screen isn't refreshed under
+// the typing either.
 export default function AppRefresh() {
   const router = useRouter();
+  const pathname = usePathname();
+  const stale = useRef(false); // a newer release is live
+  const typed = useRef(false); // something typed on this screen since it opened
+
+  // Moving to another screen: a good moment to pick up a waiting release
+  useEffect(() => {
+    typed.current = false;
+    if (stale.current) window.location.reload();
+  }, [pathname]);
+
   const [pull, setPull] = useState(0);
   const [busy, setBusy] = useState(false);
   const start = useRef<number | null>(null);
@@ -29,16 +43,30 @@ export default function AppRefresh() {
         return false;
       }
     }
-    async function refresh() {
+    async function refresh(asked = false) {
       if (!navigator.onLine) return;
-      if (await newRelease()) window.location.reload();
-      else router.refresh();
+      const busy = typed.current && !asked;
+      if (await newRelease()) {
+        stale.current = true;
+        if (!busy) window.location.reload();
+      } else if (!busy) router.refresh();
     }
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
+    // Any typing or picking in a field counts (inputs, text boxes, selects)
+    const onInput = (e: Event) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) typed.current = true;
+    };
     document.addEventListener("visibilitychange", onVisible);
-    void newRelease().then((stale) => stale && window.location.reload());
+    document.addEventListener("input", onInput, true);
+    document.addEventListener("change", onInput, true);
+    void newRelease().then((isNew) => {
+      if (!isNew) return;
+      stale.current = true;
+      if (!typed.current) window.location.reload();
+    });
 
     // Pull to refresh
     const atTop = () => window.scrollY <= 0;
@@ -63,7 +91,7 @@ export default function AppRefresh() {
       setPull(0);
       if (!go) return;
       setBusy(true);
-      await refresh();
+      await refresh(true);
       setTimeout(() => setBusy(false), 700);
     };
     window.addEventListener("touchstart", onStart, { passive: true });
@@ -71,6 +99,8 @@ export default function AppRefresh() {
     window.addEventListener("touchend", onEnd);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("input", onInput, true);
+      document.removeEventListener("change", onInput, true);
       window.removeEventListener("touchstart", onStart);
       window.removeEventListener("touchmove", onMove);
       window.removeEventListener("touchend", onEnd);
