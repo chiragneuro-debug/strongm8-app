@@ -6,6 +6,7 @@ import { razorpayConfigured } from "@/lib/razorpay";
 import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
 import { onboardingReminders } from "@/lib/onboarding-deadline";
+import { syncCallNotes } from "@/lib/call-notes";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -340,6 +341,17 @@ export async function GET(req: Request) {
     out.reminders += await onboardingReminders(admin);
   } catch (e) {
     out.errors.push(`onboarding: ${(e as Error).message}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Gemini call notes from today's calls (the hourly AI cron also looks
+  //    back 3 days); new notes show on the client page within 15 minutes
+  // -------------------------------------------------------------------------
+  try {
+    const r = await syncCallNotes(admin, { days: 1 });
+    if (r.errors.length) out.errors.push(...r.errors.map((e) => `call notes: ${e}`));
+  } catch (e) {
+    out.errors.push(`call notes: ${(e as Error).message}`);
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

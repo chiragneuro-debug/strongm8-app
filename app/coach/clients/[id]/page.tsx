@@ -249,12 +249,19 @@ async function ProfileTab({ client, part }: { client: NonNullable<Awaited<Return
     start: firstW ? inUnit(firstW) : null,
   };
   if (part === "notes") {
-    const { data: calls } = await supabase.from("call_notes").select("id, call_title, call_at, body").eq("client_id", client.id).order("call_at", { ascending: false }).limit(10);
+    const [{ data: calls }, { data: recent }] = await Promise.all([
+      supabase.from("call_notes").select("id, call_title, call_at, body").eq("client_id", client.id).order("call_at", { ascending: false }).limit(10),
+      // A call that ended in the last 6 hours
+      supabase.from("bookings").select("starts_at").eq("client_id", client.id).eq("status", "booked")
+        .lt("ends_at", new Date().toISOString()).gt("ends_at", new Date(Date.now() - 6 * 3600000).toISOString()).order("starts_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    // ...whose notes aren't in yet: look for them on opening the page
+    const waiting = recent && !(calls ?? []).some((n) => Date.parse(n.call_at as string) >= Date.parse(recent.starts_at as string) - 30 * 60000);
     return (
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
           <HealthRegister clientId={client.id} items={(restrictions ?? []) as Restriction[]} />
-          <CallNotesCard notes={(calls ?? []) as CallNote[]} />
+          <CallNotesCard notes={(calls ?? []) as CallNote[]} checkFor={waiting ? client.id : null} />
         </div>
         <CoachNotes clientId={client.id} notes={(notes ?? []) as Note[]} />
       </div>
