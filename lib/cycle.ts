@@ -3,7 +3,7 @@ import type { Admin } from "@/lib/supabase/admin";
 import { draftNextWeek } from "@/lib/week-draft";
 import { coachUserIds, notifyUser, settingsFor } from "@/lib/notify";
 import { aiConfigured } from "@/lib/ai/claude";
-import { notifyCoach as notifyCoachTask, reviewWeek } from "@/lib/ai/tasks";
+import { lastWeekEmpty, notifyCoach as notifyCoachTask, reviewWeek } from "@/lib/ai/tasks";
 
 // The weekly cycle (Chirag, 2026-12-01). Every client's plan moves on strictly
 // once a week. The plan day is the day their next week begins (current
@@ -16,7 +16,8 @@ import { notifyCoach as notifyCoachTask, reviewWeek } from "@/lib/ai/tasks";
 //  - Any time: logging every set + check-in + "I'm done" makes it at once.
 //  - Unpaid for 2+ weeks (paid till 14+ days before the plan day, with a
 //    Razorpay subscription on file): no draft until they pay.
-// The draft comes with the AI review, and Chirag is told it's ready. Only
+// The draft comes with the AI review (none if nothing at all was logged the
+// week before), and Chirag is told it's ready. Only
 // clients who have signed in to the app take part.
 
 export const CUTOFF_HOUR = 12;
@@ -145,6 +146,11 @@ export async function reviewAndNotify(admin: Admin, clientId: string, name: stri
     bodyIfFailed: "Review it and publish.",
     url: `/coach/clients/${clientId}/weeks/${draftId}`,
   };
+  // Nothing logged last week: no automatic review; Chirag can run it himself
+  if (aiConfigured() && (await lastWeekEmpty(admin, draftId).catch(() => false))) {
+    await notifyCoachTask(admin, { ...n, body: "Nothing was logged last week, so there's no AI review. Run it yourself if you want one." });
+    return;
+  }
   if (aiConfigured()) {
     try {
       await reviewWeek(admin, draftId, { batch: true, notify: n });

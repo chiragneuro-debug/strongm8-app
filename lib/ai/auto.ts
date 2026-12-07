@@ -1,6 +1,6 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { draftProfileReview, draftWeeklyNote, reviewWeek, weekBasis, type WeekReview } from "./tasks";
+import { draftProfileReview, draftWeeklyNote, lastWeekEmpty, reviewWeek, weekBasis, type WeekReview } from "./tasks";
 
 // What happens automatically once a new week is published:
 //  - the weekly progress note for the week that just ended is drafted
@@ -130,7 +130,8 @@ export async function catchUpPublished(admin: Admin) {
  * Hourly: a draft reviewed before last week was complete (week not over, or no
  * check-in yet) is reviewed again once it is, and so is a draft whose client
  * has new Google Meet call notes since its review. At most 2 automatic re-runs per
- * draft and 3 per hour. Chirag's edits are untouched: the review only suggests.
+ * draft and 3 per hour, and none when last week had nothing logged at all.
+ * Chirag's edits are untouched: the review only suggests.
  */
 export async function rereviewWhenComplete(admin: Admin) {
   const done: string[] = [];
@@ -154,6 +155,8 @@ export async function rereviewWhenComplete(admin: Admin) {
       const now = await weekBasis(admin, w.programs.client_id, latest.payload.basis.lastWeekId);
       if (!now.complete) continue;
     }
+    // Nothing logged last week: no automatic re-run either
+    if (await lastWeekEmpty(admin, w.id).catch(() => false)) continue;
     try {
       await reviewWeek(admin, w.id, { batch: true });
       done.push(`re-review queued W${w.week_number}`);

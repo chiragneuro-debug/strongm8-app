@@ -285,6 +285,46 @@ export async function weekBasis(admin: Admin, clientId: string, weekId: string |
   return { complete: missing.length === 0, note: missing.join(", ") || "complete", lastWeekId: weekId };
 }
 
+/**
+ * True when the client logged nothing at all in the live week before this
+ * draft: no sets, no sessions marked done, no cardio, no mobility, no check-in.
+ * Automatic reviews skip such drafts (Chirag, 7 Dec): there's nothing to
+ * review against. False when there's no earlier week, or if a check fails.
+ */
+export async function lastWeekEmpty(admin: Admin, draftWeekId: string) {
+  const { data: w } = await admin.from("weeks").select("week_number, program_id, programs!inner ( client_id )").eq("id", draftWeekId).maybeSingle();
+  if (!w) return false;
+  const clientId = (w.programs as unknown as { client_id: string }).client_id;
+  const { data: prev } = await admin
+    .from("weeks")
+    .select("id, start_date")
+    .eq("program_id", w.program_id)
+    .eq("status", "live")
+    .lt("week_number", w.week_number)
+    .order("week_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!prev) return false;
+  const { data: sessions, error } = await admin.from("sessions").select("id, exercise_prescriptions ( id )").eq("week_id", prev.id);
+  if (error) return false;
+  const ss = (sessions ?? []) as { id: string; exercise_prescriptions: { id: string }[] }[];
+  const exIds = ss.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
+  const end = prev.start_date ? new Date(Date.parse(prev.start_date + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10) : null;
+  const none = Promise.resolve({ count: 0, error: null });
+  const head = { count: "exact" as const, head: true };
+  const checks = await Promise.all([
+    exIds.length ? admin.from("logged_sets").select("id", head).in("exercise_prescription_id", exIds) : none,
+    ss.length ? admin.from("session_completions").select("session_id", head).eq("client_id", clientId).in("session_id", ss.map((s) => s.id)) : none,
+    admin.from("weekly_feedback").select("id", head).eq("client_id", clientId).eq("week_id", prev.id),
+    admin.from("mobility_logs").select("id", head).eq("client_id", clientId).eq("week_id", prev.id),
+    prev.start_date && end ? admin.from("mobility_logs").select("id", head).eq("client_id", clientId).gte("log_date", prev.start_date).lte("log_date", end) : none,
+    prev.start_date && end ? admin.from("cardio_logs").select("id", head).eq("client_id", clientId).gte("log_date", prev.start_date).lte("log_date", end) : none,
+  ]);
+  // Fail open: if any check errors, treat the week as not empty and review as usual
+  if (checks.some((c) => c.error)) return false;
+  return checks.every((c) => !c.count);
+}
+
 /** AI-found life events go in as 'suggested' for Chirag to confirm; never duplicates. */
 export async function saveSuggestedEvents(admin: Admin, clientId: string, events: LifeEventSuggestion[] | undefined) {
   const valid = (events ?? []).filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.starts_on) && (!e.ends_on || /^\d{4}-\d{2}-\d{2}$/.test(e.ends_on)));
