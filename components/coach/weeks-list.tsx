@@ -1,3 +1,4 @@
+import { phaseWeeks } from "@/lib/phase-week";
 import Link from "next/link";
 import { Card, Pill } from "@/components/ui";
 import { niceDate } from "@/lib/dates";
@@ -12,10 +13,11 @@ type WeekRow = { id: string; week_number: number; status: string; phase_label: s
 
 // Program tab: every week, newest first. A table on wide screens, two-line rows on phones.
 export default function WeeksList({ clientId, weeks, hasProgram }: { clientId: string; weeks: WeekRow[]; hasProgram: boolean }) {
+  const phase = phaseWeeks(weeks);
   return (
     <Card className="overflow-hidden p-0">
       <div className="hidden grid-cols-[6rem_1fr_6rem_7rem_9rem_8rem] gap-3 bg-paper px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted md:grid">
-        <span>Week</span><span>Phase</span><span>Block week</span><span>Starts</span><span>Status</span><span />
+        <span>Week</span><span>Phase</span><span>Template wk</span><span>Starts</span><span>Status</span><span />
       </div>
       <ul className="divide-y divide-line text-sm">
         {[...weeks].reverse().map((w) => {
@@ -28,14 +30,14 @@ export default function WeeksList({ clientId, weeks, hasProgram }: { clientId: s
               >
                 <span className="font-semibold text-ink">
                   Week {w.week_number}
-                  <span className="font-normal text-muted md:hidden"> · {w.phase_label ?? "–"}</span>
+                  <span className="font-normal text-muted md:hidden"> · {phase.get(w.id)?.title ?? "–"}</span>
                 </span>
-                <span className="hidden text-ink md:block">{w.phase_label ?? "–"}</span>
+                <span className="hidden text-ink md:block">{phase.get(w.id)?.title ?? "–"}</span>
                 <span className="hidden text-muted md:block">{w.template_week ? `${w.template_week} of 4` : "–"}</span>
                 <span className="hidden text-muted md:block">{niceDate(w.start_date)}</span>
                 <span className="justify-self-end md:justify-self-start"><Pill tone={s.tone}>{s.label}</Pill></span>
                 <span className="text-xs text-muted md:hidden">
-                  {w.template_week ? `Block week ${w.template_week} of 4 · ` : ""}
+                  {w.template_week ? `Template week ${w.template_week} of 4 · ` : ""}
                   {w.start_date ? `Starts ${niceDate(w.start_date)}` : "No start date"}
                 </span>
                 <span className="justify-self-end font-medium text-navy md:text-right">

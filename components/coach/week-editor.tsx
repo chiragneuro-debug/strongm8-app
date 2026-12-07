@@ -18,6 +18,7 @@ import type { HistPoint } from "@/lib/exercise-history";
 import type { LastWeek } from "@/lib/last-week";
 import { CardioAside, CardioButton, ExerciseAside, LastWeekCard } from "@/components/coach/last-week";
 import { videoKey } from "@/lib/video";
+import { phaseWeeks } from "@/lib/phase-week";
 import { REASON_LABEL, openComments, videoRequest, type FormComment, type FormStatus, type VideoReason } from "@/lib/form-checks";
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 import AiChat from "@/components/coach/ai-chat";
@@ -80,6 +81,7 @@ export default function WeekEditor({
   lastWeek = null,
   forms = {},
   formNotes = {},
+  phaseWeeksList = [],
   doneBefore = [],
   reviewChat = null,
   askToBook = false,
@@ -95,6 +97,8 @@ export default function WeekEditor({
   forms?: Record<string, FormStatus>;
   /** Chirag's chat replies under form videos, by loose name (lib/form-checks) */
   formNotes?: Record<string, FormComment[]>;
+  /** The program's other weeks (id, number, phase), to say which week of its phase this one is */
+  phaseWeeksList?: { id: string; week_number: number; phase_label: string | null }[];
   /** Loose names of exercises in earlier weeks: anything else is new and asks for a video */
   doneBefore?: string[];
   templateName: string | null;
@@ -115,6 +119,7 @@ export default function WeekEditor({
 }) {
   const router = useRouter();
   const [w, setW] = useState<EditableWeek>(initial);
+  const phaseNow = phaseWeeks([...phaseWeeksList.filter((x) => x.id !== w.id), { id: w.id, week_number: w.week_number, phase_label: w.phase_label }]).get(w.id) ?? null;
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -473,12 +478,13 @@ export default function WeekEditor({
         <Fold
           desktopOpen
           title="Week details"
-          summary={[w.phase_label, w.start_date ? `starts ${niceDate(w.start_date)}` : "no start date", w.client_note ? "has a “New this week” note" : null, `${w.important_instructions.length} instruction${w.important_instructions.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+          summary={[phaseNow?.title ?? w.phase_label, w.start_date ? `starts ${niceDate(w.start_date)}` : "no start date", w.client_note ? "has a “New this week” note" : null, `${w.important_instructions.length} instruction${w.important_instructions.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
         >
           <div className="grid gap-3 md:grid-cols-3">
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Training phase (shown to client)
               <input className={inp} value={w.phase_label ?? ""} onChange={(e) => edit((d) => ({ ...d, phase_label: e.target.value }))} />
+              {phaseNow && <span className="font-medium text-ink">{phaseNow.title} of 4</span>}
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Week starts (Day 1)

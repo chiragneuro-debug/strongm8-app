@@ -7,6 +7,7 @@ import { NewThisWeek, TabbedCard } from "@/components/plan-parts";
 import { CardioLogger, MobilityDays, type CardioLog } from "@/components/loggers";
 import { createClient } from "@/lib/supabase/server";
 import type { ReactNode } from "react";
+import { phaseWeeks } from "@/lib/phase-week";
 import { CardioItem, MobilityList, ProgressedLegend, SessionBlock } from "@/components/program-blocks";
 
 export default async function PlanPage() {
@@ -26,7 +27,7 @@ export default async function PlanPage() {
   }
 
   const todayDate = todayIn(client.timezone);
-  const [progress, cardioLogsRes] = await Promise.all([
+  const [progress, cardioLogsRes, phaseRes] = await Promise.all([
     getWeekProgress(client.id, week),
     week.cardio.length
       ? createClient()
@@ -35,6 +36,8 @@ export default async function PlanPage() {
           .in("cardio_prescription_id", week.cardio.map((c) => c.id))
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as never[] }),
+    // Which week of the phase this is ("Hypertrophy II · Week 3")
+    createClient().from("weeks").select("id, week_number, phase_label, programs!inner ( client_id, is_active )").eq("programs.client_id", client.id).eq("programs.is_active", true).eq("status", "live"),
   ]);
   const today = dayOfWeek(week.start_date, todayDate);
   const cardioLog = (id: string) => ((cardioLogsRes.data ?? []) as (CardioLog & { cardio_prescription_id: string })[]).find((l) => l.cardio_prescription_id === id) ?? null;
@@ -78,7 +81,7 @@ export default async function PlanPage() {
   return (
     <>
       <FreshData renderedAt={Date.now()} />
-      <PageHeader eyebrow={week.phase_label ?? undefined} title={`Week ${week.week_number}`} />
+      <PageHeader eyebrow={phaseWeeks((phaseRes.data ?? []) as { id: string; week_number: number; phase_label: string | null }[]).get(week.id)?.title ?? week.phase_label ?? undefined} title={`Week ${week.week_number}`} />
 
       <div className="flex flex-col gap-4">
         {week.client_note && <NewThisWeek weekId={week.id}>{week.client_note}</NewThisWeek>}

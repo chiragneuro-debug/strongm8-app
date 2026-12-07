@@ -141,6 +141,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         lastWeek={lastWeek}
         forms={forms}
         formNotes={formNotes}
+        phaseWeeksList={weeks.map((x) => ({ id: x.id, week_number: x.week_number, phase_label: x.phase_label }))}
         doneBefore={doneBefore}
         askToBook={!!(askRow as { ask_to_book?: boolean } | null)?.ask_to_book}
         reviewChat={reviewChat as { id: string; display: DisplayEntry[] } | null}

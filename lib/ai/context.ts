@@ -2,6 +2,7 @@ import "server-only";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import type { Admin } from "@/lib/supabase/admin";
 import { formComments, videoExercise } from "@/lib/form-checks";
+import { phaseWeeks } from "@/lib/phase-week";
 
 // Gathers one client's data into plain text for Claude: who they are, their
 // restrictions and goals, the last few weeks of plan vs what they logged,
@@ -115,6 +116,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     if (err) throw new Error(`Couldn't load ${names[i]}: ${err.message}`);
   });
 
+  const phases = phaseWeeks(weeks);
   const L: string[] = [];
   const push = (s = "") => L.push(s);
 
@@ -168,7 +170,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     `${s.duration_seconds ? `${s.duration_seconds}s` : `${s.reps_logged ?? "?"} reps`}${s.weight_logged != null ? ` × ${s.weight_logged} ${s.weight_unit}` : s.reps_logged != null && prescribedWeight && /\d/.test(prescribedWeight) ? ` × ${prescribedWeight} (weight left blank = the prescribed weight)` : ""}${s.rir_logged != null ? ` RIR ${s.rir_logged}` : ""}${s.notes ? ` ("${clean(s.notes)}")` : ""}`;
 
   for (const w of shown) {
-    push(`\n## Week ${w.week_number} (live${w.start_date ? `, started ${w.start_date}` : ""}${w.phase_label ? `, ${w.phase_label}` : ""}${w.template_week ? `, template week ${w.template_week} of 4` : ""})`);
+    push(`\n## Week ${w.week_number} (live${w.start_date ? `, started ${w.start_date}` : ""}${phases.get(w.id) ? `, ${phases.get(w.id)!.title} of the phase` : w.phase_label ? `, ${w.phase_label}` : ""}${w.template_week ? `, template week ${w.template_week} of 4` : ""})`);
     if (w.concerns) push(`Concerns noted on the plan: ${clean(w.concerns)}`);
     const sched = w.schedule_days.map((s) => `D${s.day_number}: ${w.sessions.find((x) => x.id === s.session_id)?.label ?? "rest"}${s.mobility_set ? ` + mobility ${s.mobility_set}` : ""}`).join("; ");
     if (sched) push(`Schedule: ${sched}`);
@@ -234,7 +236,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   // --- Draft week (the one being reviewed), with ids
   if (draft) {
-    push(`\n## DRAFT Week ${draft.week_number} (not live; this is what you are reviewing)`);
+    push(`\n## DRAFT Week ${draft.week_number} (not live; this is what you are reviewing)${phases.get(draft.id) ? `: ${phases.get(draft.id)!.title} of the phase (phases run in 4-week blocks; a longer phase is split into I, II, III ...)` : ""}`);
     if (tpl.data) {
       const t = tpl.data as { name: string; level: string; phase: string; days_per_week: number | null };
       push(`Template: ${t.name} (${t.level}, ${t.phase}${t.days_per_week ? `, ${t.days_per_week}-day` : ""}), template week ${draft.template_week ?? "–"} of 4. Sets/reps/rest already follow that template week.`);
