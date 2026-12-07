@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
+import AutoTextarea from "@/components/auto-textarea";
+import { readDraft, writeDraft } from "@/lib/draft-store";
 
 const EXAMPLES = [
   "Who hasn't logged anything this week?",
@@ -20,6 +22,7 @@ export default function AiChat({
   initial,
   weekId = null,
   seed = null,
+  onSeedUsed,
   beforeSend,
   onChanged,
 }: {
@@ -29,8 +32,10 @@ export default function AiChat({
   initial: DisplayEntry[];
   /** Set when the chat sits on a draft week's AI review (it remembers that week) */
   weekId?: string | null;
-  /** Text to put in the box (e.g. a "Check these" item); n changes each time */
-  seed?: { text: string; n: number } | null;
+  /** Text to put in the box (e.g. a "Check these" item); n changes each time; send: send it straight away */
+  seed?: { text: string; n: number; send?: boolean } | null;
+  /** Called once the seed is used, so a remount doesn't use it again */
+  onSeedUsed?: () => void;
   /** Runs before each message (the week editor saves first) */
   beforeSend?: () => Promise<void>;
   /** After the AI changed something */
@@ -45,12 +50,13 @@ export default function AiChat({
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
+  // Half-typed question survives leaving the page
+  const draftKey = `ai-chat:${chatId ?? weekId ?? "new"}`;
   useEffect(() => {
-    if (!seed) return;
-    setText(seed.text);
-    box.current?.focus();
-    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [seed]);
+    const d = readDraft<string>(draftKey);
+    if (d) setText((t) => t || d);
+  }, [draftKey]);
+  useEffect(() => writeDraft(draftKey, text.trim() ? text : null), [draftKey, text]);
 
   useEffect(() => {
     if (!weekId && (entries.length || busy)) end.current?.scrollIntoView({ block: "end" });
@@ -83,6 +89,22 @@ export default function AiChat({
       setBusy(false);
     }
   }
+
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (!seed) return;
+    onSeedUsed?.();
+    if (seed.send) {
+      sendRef.current(seed.text);
+      end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+      return;
+    }
+    setText(seed.text);
+    box.current?.focus();
+    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -127,7 +149,7 @@ export default function AiChat({
         }}
         className={`${weekId ? "" : "sticky bottom-20 z-10 shadow-sm md:bottom-4"} flex items-end gap-2 rounded-2xl border border-line bg-white p-2`}
       >
-        <textarea
+        <AutoTextarea
           ref={box}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -138,6 +160,7 @@ export default function AiChat({
             }
           }}
           rows={2}
+          maxHeight={260}
           placeholder={weekId ? "Ask about an item, or tell it what to change…" : "Ask anything about your clients…"}
           className="min-h-[2.75rem] flex-1 resize-none px-2 py-1.5 text-base outline-none"
         />

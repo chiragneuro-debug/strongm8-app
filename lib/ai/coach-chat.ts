@@ -1,4 +1,5 @@
 import "server-only";
+import { monthStartIST } from "./spend";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Admin } from "@/lib/supabase/admin";
 import { AI_MODEL, getClient } from "./claude";
@@ -933,10 +934,8 @@ export function costOf(u: Anthropic.Beta.BetaUsage) {
 }
 
 export async function spentThisMonth(admin: Admin) {
-  const start = new Date();
-  start.setUTCDate(1);
-  start.setUTCHours(0, 0, 0, 0);
-  const { data } = await admin.from("coach_ai_usage").select("cost_usd").gte("created_at", start.toISOString());
+  // Ask AI only: reading files is logged here too, but has no cap
+  const { data } = await admin.from("coach_ai_usage").select("cost_usd").gte("created_at", monthStartIST()).is("usage->>feature", null);
   return ((data ?? []) as { cost_usd: number }[]).reduce((a, r) => a + Number(r.cost_usd), 0);
 }
 

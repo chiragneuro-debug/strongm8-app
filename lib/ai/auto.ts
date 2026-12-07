@@ -1,6 +1,5 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { coachUserIds, notifyUser } from "@/lib/notify";
 import { draftProfileReview, draftWeeklyNote, reviewWeek, weekBasis, type WeekReview } from "./tasks";
 
 // What happens automatically once a new week is published:
@@ -8,22 +7,11 @@ import { draftProfileReview, draftWeeklyNote, reviewWeek, weekBasis, type WeekRe
 //  - if the client has finished a 4-week block, the 4-week review is drafted
 // Chirag gets a notification for each draft to review. Nothing reaches the
 // client until he publishes it. Safe to call twice: it skips work already done.
+// These drafts are queued at half price (lib/ai/batch.ts); the notification
+// goes out when one is ready.
 
 const RECENT = 10 * 60000; // a 'running' draft younger than this is still in progress
 const MAX_FAILS = 2; // automatic retries after a failed draft
-
-async function notifyCoach(admin: Admin, onceKey: string, title: string, body: string, url: string) {
-  for (const uid of await coachUserIds(admin)) {
-    await notifyUser(
-      admin,
-      uid,
-      "messages",
-      { title, body, url, tag: onceKey },
-      // keyed to the week (not the draft), so a week is announced once at most
-      { once: onceKey, emailNow: { subject: title, lines: [body], button: "Review the draft" } }
-    ).catch(() => {});
-  }
-}
 
 function must<T>(r: { data: T; error: { message: string } | null }, what: string): T {
   // Fail closed: if we can't tell whether a draft exists, don't make another one
@@ -31,11 +19,12 @@ function must<T>(r: { data: T; error: { message: string } | null }, what: string
   return r.data;
 }
 
-type DraftRow = { status: string; created_at: string };
-/** True when no automatic draft should be made: one exists (any decision), is running, or failed too often. */
+type DraftRow = { status: string; created_at: string; pending?: unknown };
+const DRAFT_COLS = "status, created_at, pending:payload->_pending";
+/** True when no automatic draft should be made: one exists (any decision), is running or queued, or failed too often. */
 function alreadyHandled(drafts: DraftRow[]) {
   const fails = drafts.filter((d) => d.status === "failed").length;
-  const live = drafts.some((d) => d.status !== "failed" && !(d.status === "running" && Date.now() - Date.parse(d.created_at) >= RECENT));
+  const live = drafts.some((d) => d.status !== "failed" && !(d.status === "running" && !d.pending && Date.now() - Date.parse(d.created_at) >= RECENT));
   return live || fails >= MAX_FAILS;
 }
 
@@ -64,35 +53,45 @@ export async function afterWeekPublished(admin: Admin, weekId: string) {
   if (prev) {
     const [noteRes, draftsRes] = await Promise.all([
       admin.from("weekly_notes").select("id").eq("client_id", clientId).eq("week_id", prev.id).maybeSingle(),
-      admin.from("ai_drafts").select("status, created_at").eq("client_id", clientId).eq("week_id", prev.id).eq("kind", "weekly_summary"),
+      admin.from("ai_drafts").select(DRAFT_COLS).eq("client_id", clientId).eq("week_id", prev.id).eq("kind", "weekly_summary"),
     ]);
     const note = must(noteRes, "the published note");
     const drafts = must(draftsRes, "earlier drafts") as DraftRow[];
     if (!note && !alreadyHandled(drafts)) {
       tasks.push(
-        draftWeeklyNote(admin, clientId, prev.id).then(async () => {
-          done.push(`weekly note W${prev.week_number}`);
-          // Published in the meantime? Then there's nothing to review.
-          const { data: published } = await admin.from("weekly_notes").select("id").eq("client_id", clientId).eq("week_id", prev.id).maybeSingle();
-          if (!published)
-            await notifyCoach(admin, `ai-note:${prev.id}`, `${first}'s Week ${prev.week_number} note is ready`, "Review it and publish when you're happy.", `/coach/clients/${clientId}?tab=progress&week=${prev.week_number}`);
+        draftWeeklyNote(admin, clientId, prev.id, {
+          batch: true,
+          notify: { key: `ai-note:${prev.id}`, title: `${first}'s Week ${prev.week_number} note is ready`, body: "Review it and publish when you're happy.", url: `/coach/clients/${clientId}?tab=progress&week=${prev.week_number}` },
+        }).then(() => {
+          done.push(`weekly note W${prev.week_number} queued`);
         })
       );
     }
   }
 
-  // 2. 4-week review, when a block has finished (one per block)
+  // 2. 4-week review, once every 4 weeks (Chirag, 7 Dec): when the block that
+  // the saved targets started has run 4 weeks; with no targets saved yet, 4
+  // weeks after the last review (any decision). Never twice in 25 days.
   const [blocksRes, reviewsRes] = await Promise.all([
     admin.from("block_targets").select("from_week").eq("client_id", clientId).order("from_week", { ascending: false }).limit(1),
-    admin.from("ai_drafts").select("status, created_at").eq("client_id", clientId).eq("kind", "profile").gte("created_at", new Date(Date.now() - 21 * 86400000).toISOString()),
+    admin.from("ai_drafts").select(DRAFT_COLS).eq("client_id", clientId).eq("kind", "profile").order("created_at", { ascending: false }).limit(10),
   ]);
   const latestBlock = (must(blocksRes, "block targets") ?? [])[0]?.from_week as number | undefined;
-  const blockDone = latestBlock != null ? week.week_number >= latestBlock + 4 : liveWeeks.length > 4;
-  if (blockDone && !alreadyHandled(must(reviewsRes, "earlier reviews") as DraftRow[])) {
+  const reviews = must(reviewsRes, "earlier reviews") as DraftRow[];
+  const lastReview = reviews.find((r) => r.status !== "failed");
+  const daysSince = lastReview ? (Date.now() - Date.parse(lastReview.created_at)) / 86400000 : Infinity;
+  const blockDone =
+    latestBlock != null
+      ? week.week_number >= latestBlock + 4 && daysSince >= 25
+      : liveWeeks.length > 4 && daysSince >= 28;
+  const recent = reviews.filter((r) => Date.now() - Date.parse(r.created_at) < 25 * 86400000);
+  if (blockDone && !alreadyHandled(recent)) {
     tasks.push(
-      draftProfileReview(admin, clientId).then(async () => {
-        done.push("4-week review");
-        await notifyCoach(admin, `ai-review:${clientId}:${latestBlock ?? 0}`, `${first}'s 4-week review is ready`, "Check the block scores and next targets before saving.", `/coach/clients/${clientId}?tab=athlete`);
+      draftProfileReview(admin, clientId, {
+        batch: true,
+        notify: { key: `ai-review:${clientId}:${latestBlock ?? 0}:${week.week_number}`, title: `${first}'s 4-week review is ready`, body: "Check the block scores and next targets before saving.", url: `/coach/clients/${clientId}?tab=athlete` },
+      }).then(() => {
+        done.push("4-week review queued");
       })
     );
   }
@@ -156,8 +155,8 @@ export async function rereviewWhenComplete(admin: Admin) {
       if (!now.complete) continue;
     }
     try {
-      await reviewWeek(admin, w.id);
-      done.push(`re-reviewed W${w.week_number}`);
+      await reviewWeek(admin, w.id, { batch: true });
+      done.push(`re-review queued W${w.week_number}`);
     } catch {
       // try again next hour (the failed row counts toward the limit)
     }

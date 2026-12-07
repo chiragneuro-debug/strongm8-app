@@ -7,6 +7,8 @@ import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
 import { onboardingReminders } from "@/lib/onboarding-deadline";
 import { syncCallNotes } from "@/lib/call-notes";
+import { aiConfigured } from "@/lib/ai/claude";
+import { collectBatches } from "@/lib/ai/batch";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -352,6 +354,19 @@ export async function GET(req: Request) {
     if (r.errors.length) out.errors.push(...r.errors.map((e) => `call notes: ${e}`));
   } catch (e) {
     out.errors.push(`call notes: ${(e as Error).message}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // 9. AI drafts queued at half price: save the finished ones (the hourly AI
+  //    cron runs any that wait too long)
+  // -------------------------------------------------------------------------
+  if (aiConfigured()) {
+    try {
+      const done = await collectBatches(admin);
+      out.errors.push(...done.filter((d) => d.startsWith("error")).map((d) => `ai batch: ${d}`));
+    } catch (e) {
+      out.errors.push(`ai batch: ${(e as Error).message}`);
+    }
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

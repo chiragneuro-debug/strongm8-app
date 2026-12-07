@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { readWorkoutFile, submitWorkouts } from "@/app/actions/assessments";
 import type { WorkoutReading } from "@/lib/ai/extract";
 import UploadButton from "./upload-button";
+import AutoTextarea from "@/components/auto-textarea";
 
 type Session = WorkoutReading["sessions"][number];
 
@@ -65,7 +66,7 @@ export default function WorkoutsForm({ clientId }: { clientId: string }) {
         </div>
       ))}
 
-      <textarea className="rounded-xl border border-line px-3 py-2 text-base" rows={4} placeholder="Or describe your routine: days a week, the main exercises, sets, reps and weights, cardio…" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <AutoTextarea className="rounded-xl border border-line px-3 py-2 text-base" rows={4} placeholder="Or describe your routine: days a week, the main exercises, sets, reps and weights, cardio…" value={notes} onChange={(e) => setNotes(e.target.value)} />
       <label className="flex items-center gap-2 text-sm text-ink">
         <input type="checkbox" checked={none} onChange={(e) => setNone(e.target.checked)} /> I haven&apos;t been training recently
       </label>

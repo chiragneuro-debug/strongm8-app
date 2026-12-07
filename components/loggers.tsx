@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { deleteRow, localDate, pendingRow, saveRow } from "@/lib/outbox";
 import { num } from "@/lib/logging";
 import { cardioNote } from "@/lib/cardio-text";
+import { shrinkPhoto } from "@/lib/upload";
+import { clearDraft, readDraft, writeDraft } from "@/lib/draft-store";
+import AutoTextarea from "@/components/auto-textarea";
 
 const inputCls =
   "w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy";
@@ -75,6 +78,48 @@ export function CardioLogger({
     }
   }, [key]);
 
+  // Half-typed numbers survive leaving the screen
+  const draftKey = `cardio-form:${prescriptionId}`;
+  useEffect(() => {
+    const d = readDraft<typeof v>(draftKey);
+    if (d) {
+      setV(d);
+      setOpen(true);
+    }
+  }, [draftKey]);
+  useEffect(() => {
+    if (open) writeDraft(draftKey, v);
+  }, [draftKey, open, v]);
+
+  // A fitness tracker screenshot fills in the boxes; the client checks them and saves
+  const [reading, setReading] = useState(false);
+  const [readMsg, setReadMsg] = useState<string | null>(null);
+  async function readShot(file: File | undefined) {
+    if (!file) return;
+    setReading(true);
+    setReadMsg(null);
+    try {
+      const small = await shrinkPhoto(file, 1600);
+      const fd = new FormData();
+      fd.append("file", small);
+      const res = await fetch("/api/cardio-read", { method: "POST", body: fd });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error ?? "Couldn't read it.");
+      const got = r.duration_minutes != null || r.distance_km != null || r.avg_heart_rate != null;
+      setV((cur) => ({
+        duration: r.duration_minutes != null ? String(r.duration_minutes) : cur.duration,
+        distance: r.distance_km != null ? String(r.distance_km) : cur.distance,
+        hr: r.avg_heart_rate != null ? String(Math.round(r.avg_heart_rate)) : cur.hr,
+        notes: [cur.notes.trim(), r.notes?.trim()].filter(Boolean).join(" · "),
+      }));
+      setReadMsg(got ? "Filled in from your screenshot. Check the numbers, then Save." : "Couldn't find the numbers in that picture. Please type them in.");
+    } catch (e) {
+      setReadMsg(navigator.onLine ? (e as Error).message : "You're offline. Please type the numbers in.");
+    } finally {
+      setReading(false);
+    }
+  }
+
   function save() {
     const rowId = id ?? crypto.randomUUID();
     setId(rowId);
@@ -96,6 +141,7 @@ export function CardioLogger({
     );
     setSaved(true);
     setOpen(false);
+    clearDraft(draftKey);
   }
 
   if (!open) {
@@ -122,6 +168,11 @@ export function CardioLogger({
   const valid = num(v.duration) != null || num(v.distance) != null;
   return (
     <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
+      <label className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-navy/40 px-3 py-2.5 text-sm font-medium text-navy ${reading ? "opacity-60" : ""}`}>
+        {reading ? "Reading your screenshot… (about 10 seconds)" : "📷 Fill in from a tracker screenshot"}
+        <input type="file" accept="image/*" className="hidden" disabled={reading} onChange={(e) => { readShot(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {readMsg && <p className="-mt-1 rounded-lg bg-amber-tint px-3 py-2 text-sm text-ink">{readMsg}</p>}
       <div className="grid grid-cols-3 gap-2">
         <Field label="Minutes">
           <input inputMode="decimal" className={inputCls} value={v.duration} onChange={(e) => setV({ ...v, duration: e.target.value })} />
@@ -134,10 +185,10 @@ export function CardioLogger({
         </Field>
       </div>
       <Field label="Notes">
-        <input className={inputCls} placeholder="Speed, cadence, how it felt" value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} />
+        <AutoTextarea className={inputCls} placeholder="Speed, cadence, how it felt" value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} />
       </Field>
       <div className="flex justify-end gap-3">
-        <button onClick={() => setOpen(false)} className="text-sm text-muted">
+        <button onClick={() => { setOpen(false); clearDraft(draftKey); }} className="text-sm text-muted">
           Cancel
         </button>
         <button onClick={save} disabled={!valid} className="rounded-xl bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
@@ -258,7 +309,7 @@ export function ExtraCardio({
               <Field label="Avg HR"><input inputMode="numeric" className={inputCls} value={edit.hr} onChange={(e) => setEdit({ ...edit, hr: e.target.value })} /></Field>
             </div>
             <Field label="Notes">
-              <input className={inputCls} placeholder="Speed, intensity, how it felt" value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
+              <AutoTextarea className={inputCls} placeholder="Speed, intensity, how it felt" value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
             </Field>
             <div className="flex items-center justify-between gap-3">
               {logs.some((l) => l.id === edit.id) ? <button onClick={() => remove(edit)} className="text-sm text-[#9A5419]">Delete</button> : <span />}

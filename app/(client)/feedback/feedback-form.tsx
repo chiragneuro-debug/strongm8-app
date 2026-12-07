@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clearDraft, readDraft, writeDraft } from "@/lib/draft-store";
 import { useRouter } from "next/navigation";
 import { flush, pendingRow, saveRow } from "@/lib/outbox";
 import { checkinSent } from "@/app/actions/checkin";
 import { answered as personalAnswered, type CheckinAnswer, type CheckinAnswers, type CheckinQuestion } from "@/lib/checkin";
+import AutoTextarea from "@/components/auto-textarea";
 
 export type FeedbackValues = {
   resistance_done: Tri | null;
@@ -118,6 +120,23 @@ export default function FeedbackForm({
     }
   }, [key]);
 
+  // Half-filled answers survive leaving the screen (the workout, another tab)
+  const draftKey = `checkin:${weekId}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    const d = readDraft<{ v: FeedbackValues; pa: CheckinAnswers; open: string[] }>(draftKey);
+    if (d) {
+      setV(d.v);
+      setPa(d.pa);
+      setOpenComments(new Set(d.open));
+    }
+    restored.current = true;
+  }, [draftKey]);
+  useEffect(() => {
+    if (!restored.current || sent) return;
+    writeDraft(draftKey, { v, pa, open: Array.from(openComments) });
+  }, [draftKey, v, pa, openComments, sent]);
+
   const set = <K extends keyof FeedbackValues>(k: K, val: FeedbackValues[K]) => setV((cur) => ({ ...cur, [k]: val }));
   const answered = QUESTIONS.filter((q) => v[q.field] != null).length;
   const personalLeft = personal.filter((q) => !personalAnswered(q, pa[q.id])).length;
@@ -140,6 +159,7 @@ export default function FeedbackForm({
       row.checkin_answers = clean;
     }
     saveRow("weekly_feedback", row, "client_id,week_id", key);
+    clearDraft(draftKey);
     // Tell Chirag once it's on the server (offline: the 15-minute job does it later)
     flush()
       .then(() => (pendingRow(key) === undefined ? checkinSent(weekId) : undefined))
@@ -229,7 +249,7 @@ export default function FeedbackForm({
             )}
 
             {showComment ? (
-              <textarea
+              <AutoTextarea
                 value={(v[q.comment] as string) ?? ""}
                 onChange={(e) => set(q.comment, e.target.value as never)}
                 rows={2}
@@ -253,7 +273,7 @@ export default function FeedbackForm({
         <p className="text-sm font-semibold text-ink">
           <span className="mr-1.5 text-muted">9.</span>Anything else you would like me to know about?
         </p>
-        <textarea
+        <AutoTextarea
           value={v.anything_else ?? ""}
           onChange={(e) => set("anything_else", e.target.value)}
           rows={3}
@@ -319,14 +339,14 @@ export default function FeedbackForm({
                   />
                 )}
                 {q.kind === "text" ? (
-                  <textarea
+                  <AutoTextarea
                     value={typeof a?.value === "string" ? a.value : ""}
                     onChange={(e) => setAnswer(q.id, { value: e.target.value })}
                     rows={2}
                     className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
                   />
                 ) : (
-                  <textarea
+                  <AutoTextarea
                     value={a?.comment ?? ""}
                     onChange={(e) => setAnswer(q.id, { comment: e.target.value })}
                     rows={1}

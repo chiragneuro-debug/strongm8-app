@@ -3,7 +3,7 @@ import type { Admin } from "@/lib/supabase/admin";
 import { draftNextWeek } from "@/lib/week-draft";
 import { coachUserIds, notifyUser, settingsFor } from "@/lib/notify";
 import { aiConfigured } from "@/lib/ai/claude";
-import { reviewWeek } from "@/lib/ai/tasks";
+import { notifyCoach as notifyCoachTask, reviewWeek } from "@/lib/ai/tasks";
 
 // The weekly cycle (Chirag, 2026-12-01). Every client's plan moves on strictly
 // once a week. The plan day is the day their next week begins (current
@@ -131,25 +131,29 @@ export async function makeDraft(admin: Admin, clientId: string, name: string, we
   return newId;
 }
 
-/** The AI review of a new draft (when set up), then a note to Chirag. */
+/**
+ * The AI review of a new draft (when set up), then a note to Chirag. The
+ * review is queued at half price; the note goes out when it's done (or with
+ * "Review it and publish." if it fails).
+ */
 export async function reviewAndNotify(admin: Admin, clientId: string, name: string, draftId: string, draftNumber: number) {
-  let reviewed = false;
+  const first = name.trim().split(/\s+/)[0];
+  const n = {
+    key: `cycle-draft:${draftId}`,
+    title: `${first}'s Week ${draftNumber} draft is ready`,
+    body: "The AI review is done. Check it and publish.",
+    bodyIfFailed: "Review it and publish.",
+    url: `/coach/clients/${clientId}/weeks/${draftId}`,
+  };
   if (aiConfigured()) {
     try {
-      await reviewWeek(admin, draftId);
-      reviewed = true;
+      await reviewWeek(admin, draftId, { batch: true, notify: n });
+      return;
     } catch {
       // the draft is still there; Chirag can ask for the review again
     }
   }
-  const first = name.trim().split(/\s+/)[0];
-  await notifyCoach(
-    admin,
-    `cycle-draft:${draftId}`,
-    `${first}'s Week ${draftNumber} draft is ready`,
-    reviewed ? "The AI review is done. Check it and publish." : "Review it and publish.",
-    `/coach/clients/${clientId}/weeks/${draftId}`
-  );
+  await notifyCoachTask(admin, n, true);
 }
 
 /**

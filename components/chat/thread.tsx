@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
 import { markThreadRead, registerUpload, retagVideo, sendMessage, setFormReview, setReviewed, videoTagOptions, type TagOption } from "@/app/actions/chat";
 import { isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
+import AutoTextarea from "@/components/auto-textarea";
+import { readDraft, writeDraft } from "@/lib/draft-store";
 
 type Me = "client" | "coach";
 
@@ -42,6 +44,13 @@ export default function ChatThread({
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [text, setText] = useState("");
+  // Half-typed message survives leaving the chat
+  const draftKey = `chat:${me}:${clientId}`;
+  useEffect(() => {
+    const d = readDraft<string>(draftKey);
+    if (d) setText((t) => t || d);
+  }, [draftKey]);
+  useEffect(() => writeDraft(draftKey, text.trim() ? text : null), [draftKey, text]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [upload, setUpload] = useState<{ name: string; progress: number } | null>(null);
@@ -355,7 +364,7 @@ export default function ChatThread({
                 <div className="mt-1 flex flex-col gap-1.5 pl-1 text-xs">
                   {improving?.id === md.id ? (
                     <div className="flex max-w-[85%] flex-col gap-1.5 rounded-xl border border-amber/50 bg-amber-tint p-2">
-                      <textarea
+                      <AutoTextarea
                         autoFocus
                         rows={2}
                         value={improving.note}
@@ -432,7 +441,7 @@ export default function ChatThread({
               if (f) attach(f);
             }}
           />
-          <textarea
+          <AutoTextarea
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -441,7 +450,8 @@ export default function ChatThread({
                 send();
               }
             }}
-            rows={Math.min(5, Math.max(1, text.split("\n").length))}
+            rows={1}
+            maxHeight={160}
             placeholder={replyTo ? "Your comment on the video" : `Message ${otherName}`}
             className="min-w-0 flex-1 resize-none rounded-2xl border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy"
           />

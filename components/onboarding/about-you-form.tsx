@@ -9,6 +9,7 @@ import { submitAboutYou } from "@/app/actions/onboarding";
 import type { ParqAnswers } from "@/app/actions/assessments";
 import { ABOUT_QUESTIONS, HEALTH_OTHER, type Q } from "@/lib/registration";
 import { MAIN, ParqFields } from "./parq-form";
+import AutoTextarea from "@/components/auto-textarea";
 
 const input = "mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base font-normal outline-none focus:border-navy";
 const DRAFT = "sm8-onb-about";
@@ -23,7 +24,7 @@ function Question({ q, n, value, set }: { q: Q; n: number; value: string; set: (
       {q.kind === "text" && (
         <input id={`q-${q.key}`} className={input} type={q.type ?? "text"} inputMode={q.type === "number" ? "numeric" : undefined} required={q.required} value={value} onChange={(e) => set(e.target.value)} />
       )}
-      {q.kind === "area" && <textarea id={`q-${q.key}`} className={input} rows={3} required={q.required} value={value} onChange={(e) => set(e.target.value)} />}
+      {q.kind === "area" && <AutoTextarea id={`q-${q.key}`} className={input} rows={3} required={q.required} value={value} onChange={(e) => set(e.target.value)} />}
       {q.kind === "choice" && (
         <div className="mt-2 flex flex-col gap-1.5" role="radiogroup">
           {[...(q.options ?? []), ...(q.other ? ["Other"] : [])].map((o) => {

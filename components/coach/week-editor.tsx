@@ -8,8 +8,10 @@ import { createClient } from "@/lib/supabase/client";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
 import AutoTextarea from "@/components/auto-textarea";
+import StepInput from "@/components/step-input";
+import { bumpReps, bumpRest, bumpWeight } from "@/lib/bump";
 import { niceDate } from "@/lib/dates";
-import { AiButton, AiSuggestion, isStuck, when, type AiDraft } from "@/components/coach/ai";
+import { AiButton, AiSuggestion, isQueued, isStuck, QUEUED_NOTE, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
 import type { WeekReview } from "@/lib/ai/tasks";
 import CheckinEditor from "@/components/coach/checkin-editor";
@@ -138,7 +140,8 @@ export default function WeekEditor({
   });
   const savedIds = useRef(idsOf(initial));
   // "Discuss with AI": which item was picked to talk about
-  const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
+  const [seed, setSeed] = useState<{ text: string; n: number; send?: boolean } | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   const [discuss, setDiscuss] = useState(!!reviewChat?.display.length);
   const [askBook, setAskBook] = useState(askToBook);
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
@@ -399,7 +402,7 @@ export default function WeekEditor({
               <AiButton body={{ kind: "week_plan", weekId: w.id }} label="Ask AI to review this draft" disabled={dirty} disabledReason={dirty ? "Save your changes first, so the review sees them." : undefined} />
             </div>
           ) : aiReview.status === "running" ? (
-            <p className="text-sm text-muted">Claude is reviewing this draft. Refresh the page in a minute or two.</p>
+            <p className="text-sm text-muted">{isQueued(aiReview) ? QUEUED_NOTE : "Claude is reviewing this draft. Refresh the page in a minute or two."}</p>
           ) : review ? (
             <div className="flex flex-col gap-3">
               {review.basis && (
@@ -413,10 +416,33 @@ export default function WeekEditor({
                   <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wide text-[#9A5419] [&::-webkit-details-marker]:hidden">
                     Check these ({review.flags.length}) <span className="font-normal normal-case group-open:hidden">· tap to open</span>
                   </summary>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted">Tick the ones you want, then update or discuss just those.</span>
+                    <button
+                      type="button"
+                      onClick={() => setPicked(picked.size === review.flags.length ? new Set() : new Set(review.flags.map((_, i) => i)))}
+                      className="shrink-0 font-semibold text-[#9A5419]"
+                    >
+                      {picked.size === review.flags.length ? "Clear" : "Select all"}
+                    </button>
+                  </div>
                   <ul className="mt-1 flex flex-col gap-1.5 text-sm text-ink">
                     {review.flags.map((f, i) => (
                       <li key={i} className="flex items-start justify-between gap-3">
-                        <span className="min-w-0">• {f}</span>
+                        <label className="flex min-w-0 items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className="mt-1 h-4 w-4 shrink-0 accent-[#9A5419]"
+                            checked={picked.has(i)}
+                            onChange={(e) => {
+                              const next = new Set(picked);
+                              if (e.target.checked) next.add(i);
+                              else next.delete(i);
+                              setPicked(next);
+                            }}
+                          />
+                          <span className="min-w-0">{f}</span>
+                        </label>
                         <button
                           type="button"
                           onClick={() => {
@@ -430,6 +456,37 @@ export default function WeekEditor({
                       </li>
                     ))}
                   </ul>
+                  {picked.size > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2 border-t border-[#9A5419]/20 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const items = review.flags.filter((_, i) => picked.has(i));
+                          setDiscuss(true);
+                          setSeed((s) => ({
+                            text: `Make these changes in the draft:\n${items.map((f, k) => `${k + 1}. ${f}`).join("\n")}\n\nLeave everything else in the review as it is.`,
+                            n: (s?.n ?? 0) + 1,
+                            send: true,
+                          }));
+                          setPicked(new Set());
+                        }}
+                        className="rounded-lg bg-[#9A5419] px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Update selected ({picked.size})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const items = review.flags.filter((_, i) => picked.has(i));
+                          setDiscuss(true);
+                          setSeed((s) => ({ text: `About these:\n${items.map((f, k) => `${k + 1}. ${f}`).join("\n")}\n\n`, n: (s?.n ?? 0) + 1 }));
+                        }}
+                        className="rounded-lg border border-[#9A5419]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#9A5419]"
+                      >
+                        Discuss selected
+                      </button>
+                    </div>
+                  )}
                 </details>
               )}
               <div className="rounded-xl border border-line px-3 py-2">
@@ -449,6 +506,7 @@ export default function WeekEditor({
                       initial={reviewChat?.display ?? []}
                       weekId={w.id}
                       seed={seed}
+                      onSeedUsed={() => setSeed(null)}
                       beforeSend={async () => {
                         if (unsaved()) await persist();
                       }}
@@ -703,14 +761,14 @@ export default function WeekEditor({
                         <button onClick={() => removeExercise(si, xi)} className="px-1.5 py-1 md:px-2" aria-label="Remove exercise">✕</button>
                       </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 md:grid-cols-[4.5rem_8rem_6rem_1fr]">
-                      <Field label="Sets"><input className={g("sets")} inputMode="numeric" value={e.prescribed_sets ?? ""} onChange={(ev) => {
-                        const n = ev.target.value ? parseInt(ev.target.value, 10) || null : null;
+                    <div className="grid grid-cols-2 gap-2 md:grid-cols-[7.5rem_9.5rem_8.5rem_1fr]">
+                      <Field label="Sets"><StepInput label="sets" className={g("sets")} inputMode="numeric" value={e.prescribed_sets != null ? String(e.prescribed_sets) : ""} bump={(v, dir) => String(Math.max(1, (parseInt(v, 10) || 0) + dir))} onValue={(v) => {
+                        const n = v ? parseInt(v, 10) || null : null;
                         editExercise(si, xi, { prescribed_sets: n, set_plan: resizePlan(e.set_plan, n) });
                       }} /></Field>
-                      <Field label="Reps"><input className={g("reps")} value={e.prescribed_reps ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_reps: ev.target.value })} /></Field>
-                      <Field label="Rest"><input className={inp} value={e.prescribed_rest ?? ""} onChange={(ev) => editExercise(si, xi, { prescribed_rest: ev.target.value || null })} /></Field>
-                      <Field label="Weight" className="col-span-3 md:col-span-1"><input className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" onChange={(ev) => editExercise(si, xi, { prescribed_weight: ev.target.value || null })} /></Field>
+                      <Field label="Reps"><StepInput label="reps" className={g("reps")} value={e.prescribed_reps ?? ""} bump={bumpReps} onValue={(v) => editExercise(si, xi, { prescribed_reps: v })} /></Field>
+                      <Field label="Rest"><StepInput label="rest" className={inp} value={e.prescribed_rest ?? ""} bump={bumpRest} onValue={(v) => editExercise(si, xi, { prescribed_rest: v || null })} /></Field>
+                      <Field label="Weight"><StepInput label="weight" className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" bump={bumpWeight} onValue={(v) => editExercise(si, xi, { prescribed_weight: v || null })} /></Field>
                     </div>
                     <SetPlan ex={e} onChange={(patch) => editExercise(si, xi, patch)} />
                     <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto] md:items-center">

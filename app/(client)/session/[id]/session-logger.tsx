@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { readDraft, writeDraft } from "@/lib/draft-store";
+import AutoTextarea from "@/components/auto-textarea";
 import type { Exercise } from "@/lib/program";
 import { endSession, startRest, touchSession, activeSession } from "@/lib/active-session";
 import { exerciseLabels, fmtReps, fmtSet, fmtTarget, isTimed, num, restSeconds, setTargets, variesBySet, type LoggedSet, type LoggedWarmup } from "@/lib/logging";
@@ -425,6 +427,24 @@ function ExerciseLogger({
     });
   }, [ex.id, timed]);
 
+  // Typed but not ticked (and an unsent note) survive leaving the screen
+  const draftKey = `sets:${ex.id}`;
+  useEffect(() => {
+    const d = readDraft<{ rows: ({ amount: string; weight: string; rir: string } | null)[]; note?: string }>(draftKey);
+    if (!d) return;
+    setRows((rs) => rs.map((r, i) => (r.saved || !d.rows[i] ? r : { ...r, ...d.rows[i] })));
+    if (d.note != null) {
+      setNote(d.note);
+      setNoteOpen(true);
+      setNoteSaved(false);
+    }
+  }, [draftKey]);
+  useEffect(() => {
+    const typed = rows.map((r) => (r.saved || !(r.amount || r.weight || r.rir) ? null : { amount: r.amount, weight: r.weight, rir: r.rir }));
+    const keepNote = !noteSaved && note.trim();
+    writeDraft(draftKey, typed.some(Boolean) || keepNote ? { rows: typed, ...(keepNote ? { note } : {}) } : null);
+  }, [draftKey, rows, note, noteSaved]);
+
   // Sets saved at some point on this screen. Only a set's first save starts
   // the rest timer: correcting one (or re-entering it) doesn't restart it.
   const everSaved = useRef(new Set<number>());
@@ -457,6 +477,19 @@ function ExerciseLogger({
       })
     );
   };
+
+  // The set the +/− bar sits under: the one last tapped, else the next to do
+  const [picked, setPicked] = useState<number | null>(null);
+  const active = picked != null && rows[picked] && !rows[picked].saved ? picked : rows.findIndex((r) => !r.saved);
+  const weightStep = unit === "lb" ? 5 : 2.5;
+  function nudge(i: number, field: "amount" | "weight", dir: 1 | -1) {
+    const r = rows[i];
+    const cur = num(r[field]) ?? num(field === "amount" ? suggestedAmount(i) : suggestedWeight(i)) ?? 0;
+    const step = field === "weight" ? weightStep : timed ? 5 : 1;
+    const next = Math.max(0, Math.round((cur + dir * step) * 100) / 100);
+    setPicked(i);
+    update(i, { [field]: String(next) });
+  }
 
   // Last time's set in this unit (converted if it was logged in the other one)
   const lastInUnit = (n: number) => {
@@ -806,6 +839,7 @@ function ExerciseLogger({
                   value={r.amount}
                   placeholder={placeholderAmount(target(i).reps)}
                   onFocus={() => {
+                    setPicked(i);
                     if (!r.amount && suggestedAmount(i)) update(i, { amount: suggestedAmount(i) });
                   }}
                   onChange={(e) => update(i, { amount: e.target.value })}
@@ -818,6 +852,7 @@ function ExerciseLogger({
                   value={r.weight}
                   placeholder={suggestedWeight(i) || "–"}
                   onFocus={() => {
+                    setPicked(i);
                     if (!r.weight && suggestedWeight(i)) update(i, { weight: suggestedWeight(i) });
                   }}
                   onChange={(e) => update(i, { weight: e.target.value })}
@@ -846,6 +881,20 @@ function ExerciseLogger({
                   </button>
                 )}
               </div>
+              {i === active && !checks[i] && (
+                <div className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-paper px-2 py-1.5 text-xs text-muted">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-9 text-right">{timed ? "Secs" : "Reps"}</span>
+                    <StepBtn label={`Fewer ${timed ? "seconds" : "reps"}`} onClick={() => nudge(i, "amount", -1)}>−</StepBtn>
+                    <StepBtn label={`More ${timed ? "seconds" : "reps"}`} onClick={() => nudge(i, "amount", 1)}>+</StepBtn>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-right">{unit}</span>
+                    <StepBtn label={`${weightStep} ${unit} less`} onClick={() => nudge(i, "weight", -1)}>−</StepBtn>
+                    <StepBtn label={`${weightStep} ${unit} more`} onClick={() => nudge(i, "weight", 1)}>+</StepBtn>
+                  </span>
+                </div>
+              )}
               {checks[i] && !r.saved && (
                 <div role="alert" className="mt-1 rounded-lg bg-amber-tint px-2.5 py-2 text-xs text-[#9A5419]">
                   <p className="font-medium">{checks[i].message}</p>
@@ -895,7 +944,7 @@ function ExerciseLogger({
         </div>
         {noteOpen && (
           <div className="mt-2 flex gap-2">
-            <input
+            <AutoTextarea
               aria-label={`Note about ${ex.exercise_name}`}
               value={note}
               placeholder="How it felt, pain, form… (optional)"
@@ -918,6 +967,14 @@ function ExerciseLogger({
         </button>
       </div>
     </li>
+  );
+}
+
+function StepBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick} className="flex h-9 w-11 items-center justify-center rounded-lg border border-line bg-white text-lg font-semibold text-navy active:bg-paper">
+      {children}
+    </button>
   );
 }
 

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, SectionTitle } from "@/components/ui";
-import { AiButton, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
+import { AiButton, Bullets, isQueued, isStuck, QUEUED_NOTE, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft } from "@/app/actions/ai";
 import { saveBlockTargets } from "@/app/actions/progress";
 import type { ProfileReview } from "@/lib/ai/tasks";
+import AutoTextarea from "@/components/auto-textarea";
 
 type Item = { id: string; description: string; status: string };
 const VERDICT: Record<string, string> = { met: "Met", partly: "Partly", not_met: "Not met" };
@@ -68,7 +69,7 @@ export default function ProfileReviewCard({
         <div className="flex flex-col gap-2">
           {draft?.status === "failed" && <p className="text-sm text-red-700">Last try failed: {draft.error}</p>}
           {draft?.status === "running" && !isStuck(draft) ? (
-            <p className="text-sm text-muted">Claude is reviewing the block. Refresh in a minute.</p>
+            <p className="text-sm text-muted">{isQueued(draft) ? `${QUEUED_NOTE} You\u2019ll get a notification.` : "Claude is reviewing the block. Refresh in a minute."}</p>
           ) : (
             <>
               <p className="text-sm text-muted">Scores the current block&apos;s targets against the logs and proposes the next block&apos;s targets. Nothing reaches the client until you save the targets.</p>
@@ -114,7 +115,7 @@ export default function ProfileReviewCard({
             <div className="flex flex-col gap-1.5">
               {targets.map((t, i) => (
                 <div key={i} className="flex gap-1.5">
-                  <textarea rows={2} className="w-full rounded-md border border-line px-2 py-1 text-base md:text-sm" value={t} onChange={(e) => setTargets(targets.map((x, j) => (j === i ? e.target.value : x)))} />
+                  <AutoTextarea rows={2} className="w-full rounded-md border border-line px-2 py-1 text-base md:text-sm" value={t} onChange={(e) => setTargets(targets.map((x, j) => (j === i ? e.target.value : x)))} />
                   <button onClick={() => setTargets(targets.filter((_, j) => j !== i))} className="text-muted" aria-label="Remove target">✕</button>
                 </div>
               ))}

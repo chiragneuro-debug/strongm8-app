@@ -13,10 +13,7 @@ export type AiDraft<T = unknown> = {
   created_at: string;
 };
 
-/** A draft still 'running' after 6 minutes died with the request: treat it as failed. */
-export function isStuck(d: AiDraft) {
-  return d.status === "running" && Date.now() - Date.parse(d.created_at) > 6 * 60000;
-}
+export { isQueued, isStuck, QUEUED_NOTE } from "@/lib/ai/draft-state";
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 

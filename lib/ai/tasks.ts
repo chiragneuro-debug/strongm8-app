@@ -1,6 +1,7 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { arr, nullableInt, nullableStr, obj, oneOf, runJson, str, type JsonSchema } from "./claude";
+import { AI_MODEL_LIGHT, arr, nullableInt, nullableStr, obj, oneOf, runJson, str, submitBatchJson, type JsonSchema } from "./claude";
+import { coachUserIds, notifyUser } from "@/lib/notify";
 import { buildContext, type ContextOpts } from "./context";
 import { SYSTEM } from "./rules";
 import { syncCallNotes } from "@/lib/call-notes";
@@ -139,24 +140,49 @@ const PROFILE_SCHEMA: JsonSchema = obj({
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
+/** A note to Chirag once a draft is ready (sent once per key). */
+export type Notify = { key: string; title: string; body: string; url: string; /** sent instead if the draft fails */ bodyIfFailed?: string };
+
+export async function notifyCoach(admin: Admin, n: Notify, failed = false) {
+  const body = failed ? n.bodyIfFailed : n.body;
+  if (!body) return;
+  for (const uid of await coachUserIds(admin)) {
+    await notifyUser(admin, uid, "messages", { title: n.title, body, url: n.url, tag: n.key }, { once: n.key, emailNow: { subject: n.title, lines: [body], button: "Open" } }).catch(() => {});
+  }
+}
+
+/**
+ * How a draft runs. Button presses run now; automatic drafts nobody is waiting
+ * on (batch: true) are queued at half price and finished by lib/ai/batch.ts.
+ */
+export type RunMode = { batch?: boolean; notify?: Notify };
+
+/** Saved with a queued draft (in payload._pending) so it can be finished later. */
+export type Pending = { batch_id: string; extra?: Record<string, unknown>; notify?: Notify };
+
+type DraftRow = { client_id: string; kind: DraftKind; week_id?: string | null; booking_id?: string | null };
+
 async function runDraft<T>(
   admin: Admin,
-  row: { client_id: string; kind: DraftKind; week_id?: string | null; booking_id?: string | null },
+  row: DraftRow,
   ctxOpts: ContextOpts,
   task: string,
   schema: JsonSchema,
-  effort: "medium" | "high" = "high",
-  finalize: (data: T) => T = (d) => d
+  o: { effort?: "medium" | "high"; model?: string; extra?: Record<string, unknown> } & RunMode = {}
 ) {
   const { data: draft, error } = await admin.from("ai_drafts").insert({ ...row, status: "running", payload: {} }).select("id").single();
   if (error) throw new Error(error.message);
   try {
     const ctx = await buildContext(admin, row.client_id, ctxOpts);
-    const out = await runJson<T>({ system: SYSTEM, context: ctx.text, task, schema, effort });
-    const { usage, model } = out;
-    const data = finalize(out.data);
-    await admin.from("ai_drafts").update({ status: "proposed", payload: data as object, usage, model }).eq("id", draft.id);
-    return { id: draft.id as string, data };
+    const req = { system: SYSTEM, context: ctx.text, task, schema, effort: o.effort ?? "high", model: o.model };
+    if (o.batch) {
+      const pending: Pending = { batch_id: await submitBatchJson(draft.id, req), extra: o.extra, notify: o.notify };
+      await admin.from("ai_drafts").update({ payload: { _pending: pending } }).eq("id", draft.id);
+      return { id: draft.id as string, data: null, queued: true as const };
+    }
+    const out = await runJson<T>(req);
+    const data = await finishDraft<T>(admin, { id: draft.id, ...row }, out, o.extra, o.notify);
+    return { id: draft.id as string, data, queued: false as const };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     await admin.from("ai_drafts").update({ status: "failed", error: message.slice(0, 500) }).eq("id", draft.id);
@@ -164,8 +190,33 @@ async function runDraft<T>(
   }
 }
 
+/**
+ * Saves a finished draft and does what follows it: life events the AI found,
+ * the week review's check-in changes, and the note to Chirag.
+ */
+export async function finishDraft<T>(
+  admin: Admin,
+  row: DraftRow & { id: string },
+  out: { data: T; usage: Record<string, unknown>; model: string },
+  extra?: Record<string, unknown>,
+  notify?: Notify
+) {
+  const data = { ...(out.data as object), ...(extra ?? {}) } as T;
+  await admin.from("ai_drafts").update({ status: "proposed", payload: data as object, usage: out.usage, model: out.model }).eq("id", row.id);
+  if (row.kind === "week_plan" || row.kind === "call_prep") await saveSuggestedEvents(admin, row.client_id, (data as { life_events?: LifeEventSuggestion[] }).life_events);
+  if (row.kind === "week_plan" && row.week_id) await applyCheckin(admin, row.week_id, row.id, data as WeekReview);
+  if (notify) {
+    // A weekly note published in the meantime needs no review
+    const published = row.kind === "weekly_summary" && row.week_id
+      ? (await admin.from("weekly_notes").select("id").eq("client_id", row.client_id).eq("week_id", row.week_id).maybeSingle()).data
+      : null;
+    if (!published) await notifyCoach(admin, notify);
+  }
+  return data;
+}
+
 /** Reviews a draft week: Progress/Hold/Deload/Changed for every item, with reasons. */
-export async function reviewWeek(admin: Admin, weekId: string) {
+export async function reviewWeek(admin: Admin, weekId: string, mode: RunMode = {}) {
   const { data: w } = await admin.from("weeks").select("id, week_number, program_id, programs!inner ( client_id )").eq("id", weekId).single();
   if (!w) throw new Error("Week not found.");
   const clientId = (w.programs as unknown as { client_id: string }).client_id;
@@ -178,11 +229,9 @@ export async function reviewWeek(admin: Admin, weekId: string) {
     { focusWeekId: prev?.id, weeksBack: 4, draftWeekId: weekId, library: true },
     `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. For Progress or Deload, choose from the progression and deload options in your rules to suit the client's level and phase (load, reps, sets or rest), and name the option in the reason. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Exercises marked SET BY SET have per-set targets: compare each logged set with its own target, and when you change one, send the whole set_plan. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses). You only suggest: nothing you write changes the draft (Chirag applies your suggestions himself), except the check-in questions. So write flags and reasons as suggestions ("Suggest swapping X for Y", "Consider…"), never as if done ("I swapped", "I've reduced").`,
     WEEK_SCHEMA,
-    "high",
-    (data) => ({ ...data, basis })
+    // medium (7 Dec): about a third cheaper than high; still Opus, the plan matters most
+    { effort: "medium", extra: { basis }, ...mode }
   );
-  await saveSuggestedEvents(admin, clientId, res.data.life_events);
-  await applyCheckin(admin, weekId, res.id, res.data);
   return res;
 }
 
@@ -249,7 +298,7 @@ export async function saveSuggestedEvents(admin: Admin, clientId: string, events
 }
 
 /** Drafts the client-facing weekly progress note for one live week. */
-export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: string) {
+export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: string, mode: RunMode = {}) {
   const { data: w } = await admin.from("weeks").select("week_number").eq("id", weekId).single();
   await syncCallNotes(admin, { clientId, days: 14 }).catch(() => null);
   return runDraft<WeeklyNote>(
@@ -258,12 +307,12 @@ export async function draftWeeklyNote(admin: Admin, clientId: string, weekId: st
     { focusWeekId: weekId, weeksBack: 4 },
     `Write the client's weekly progress note for Week ${w?.week_number}. Cover how the week went (sessions, cardio, consistency), body weight trend against their goal, one or two specific wins from their logs, and what to focus on next week. Only mention plan changes that are already decided in the data (e.g. a published next week or Chirag's notes); never invent new prescriptions. Never mention coach notes, call notes, the health register wording or anything private Chirag wrote; you may reflect decisions he told the client on a call.`,
     NOTE_SCHEMA,
-    "medium"
+    { effort: "medium", model: AI_MODEL_LIGHT, ...mode }
   );
 }
 
 /** Prepares Chirag for a booked call. */
-export async function draftCallPrep(admin: Admin, bookingId: string) {
+export async function draftCallPrep(admin: Admin, bookingId: string, mode: RunMode = {}) {
   const { data: b } = await admin.from("bookings").select("id, client_id, call_type, starts_at").eq("id", bookingId).single();
   if (!b) throw new Error("Booking not found.");
   await syncCallNotes(admin, { clientId: b.client_id, days: 21 }).catch(() => null);
@@ -277,20 +326,20 @@ export async function draftCallPrep(admin: Admin, bookingId: string) {
         ? `Prepare Chirag for a 10-minute hello call with this person at ${b.starts_at} (UTC), before their fitness tests. Keep it short: who they are, their goals, anything in their health answers worth a question.`
         : `Prepare Chirag for his ${b.call_type.replace(/_/g, " ")} call with this client at ${b.starts_at} (UTC). Focus on what's changed since their last call and what needs deciding.`,
     CALL_SCHEMA,
-    "medium"
+    { effort: "medium", model: AI_MODEL_LIGHT, ...mode }
   );
-  await saveSuggestedEvents(admin, b.client_id, res.data.life_events);
   return res;
 }
 
 /** The 4-weekly profile refresh: score the block, propose the next block's targets. */
-export async function draftProfileReview(admin: Admin, clientId: string) {
+export async function draftProfileReview(admin: Admin, clientId: string, mode: RunMode = {}) {
   await syncCallNotes(admin, { clientId, days: 35 }).catch(() => null);
   return runDraft<ProfileReview>(
     admin,
     { client_id: clientId, kind: "profile" },
     { weeksBack: 4 },
     `It's time for this client's 4-weekly profile refresh. Score each current block target against the data, summarise the block for Chirag, and propose the next 4-week block's targets.`,
-    PROFILE_SCHEMA
+    PROFILE_SCHEMA,
+    { model: AI_MODEL_LIGHT, ...mode }
   );
 }

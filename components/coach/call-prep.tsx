@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { Card, SectionTitle } from "@/components/ui";
-import { AiButton, Bullets, isStuck, type AiDraft } from "@/components/coach/ai";
+import { AiButton, Bullets, type AiDraft } from "@/components/coach/ai";
+import { isQueued, isStuck, QUEUED_NOTE } from "@/lib/ai/draft-state";
 import type { CallPrep } from "@/lib/ai/tasks";
 
 const LABEL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
@@ -58,7 +59,7 @@ export default async function CallPrepCard({ clientId }: { clientId: string }) {
           <div className="mt-3"><AiButton body={{ kind: "call_prep", bookingId: b.id }} label="Refresh prep" variant="link" /></div>
         </details>
       ) : draft?.status === "running" && !isStuck(draft) ? (
-        <p className="text-sm text-muted">Claude is preparing this call. Refresh in a minute.</p>
+        <p className="text-sm text-muted">{isQueued(draft) ? QUEUED_NOTE : "Claude is preparing this call. Refresh in a minute."}</p>
       ) : (
         <div className="flex flex-col gap-2">
           {draft?.status === "failed" && <p className="text-sm text-red-700">Prep failed: {draft.error}</p>}

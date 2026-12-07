@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { clearDraft, readDraft, writeDraft } from "@/lib/draft-store";
 import { useRouter } from "next/navigation";
 import { submitAppFeedback } from "@/app/actions/app-feedback";
 import { Card } from "@/components/ui";
+import AutoTextarea from "@/components/auto-textarea";
 
 const VS: [string, string][] = [
   ["much_worse", "Much worse"], ["worse", "Worse"], ["same", "About the same"], ["better", "Better"], ["much_better", "Much better"], ["never_used", "I didn't use the Sheets"],
@@ -20,6 +22,25 @@ export default function AppFeedbackForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+
+  // Half-typed answers survive leaving the screen
+  const restored = useRef(false);
+  useEffect(() => {
+    const d = readDraft<{ ease: number | null; vs: string | null; liked: string; problems: string; wishes: string }>("app-feedback");
+    if (d) {
+      setEase(d.ease);
+      setVs(d.vs);
+      setLiked(d.liked);
+      setProblems(d.problems);
+      setWishes(d.wishes);
+    }
+    restored.current = true;
+  }, []);
+  useEffect(() => {
+    if (!restored.current || sent) return;
+    const any = ease != null || vs != null || liked.trim() || problems.trim() || wishes.trim();
+    writeDraft("app-feedback", any ? { ease, vs, liked, problems, wishes } : null);
+  }, [ease, vs, liked, problems, wishes, sent]);
 
   if (sent)
     return (
@@ -53,17 +74,17 @@ export default function AppFeedbackForm() {
       </Card>
       <Card>
         <label className="font-semibold text-ink">3. What do you like?
-          <textarea rows={3} className={area} value={liked} onChange={(e) => setLiked(e.target.value)} />
+          <AutoTextarea rows={3} className={area} value={liked} onChange={(e) => setLiked(e.target.value)} />
         </label>
       </Card>
       <Card>
         <label className="font-semibold text-ink">4. What&apos;s confusing, slow or not working?
-          <textarea rows={3} className={area} value={problems} onChange={(e) => setProblems(e.target.value)} placeholder="Screenshots are welcome in Chat" />
+          <AutoTextarea rows={3} className={area} value={problems} onChange={(e) => setProblems(e.target.value)} placeholder="Screenshots are welcome in Chat" />
         </label>
       </Card>
       <Card>
         <label className="font-semibold text-ink">5. Anything you&apos;d add or change?
-          <textarea rows={3} className={area} value={wishes} onChange={(e) => setWishes(e.target.value)} />
+          <AutoTextarea rows={3} className={area} value={wishes} onChange={(e) => setWishes(e.target.value)} />
         </label>
       </Card>
       {error && <p className="text-sm text-red-700">{error}</p>}
@@ -71,7 +92,8 @@ export default function AppFeedbackForm() {
         disabled={busy}
         onClick={async () => {
           setBusy(true); setError(null);
-          try { await submitAppFeedback({ ease, vs_sheets: vs, liked, problems, wishes }); setSent(true); }
+          try { await submitAppFeedback({ ease, vs_sheets: vs, liked, problems, wishes }); clearDraft("app-feedback");
+      setSent(true); }
           catch (e) { setError(e instanceof Error ? e.message : String(e)); }
           finally { setBusy(false); }
         }}

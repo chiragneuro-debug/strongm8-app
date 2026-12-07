@@ -1,5 +1,6 @@
 "use client";
 
+import { clearAllDrafts } from "@/lib/draft-store";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { deleteMyAccount } from "@/app/actions/account";
@@ -31,6 +32,7 @@ export default function DeleteAccount() {
       await (await reg?.pushManager?.getSubscription())?.unsubscribe();
       navigator.serviceWorker?.controller?.postMessage({ type: "clear" });
       localStorage.removeItem("sm8-outbox-v1");
+      clearAllDrafts();
     } catch {
       /* ignore */
     }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { readFoodFile, submitFood } from "@/app/actions/assessments";
 import type { FoodDay } from "@/lib/onboarding";
 import UploadButton from "./upload-button";
+import AutoTextarea from "@/components/auto-textarea";
 
 const DRAFT = "sm8-onb-food3";
 const TOTALS: [keyof FoodDay, string][] = [["calories", "kcal *"], ["protein", "Protein g"], ["carbs", "Carbs g"], ["fat", "Fat g"], ["fiber", "Fibre g"]];
@@ -100,7 +101,7 @@ export default function FoodForm({ today, clientId }: { today: string; clientId:
           </div>
           <details className="mt-2" open={!!d.notes}>
             <summary className="cursor-pointer text-xs font-semibold text-navy">What you ate (optional)</summary>
-            <textarea rows={3} placeholder="e.g. Breakfast: 2 eggs, toast. Lunch: 2 rotis, dal, sabzi…" className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-base text-ink outline-none focus:border-navy"
+            <AutoTextarea rows={3} placeholder="e.g. Breakfast: 2 eggs, toast. Lunch: 2 rotis, dal, sabzi…" className="mt-1 w-full rounded-xl border border-line px-3 py-2 text-base text-ink outline-none focus:border-navy"
               value={d.notes ?? ""} onChange={(e) => upd(i, { notes: e.target.value })} />
           </details>
         </div>

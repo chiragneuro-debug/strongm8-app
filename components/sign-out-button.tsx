@@ -1,5 +1,6 @@
 "use client";
 
+import { clearAllDrafts } from "@/lib/draft-store";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { turnOffPushHere } from "@/components/push-setup";
@@ -25,6 +26,7 @@ export default function SignOutButton({ className }: { className?: string }) {
     try {
       navigator.serviceWorker?.controller?.postMessage({ type: "clear" });
       localStorage.removeItem("sm8-outbox-v1");
+      clearAllDrafts();
     } catch {
       /* ignore */
     }

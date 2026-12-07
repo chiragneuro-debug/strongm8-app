@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, SectionTitle } from "@/components/ui";
-import { AiButton, Bullets, isStuck, when, type AiDraft } from "@/components/coach/ai";
+import { AiButton, Bullets, isQueued, isStuck, QUEUED_NOTE, when, type AiDraft } from "@/components/coach/ai";
 import { decideDraft, publishWeeklyNote, unpublishWeeklyNote } from "@/app/actions/ai";
 import type { WeeklyNote } from "@/lib/ai/tasks";
+import AutoTextarea from "@/components/auto-textarea";
 
 /** Coach side of the weekly progress note: draft with AI, edit, publish. */
 export default function WeeklyNotePanel({
@@ -83,8 +84,8 @@ export default function WeeklyNotePanel({
             </div>
           )}
           {draft?.status === "failed" && <p className="text-sm text-red-700">The last AI draft failed: {draft.error}</p>}
-          {running && <p className="text-sm text-muted">Claude is drafting this note. Refresh in a minute.</p>}
-          <textarea
+          {running && <p className="text-sm text-muted">{isQueued(draft!) ? `${QUEUED_NOTE} You\u2019ll get a notification.` : "Claude is drafting this note. Refresh in a minute."}</p>}
+          <AutoTextarea
             className="min-h-[10rem] w-full rounded-md border border-line bg-white px-3 py-2 text-base outline-none focus:border-navy md:text-sm"
             value={text}
             onChange={(e) => setText(e.target.value)}

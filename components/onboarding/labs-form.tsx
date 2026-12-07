@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { readLabFile, submitLabs } from "@/app/actions/assessments";
 import { LAB_TESTS } from "@/lib/tests-catalog";
 import UploadButton from "./upload-button";
+import AutoTextarea from "@/components/auto-textarea";
 
 type Val = { value: string; unit: string; tested_on: string };
 
@@ -102,7 +103,7 @@ export default function LabsForm({ clientId, canSkip = true }: { clientId: strin
           </div>
         </div>
       ))}
-      <textarea className="rounded-xl border border-line px-3 py-2 text-base" rows={2} placeholder="Anything else from your reports, or when you'll get them done" value={note} onChange={(e) => setNote(e.target.value)} />
+      <AutoTextarea className="rounded-xl border border-line px-3 py-2 text-base" rows={2} placeholder="Anything else from your reports, or when you'll get them done" value={note} onChange={(e) => setNote(e.target.value)} />
       {error && <p className="text-sm text-red-700">{error}</p>}
       {empty && <p className="text-center text-sm text-muted">Upload a report or type in at least one value to submit.</p>}
       <button disabled={busy || !!reading || empty} onClick={() => send(false)} className="rounded-xl bg-navy py-3 text-base font-semibold text-white disabled:opacity-60">

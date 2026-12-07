@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { joinWaitlist } from "@/app/actions/waitlist";
+import AutoTextarea from "@/components/auto-textarea";
 
 const input = "mt-1 w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-navy";
 const label = "block text-sm font-medium text-ink";
@@ -51,7 +52,7 @@ export default function JoinForm() {
       </div>
       <label className={label}>Profession<input className={input} value={f.profession} onChange={set("profession")} /></label>
       <label className={label}>What would you like to achieve? <span className="font-normal text-muted">(optional)</span>
-        <textarea className={input} rows={3} value={f.goals} onChange={set("goals")} />
+        <AutoTextarea className={input} rows={3} value={f.goals} onChange={set("goals")} />
       </label>
       {/* hidden from people; bots fill it in */}
       <input tabIndex={-1} autoComplete="off" aria-hidden className="hidden" value={f.website} onChange={set("website")} name="website" />

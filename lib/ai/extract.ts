@@ -26,6 +26,7 @@ export async function readLabReport(admin: Admin, clientId: string, mediaId: str
   return readFileJson<LabReading>({
     system: SYSTEM,
     file: await fileFor(admin, clientId, mediaId),
+    log: { admin, what: "lab report" },
     task: `Find these values in the report: ${names.join("; ")}. For DEXA scans: % Body fat (total), Bone mineral density (the total T-score), Lean body mass (total, kg) and Visceral adipose tissue (grams). Use exactly these names. Give the value as printed with its unit separately, and the test or report date as YYYY-MM-DD if shown. Put anything else important (e.g. a flagged abnormal result not in the list) in notes, briefly.`,
     schema: obj({
       results: arr(obj({ name: { type: "string", enum: names }, value: str(), unit: nullableStr(), tested_on: nullableStr("YYYY-MM-DD") })),
@@ -41,6 +42,7 @@ export async function readWorkoutLog(admin: Admin, clientId: string, mediaId: st
   return readFileJson<WorkoutReading>({
     system: SYSTEM,
     file: await fileFor(admin, clientId, mediaId),
+    log: { admin, what: "workout log" },
     task: "This is a photo or screenshot of someone's workout log (an app, a notebook or a spreadsheet). List each session with its date (YYYY-MM-DD if shown) and title, and each exercise with its sets written compactly, e.g. '3 × 10 @ 40 kg' or '12, 10, 8 reps @ 20/22.5/25 kg', or '30 min, 5 km' for cardio.",
     schema: obj({
       sessions: arr(obj({ date: nullableStr(), title: nullableStr(), exercises: arr(obj({ name: str(), sets: str(), notes: nullableStr() })) })),
@@ -57,7 +59,22 @@ export async function readFoodLog(admin: Admin, clientId: string, mediaId: strin
   return readFileJson<FoodReading>({
     system: SYSTEM,
     file: await fileFor(admin, clientId, mediaId),
+    log: { admin, what: "food log" },
     task: "This is a screenshot of one day in a calorie-tracking app (or a photo of a written food diary). Give the day's TOTALS eaten (not the goals or what's remaining): calories in kcal, protein, carbs, fat and fibre in grams. Give the date as YYYY-MM-DD if shown. In notes, list the foods briefly, e.g. 'Breakfast: 2 eggs, toast; Lunch: dal, rice'. Leave out anything not shown.",
     schema: obj({ date: nullableStr("YYYY-MM-DD"), calories: n("kcal"), protein: n("g"), carbs: n("g"), fat: n("g"), fiber: n("g"), notes: nullableStr() }),
+  });
+}
+
+export type CardioReading = { date: string | null; activity: string | null; duration_minutes: number | null; distance_km: number | null; avg_heart_rate: number | null; notes: string | null };
+
+/** A fitness tracker's workout screenshot (Garmin, Apple Watch, Strava, a treadmill…) → the cardio log's numbers. Not stored. */
+export async function readCardioScreenshot(admin: Admin, file: { mime: string; base64: string }) {
+  const n = (description: string) => ({ type: ["number", "null"], description });
+  return readFileJson<CardioReading>({
+    system: SYSTEM,
+    file,
+    log: { admin, what: "cardio screenshot" },
+    task: "This is a screenshot or photo of one cardio workout from a fitness tracker, watch, app or gym machine. Give the workout's total duration in minutes (e.g. 45:30 is 45.5), distance in km (convert miles: × 1.609), average heart rate in bpm, the activity (e.g. Run, Cycling, Walk), and the date as YYYY-MM-DD if shown. In notes, briefly list other useful numbers shown, e.g. 'Avg pace 6:10/km · cadence 162 · max HR 171 · 420 kcal · elevation 35 m'. Leave out anything not shown.",
+    schema: obj({ date: nullableStr("YYYY-MM-DD"), activity: nullableStr(), duration_minutes: n("minutes"), distance_km: n("km"), avg_heart_rate: n("bpm"), notes: nullableStr() }),
   });
 }

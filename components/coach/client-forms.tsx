@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card, SectionTitle } from "@/components/ui";
 import { waNumber } from "@/lib/wa";
+import AutoTextarea from "@/components/auto-textarea";
 
 const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
 const label = "flex flex-col gap-1 text-xs font-semibold text-muted";
@@ -467,7 +468,7 @@ export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[
         }}
         className="mb-4 flex flex-col gap-2"
       >
-        <textarea className={input} rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Call notes, decisions, things to watch…" />
+        <AutoTextarea className={input} rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Call notes, decisions, things to watch…" />
         <div className="flex items-center gap-2">
           <select className={`${input} w-auto`} value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="timeline">Timeline</option>
