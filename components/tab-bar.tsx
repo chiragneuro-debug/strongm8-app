@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChatIcon, ClientsIcon, InboxIcon, MeIcon, PlanIcon, ProgramsIcon, ProgressIcon, TodayIcon, CalendarIcon, PaymentsIcon,
-  HomeIcon, MoreIcon, WaitlistIcon, FeedbackIcon, AiIcon, BellIcon, LibraryIcon,
+  HomeIcon, MoreIcon, WaitlistIcon, FeedbackIcon, AiIcon, BellIcon, LibraryIcon, FinancesIcon,
 } from "./icons";
 
 const ICONS = {
@@ -25,6 +25,7 @@ const ICONS = {
   ai: AiIcon,
   bell: BellIcon,
   library: LibraryIcon,
+  finances: FinancesIcon,
 };
 
 export type Tab = { href: string; label: string; icon: keyof typeof ICONS; exact?: boolean; badge?: number; also?: string[] };
