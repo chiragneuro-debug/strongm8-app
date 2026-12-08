@@ -108,7 +108,7 @@ export default async function TodayPage() {
     return (
       <>
         <PageHeader eyebrow={greeting} title="Today" />
-        <PushSetup compact />
+        <PushSetup flag />
         <div className="flex flex-col gap-4">
           {paused}
           {billing}
@@ -223,6 +223,7 @@ export default async function TodayPage() {
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
       <FreshData renderedAt={Date.now()} />
+      <PushSetup flag />
 
       <div className="flex flex-col gap-4">
         {restDay && (
@@ -372,10 +373,6 @@ export default async function TodayPage() {
             {feedbackRes.data ? "Edit this week's check-in answers" : "Fill in this week's check-in early"}
           </Link>
         )}
-      </div>
-
-      <div className="mt-4">
-        <PushSetup compact />
       </div>
 
       <WarmCache urls={["/plan", "/feedback", "/stretching", ...week.sessions.map((x) => `/session/${x.id}`)]} />

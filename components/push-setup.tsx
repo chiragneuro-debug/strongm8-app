@@ -115,9 +115,10 @@ function IosSteps() {
 
 /**
  * compact: a banner that only shows while notifications are off, and can be dismissed.
+ * flag: like compact, but can't be dismissed: stays on Today until notifications are on.
  * full: the Me → Notifications card.
  */
-export default function PushSetup({ compact = false }: { compact?: boolean }) {
+export default function PushSetup({ compact = false, flag = false }: { compact?: boolean; flag?: boolean }) {
   const { state, enable, disable } = usePushState();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -134,6 +135,34 @@ export default function PushSetup({ compact = false }: { compact?: boolean }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (flag) {
+    if (!["off", "ios-install", "denied"].includes(state)) return null;
+    return (
+      <div className="mb-4 rounded-2xl border border-amber/60 bg-amber/10 px-4 py-3">
+        <p className="text-sm font-semibold text-ink">Notifications are off</p>
+        <p className="mt-0.5 text-sm text-muted">Turn them on so you hear about replies from Chirag, your new week and reminders.</p>
+        {state === "ios-install" && (
+          <>
+            <p className="mt-2 text-sm text-ink">On iPhone, notifications work once StrongM8 is on your Home Screen:</p>
+            <IosSteps />
+          </>
+        )}
+        {state === "denied" && (
+          <p className="mt-2 text-sm text-ink">
+            They&apos;re blocked for StrongM8. Open your phone&apos;s <span className="font-semibold">Settings → Notifications → StrongM8</span> and allow
+            them (on Android or a browser, the site settings), then reopen the app.
+          </p>
+        )}
+        {state === "off" && (
+          <button disabled={busy} onClick={() => run(enable)} className="mt-2 rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+            Turn on notifications
+          </button>
+        )}
+        {msg && <p className="mt-1 text-sm text-red-700">{msg}</p>}
+      </div>
+    );
   }
 
   if (compact) {
