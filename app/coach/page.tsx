@@ -55,7 +55,7 @@ export default async function TodayPage() {
   const sb = createClient();
   const today = istDay(new Date().toISOString());
   const nowIso = new Date().toISOString();
-  // A call stays on Today for 3 hours after its booked end (calls run over)
+  // Fetch calls up to 3 hours past their booked end (feeds the progress count)
   const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
   const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes] = await Promise.all([
@@ -108,7 +108,9 @@ export default async function TodayPage() {
   type B = { id: string; client_id: string; call_type: string; starts_at: string; ends_at: string; meet_link: string | null; clients: { name: string } | null };
   const calls = (bookings ?? []) as unknown as B[];
   const todays = calls.filter((b) => istDay(b.starts_at) === today);
-  const next = todays.length ? null : calls.find((b) => b.ends_at > nowIso) ?? null;
+  // Finished calls drop off Today (their prep stays on the client page for 3 hours)
+  const upcoming = todays.filter((b) => b.ends_at > nowIso);
+  const next = upcoming.length ? null : calls.find((b) => b.ends_at > nowIso) ?? null;
   const CALL: Record<string, string> = { weekly_follow_up: "Weekly follow-up", onboarding: "Onboarding call", assessment: "Assessment call", start: "Start call", hello: "Hello call" };
 
   // Plans: drafts to approve (soonest plan day first), then weeks nobody has
@@ -194,7 +196,7 @@ export default async function TodayPage() {
     { label: "Call actions", done: actionsDone ?? 0, left: actionItems.length },
   ];
 
-  const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length;
+  const nothing = !upcoming.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length;
 
   return (
     <>
@@ -214,18 +216,18 @@ export default async function TodayPage() {
       <div className="flex flex-col gap-4">
         {nothing && <p className="rounded-2xl bg-navy-tint px-4 py-3 text-sm text-navy">You&apos;re all caught up.</p>}
 
-        {(todays.length > 0 || next) && (
-          <Section title={todays.length ? "Calls today" : "Next call"} more={{ href: "/coach/calendar", label: "Calendar" }}>
-            {(todays.length ? todays : [next!]).map((b) => (
+        {(upcoming.length > 0 || next) && (
+          <Section title={upcoming.length ? "Calls today" : "Next call"} more={{ href: "/coach/calendar", label: "Calendar" }}>
+            {(upcoming.length ? upcoming : [next!]).map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <Link href={`/coach/clients/${b.client_id}#call-prep`} className="min-w-0">
                   <p className="font-semibold text-ink">{b.clients?.name}</p>
                   <p className="text-sm text-muted">
-                    {todays.length ? "" : `${relDay(istDay(b.starts_at), today)}, `}
+                    {upcoming.length ? "" : `${relDay(istDay(b.starts_at), today)}, `}
                     {niceTime(b.starts_at)} · {CALL[b.call_type] ?? b.call_type}
                   </p>
                 </Link>
-                {b.meet_link && todays.length > 0 && (
+                {b.meet_link && upcoming.length > 0 && (
                   <a href={b.meet_link} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white">
                     Join
                   </a>
