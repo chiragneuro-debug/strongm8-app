@@ -26,6 +26,14 @@ const WEEK_SELECT =
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 const d = (iso: string) => iso.slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
+
+// Times and dates the AI sees are in Chirag's time zone (IST), so whatever it
+// writes ("ask on Thursday's 6:30 pm call") matches his calendar.
+const COACH_TZ = "Asia/Kolkata";
+export const istWhen = (iso: string | number | Date) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: COACH_TZ, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(iso)) + " IST";
+const istDate = (iso: string | number | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: COACH_TZ }).format(new Date(iso));
+export const istToday = () => istDate(new Date());
 const age = (dob: string | null) => (dob ? Math.floor((Date.now() - Date.parse(dob)) / (365.25 * 86400000)) : null);
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 type Target = { reps: string | null; weight: string | null };
@@ -127,7 +135,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(`Status: ${c.status}. Training level: ${c.training_status ?? "not set"}. Phase: ${c.phase ?? "not set"}. Nutrition phase: ${c.nutrition_phase ?? "not set"}.`);
   push(`Main goal: ${c.main_goal ?? "not set"}. Target weight: ${c.target_weight != null ? `${c.target_weight} ${c.weight_unit}` : "not set"}. Usual weight unit: ${c.weight_unit}.`);
   if (c.profession || c.location) push(`Profession: ${c.profession ?? "–"}. Location: ${c.location ?? "–"}.`);
-  push(`Today: ${new Date().toISOString().slice(0, 10)}. Client's current week: ${c.current_week ?? "–"}.`);
+  push(`Today: ${istToday()} (IST). Client's current week: ${c.current_week ?? "–"}.`);
 
   push("\n## Health register (never program around these; respect every one)");
   const rs = (restr.data ?? []) as { id: string; condition: string; status: string; programming_notes: string | null; last_confirmed: string | null }[];
@@ -283,7 +291,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const rt = retest.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
   push("\n## Google Meet call notes (Gemini), newest first. Decisions Chirag made on a call take priority over your own suggestions.");
   const cn = (callNotes.data ?? []) as { call_title: string | null; call_at: string; body: string }[];
-  if (cn.length) for (const n of cn) push(`### ${n.call_title ?? "Call"}, ${n.call_at.slice(0, 10)}\n${clean(n.body.slice(0, 6000))}`);
+  if (cn.length) for (const n of cn) push(`### ${n.call_title ?? "Call"}, ${istDate(n.call_at)}\n${clean(n.body.slice(0, 6000))}`);
   else push("- None in the last 5 weeks.");
 
   push("\n## Life events (last 6 months; take them into account, e.g. weight up in a festival week, missed sessions while ill)");
@@ -300,7 +308,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(rt?.last_fitness_test ? `Last full fitness test ${rt.last_fitness_test}; retest due ${rt.retest_due_on}.` : "No fitness tests recorded.");
   const bk = (bookings.data ?? []) as { call_type: string; starts_at: string; status: string }[];
   push("\n## Calls (last 5 weeks and upcoming)");
-  push(bk.length ? bk.map((b) => `${b.starts_at.slice(0, 16).replace("T", " ")} UTC ${b.call_type} (${b.status})`).join("\n") : "None.");
+  push(bk.length ? bk.map((b) => `${istWhen(b.starts_at)} ${b.call_type} (${b.status})`).join("\n") : "None.");
 
   // --- Chat + notes
   // Form checks: Chirag's verdicts, and his chat replies under a form video (a reply is about the exercise that video was filmed for)

@@ -2,7 +2,7 @@ import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
 import { AI_MODEL_LIGHT, arr, nullableInt, nullableStr, obj, oneOf, runJson, str, submitBatchJson, type JsonSchema } from "./claude";
 import { coachUserIds, notifyUser } from "@/lib/notify";
-import { buildContext, type ContextOpts } from "./context";
+import { buildContext, istWhen, type ContextOpts } from "./context";
 import { SYSTEM } from "./rules";
 import { syncCallNotes } from "@/lib/call-notes";
 import { asQuestions, newQuestionId, type CheckinQuestion } from "@/lib/checkin";
@@ -361,10 +361,10 @@ export async function draftCallPrep(admin: Admin, bookingId: string, mode: RunMo
     { client_id: b.client_id, kind: "call_prep", booking_id: b.id },
     { weeksBack: 3 },
     ["start", "assessment"].includes(b.call_type)
-      ? `Prepare Chirag for his ${b.call_type === "start" ? "Start" : "assessment"} call with this new client at ${b.starts_at} (UTC): the call where he goes through their assessment and agrees their first plan. Use the Onboarding section: summarise who they are and their goals, their test results against the norms (strengths and weak spots), anything in their health answers, injuries or results that should shape the plan or needs a question, gaps in what they've sent, and a suggested starting point for Week 1 (level, days a week from their availability, main focus, what to be careful with). Bloods and DEXA may come later (by Week 4); don't treat them as missing unless marked required.`
+      ? `Prepare Chirag for his ${b.call_type === "start" ? "Start" : "assessment"} call with this new client at ${istWhen(b.starts_at)}: the call where he goes through their assessment and agrees their first plan. Use the Onboarding section: summarise who they are and their goals, their test results against the norms (strengths and weak spots), anything in their health answers, injuries or results that should shape the plan or needs a question, gaps in what they've sent, and a suggested starting point for Week 1 (level, days a week from their availability, main focus, what to be careful with). Bloods and DEXA may come later (by Week 4); don't treat them as missing unless marked required.`
       : b.call_type === "hello"
-        ? `Prepare Chirag for a 10-minute hello call with this person at ${b.starts_at} (UTC), before their fitness tests. Keep it short: who they are, their goals, anything in their health answers worth a question.`
-        : `Prepare Chirag for his ${b.call_type.replace(/_/g, " ")} call with this client at ${b.starts_at} (UTC). Focus on what's changed since their last call and what needs deciding.`,
+        ? `Prepare Chirag for a 10-minute hello call with this person at ${istWhen(b.starts_at)}, before their fitness tests. Keep it short: who they are, their goals, anything in their health answers worth a question.`
+        : `Prepare Chirag for his ${b.call_type.replace(/_/g, " ")} call with this client at ${istWhen(b.starts_at)}. Focus on what's changed since their last call and what needs deciding.`,
     CALL_SCHEMA,
     { effort: "medium", model: AI_MODEL_LIGHT, ...mode }
   );

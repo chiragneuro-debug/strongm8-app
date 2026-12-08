@@ -3,7 +3,7 @@ import { monthStartIST } from "./spend";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Admin } from "@/lib/supabase/admin";
 import { AI_MODEL, getClient } from "./claude";
-import { buildContext } from "./context";
+import { buildContext, istToday } from "./context";
 import { SYSTEM } from "./rules";
 import { syncCallNotes } from "@/lib/call-notes";
 import { planStatus } from "@/lib/plan-status";
@@ -385,7 +385,7 @@ async function draftWeek(admin: Admin, weekId: string) {
 }
 
 async function runTool(admin: Admin, name: string, input: Record<string, unknown>): Promise<ToolOut> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istToday();
   switch (name) {
     case "list_clients": {
       const [{ data: clients }, plans, push] = await Promise.all([
@@ -976,7 +976,7 @@ export async function chatTurn(admin: Admin, opts: { chatId?: string | null; cli
     if (c) intro = `(Chirag opened this chat from ${c.name}'s page; client id ${chat.client_id}.)\n`;
   }
   if (!messages.length && opts.weekId) intro = await reviewIntro(admin, opts.weekId).catch(() => intro);
-  messages.push({ role: "user", content: `[Today: ${new Date().toISOString().slice(0, 10)}]\n${intro}${opts.text.trim()}` });
+  messages.push({ role: "user", content: `[Today: ${istToday()} (IST)]\n${intro}${opts.text.trim()}` });
   const turnStart = messages.length - 1;
   const display: DisplayEntry[] = [...chat.display, { role: "user", text: opts.text.trim(), at: new Date().toISOString() }];
   const actions: ChatAction[] = [];
