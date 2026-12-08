@@ -177,6 +177,8 @@ export async function pauseCoaching(clientId: string) {
   }
   const { error } = await admin.from("clients").update({ status: "paused" }).eq("id", clientId);
   if (error) throw new Error(error.message);
+  // Recorded for history; coach pauses don't count towards the client's own breaks
+  await admin.from("pauses").insert({ client_id: clientId, by_client: false, started_on: todayIn("Asia/Kolkata"), razorpay }).then(() => {}, () => {});
   // A new-price subscription waiting to start would still charge when it starts
   const waiting = rows.filter((s) => s.status === "authenticated" && s.id !== main?.id);
   await logCoachEvent(admin, "coach.paused", { client_id: clientId, by: viewer.userId, subscription: main?.razorpay_subscription_id ?? null, razorpay });
@@ -222,6 +224,7 @@ export async function resumeCoaching(clientId: string, restartOn: string) {
   const weeks = await restartWeeks(admin, clientId, restartOn);
   const { error } = await admin.from("clients").update({ status: "active" }).eq("id", clientId);
   if (error) throw new Error(error.message);
+  await admin.from("pauses").update({ ended_on: todayIn("Asia/Kolkata"), outcome: "coach_resumed", restart_on: restartOn }).eq("client_id", clientId).is("ended_on", null).then(() => {}, () => {});
   if (weeks.draft) {
     const d = weeks.draft;
     waitUntil(reviewAndNotify(admin, clientId, c.name, d.id, d.number).catch(() => {}));

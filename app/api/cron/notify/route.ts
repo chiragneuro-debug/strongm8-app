@@ -9,6 +9,7 @@ import { onboardingReminders } from "@/lib/onboarding-deadline";
 import { syncCallNotes } from "@/lib/call-notes";
 import { aiConfigured } from "@/lib/ai/claude";
 import { collectBatches } from "@/lib/ai/batch";
+import { runPauses } from "@/lib/pause-server";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -367,6 +368,19 @@ export async function GET(req: Request) {
     } catch (e) {
       out.errors.push(`ai batch: ${(e as Error).message}`);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // 10. Breaks: reminders 7, 3 and 1 days before the last day to restart, and
+  //     coaching ended (subscription cancelled) for anyone still away after it
+  // -------------------------------------------------------------------------
+  try {
+    const r = await runPauses(admin);
+    out.reminders += r.reminded;
+    if (r.ended) out.billing.push(`breaks ended: ${r.ended}`);
+    out.errors.push(...r.errors.map((e) => `breaks: ${e}`));
+  } catch (e) {
+    out.errors.push(`breaks: ${(e as Error).message}`);
   }
 
   // Keep the log small: 60 days is plenty to stop duplicates.

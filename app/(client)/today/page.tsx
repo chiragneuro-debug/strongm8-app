@@ -17,6 +17,7 @@ import { feedbackDue as appFeedbackDue } from "@/lib/app-feedback";
 import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { niceDate } from "@/lib/dates";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
@@ -69,13 +70,8 @@ export default async function TodayPage() {
       .maybeSingle(),
   ]);
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
-  // Coach paused their coaching: say so, so last week's plan isn't mistaken for this week's
-  const paused = client.status === "paused" && (
-    <Callout title="Coaching paused">
-      Your coaching is paused, so there&apos;s no new weekly plan or weekly payment for now. You can still log and look back at your weeks.
-      Message Chirag in <Link href="/chat" className="font-medium text-navy underline">Chat</Link> when you&apos;re ready to start again.
-    </Callout>
-  );
+  // Paused (by Chirag, or on a break they took): say so, so last week's plan isn't mistaken for this week's
+  const paused = client.status === "paused" && <PausedCallout clientId={client.id} />;
 
   const s = (x: unknown) => (x == null ? "" : String(x));
   // Weight and food for today and the 6 days before, so missed days can be filled in
@@ -375,5 +371,22 @@ export default async function TodayPage() {
 
       <WarmCache urls={["/plan", "/feedback", "/stretching", ...week.sessions.map((x) => `/session/${x.id}`)]} />
     </>
+  );
+}
+
+async function PausedCallout({ clientId }: { clientId: string }) {
+  const { data: open } = await createClient().from("pauses").select("by_client, last_day").eq("client_id", clientId).is("ended_on", null).maybeSingle();
+  if (open?.by_client && open.last_day)
+    return (
+      <Callout title="On a break">
+        No new weekly plan or weekly payment while you&apos;re away. Restart by <strong>{niceDate(open.last_day)}</strong> or your coaching ends.{" "}
+        <Link href="/me#break" className="font-medium text-navy underline">Restart training</Link>
+      </Callout>
+    );
+  return (
+    <Callout title="Coaching paused">
+      Your coaching is paused, so there&apos;s no new weekly plan or weekly payment for now. You can still log and look back at your weeks.
+      Message Chirag in <Link href="/chat" className="font-medium text-navy underline">Chat</Link> when you&apos;re ready to start again.
+    </Callout>
   );
 }

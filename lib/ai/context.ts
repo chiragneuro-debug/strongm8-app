@@ -84,7 +84,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const weekIds = shown.map((w) => w.id);
   const since = shown[0]?.start_date ?? d(daysAgo(35));
 
-  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes, verdicts, replies] = await Promise.all([
+  const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes, verdicts, replies, breaks] = await Promise.all([
     admin.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
     admin.from("goal_entries").select("id, description, evidence, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("id, from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
@@ -108,6 +108,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     admin.from("call_notes").select("call_title, call_at, body").eq("client_id", clientId).gte("call_at", daysAgo(35)).order("call_at", { ascending: false }).limit(3),
     admin.from("media_uploads").select("caption, form_exercise, form_verdict, form_note, reviewed_at").eq("client_id", clientId).eq("kind", "form_video").not("form_verdict", "is", null).gte("reviewed_at", daysAgo(60)).order("reviewed_at").limit(60),
     formComments(admin, clientId, 60),
+    admin.from("pauses").select("by_client, started_on, last_day, ended_on, outcome, restart_on, reason").eq("client_id", clientId).gte("started_on", d(daysAgo(365))).order("started_on"),
   ]);
 
   const names = ["health register", "goals", "block targets", "nutrition targets", "logged sets", "session completions", "cardio logs", "mobility logs", "check-ins", "weigh-ins", "food logs", "chat", "coach notes", "retest", "calls", "exercise library", "template", "life events", "call notes", "form reviews"];
@@ -289,6 +290,11 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   const evs = (events.data ?? []) as { id: string; kind: string; label: string; starts_on: string; ends_on: string | null; status: string }[];
   if (evs.length) for (const e of evs) push(`- ${e.starts_on}${e.ends_on ? ` to ${e.ends_on}` : ""}: ${e.kind}, ${clean(e.label)}${e.status === "suggested" ? " (suggested, not yet confirmed by Chirag)" : ""} [event id ${e.id}]`);
   else push("- None recorded.");
+
+  push("\n## Breaks from training (last 12 months; no plan, payments or logging expected during one; treat the first week back as a return week, not low engagement)");
+  const br = (breaks.data ?? []) as { by_client: boolean; started_on: string; last_day: string | null; ended_on: string | null; outcome: string | null; restart_on: string | null; reason: string | null }[];
+  if (br.length) for (const b of br) push(`- ${b.started_on} to ${b.ended_on ?? `now (must restart by ${b.last_day ?? "Chirag's call"})`}: ${b.by_client ? "client's own break" : "paused by Chirag"}${b.outcome ? `, ${b.outcome.replace("_", " ")}` : ""}${b.restart_on ? `, next week from ${b.restart_on}` : ""}${b.reason ? `. Reason: ${clean(b.reason)}` : ""}`);
+  else push("- None.");
 
   push("\n## Fitness retest (every 3 months)");
   push(rt?.last_fitness_test ? `Last full fitness test ${rt.last_fitness_test}; retest due ${rt.retest_due_on}.` : "No fitness tests recorded.");

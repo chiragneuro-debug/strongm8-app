@@ -11,6 +11,29 @@ import PushSetup from "@/components/push-setup";
 import NotificationSettingsForm from "@/components/notification-settings";
 import NextCall from "@/components/next-call";
 import type { NotificationSettings } from "@/lib/chat";
+import TakeBreak from "@/components/take-break";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { pauseStatus } from "@/lib/pause-server";
+import { BLOCKER_TEXT, nextFreeOn, selfPauseOn } from "@/lib/pause";
+
+async function BreakCard({ clientId }: { clientId: string }) {
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const st = await pauseStatus(admin, clientId).catch(() => null);
+  if (!st || (st.blocker === "status" && !st.open)) return null;
+  return (
+    <TakeBreak
+      today={st.today}
+      open={st.open ? { byClient: st.open.by_client, startedOn: st.open.started_on, lastDay: st.open.last_day } : null}
+      allowance={st.allowance}
+      blocker={st.blocker === "open" ? null : st.blocker}
+      blockerText={st.blocker ? BLOCKER_TEXT[st.blocker] : null}
+      lastDay={st.lastDay}
+      nextFree={nextFreeOn(st.pauses, st.today)}
+      manual={st.manual}
+    />
+  );
+}
 
 export default async function MePage() {
   const viewer = await requireClient();
@@ -62,6 +85,8 @@ export default async function MePage() {
 
 
         <MembershipCard clientId={client.id} currency={billing?.currency ?? "INR"} today={todayIn(client.timezone)} paidTill={billing?.paid_till ?? null} status={client.status} />
+
+        {selfPauseOn(client.name) && <BreakCard clientId={client.id} />}
 
         <NextCall clientId={client.id} timeZone={client.timezone} />
 
