@@ -11,6 +11,7 @@ import PushSetup from "@/components/push-setup";
 import NotificationSettingsForm from "@/components/notification-settings";
 import NextCall from "@/components/next-call";
 import type { NotificationSettings } from "@/lib/chat";
+import { RestWeekdays } from "@/components/rest-day";
 import TakeBreak from "@/components/take-break";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pauseStatus } from "@/lib/pause-server";
@@ -39,10 +40,11 @@ export default async function MePage() {
   const viewer = await requireClient();
   const { client } = viewer;
   const supabase = createClient();
-  const [{ data: restrictions }, { data: ns }, { data: billing }] = await Promise.all([
+  const [{ data: restrictions }, { data: ns }, { data: billing }, { data: restRows }] = await Promise.all([
     supabase.from("my_restrictions").select("id, client_label, client_explanation"),
     supabase.from("notification_settings").select("messages, new_week, reminders, email, reminder_hour").eq("user_id", viewer.userId).maybeSingle(),
     supabase.from("clients").select("currency, paid_till").eq("id", client.id).single(),
+    supabase.from("rest_days").select("weekday").eq("client_id", client.id).not("weekday", "is", null),
   ]);
   const settings: NotificationSettings = ns ?? { messages: true, new_week: true, reminders: true, email: true, reminder_hour: 19 };
 
@@ -121,6 +123,12 @@ export default async function MePage() {
         </Link>
 
 
+
+        <Card>
+          <SectionTitle>Rest days</SectionTitle>
+          <p className="-mt-1 text-sm text-muted">Days you never train. Today shows rest instead of that day&apos;s session.</p>
+          <RestWeekdays clientId={client.id} initial={((restRows ?? []) as { weekday: number }[]).map((r) => r.weekday)} />
+        </Card>
 
         <details className="group rounded-2xl border border-line bg-white p-4">
           <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted">

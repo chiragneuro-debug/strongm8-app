@@ -18,6 +18,7 @@ import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { niceDate } from "@/lib/dates";
+import { RestToday } from "@/components/rest-day";
 import RetestBanner from "@/components/progress/retest-banner";
 
 export default async function TodayPage() {
@@ -50,7 +51,7 @@ export default async function TodayPage() {
   const greeting = `Hey ${firstName(client.name)}`;
 
   // Everything at once, rather than one lookup after another
-  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes] = await Promise.all([
+  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes, restRes] = await Promise.all([
     cycleNow(),
     admin ? appFeedbackDue(admin, client.id).catch(() => false) : Promise.resolve(false),
     getCurrentWeek(client.id),
@@ -71,7 +72,13 @@ export default async function TodayPage() {
       .maybeSingle(),
     // Fitness retest (every 3 months): flagged here until they've entered results
     supabase.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", client.id).maybeSingle(),
+    // Rest days they chose: a weekday every week, or just one date
+    supabase.from("rest_days").select("weekday, rest_date").eq("client_id", client.id),
   ]);
+  const restRows = (restRes.data ?? []) as { weekday: number | null; rest_date: string | null }[];
+  const isoWeekday = new Date(today + "T12:00:00Z").getUTCDay() || 7;
+  const restOnlyToday = restRows.some((r) => r.rest_date === today);
+  const restToday = restOnlyToday || restRows.some((r) => r.weekday === isoWeekday);
   const rt = retestRes.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
   const retest = rt?.retest_due_on && client.status === "active" ? (
     <RetestBanner due={{ last: rt.last_fitness_test ?? "", due: rt.retest_due_on }} today={today} className="" />
@@ -126,9 +133,12 @@ export default async function TodayPage() {
   const day = dayOfWeek(week.start_date, today);
   const inWeek = day !== null && day >= 1 && day <= 7;
   const scheduled = inWeek ? week.schedule.find((d) => d.day_number === day) : undefined;
-  const session = scheduled?.session_id ? week.sessions.find((x) => x.id === scheduled.session_id) : undefined;
-  const mobility = scheduled?.mobility_set ? week.mobility.filter((m) => m.set_label === scheduled.mobility_set) : [];
-  const cardio = inWeek ? week.cardio.filter((c) => c.day_number === day) : [];
+  // On a rest day they chose, the day's session, cardio and mobility step aside
+  const plannedSession = scheduled?.session_id ? week.sessions.find((x) => x.id === scheduled.session_id) : undefined;
+  const session = restToday ? undefined : plannedSession;
+  const mobility = scheduled?.mobility_set && !restToday ? week.mobility.filter((m) => m.set_label === scheduled.mobility_set) : [];
+  const cardio = inWeek && !restToday ? week.cardio.filter((c) => c.day_number === day) : [];
+  const hasPlanToday = !!plannedSession || (inWeek && week.cardio.some((c) => c.day_number === day));
   // Nothing to train today (with or without a schedule entry): said first, at the top
   const restDay = inWeek && !session && cardio.length === 0;
 
@@ -228,12 +238,15 @@ export default async function TodayPage() {
       <div className="flex flex-col gap-4">
         {restDay && (
           <Card>
-            <p className="font-medium text-ink">Nothing planned for today.</p>
+            <p className="font-medium text-ink">{restToday ? "Rest day." : "Nothing planned for today."}</p>
             <p className="mt-1 text-sm text-muted">
-              {mobility.length ? "Rest day: recover well and do your mobility below." : "Rest day: recover well. Log any cardio you did below."}
+              {restToday
+                ? "Recover well. Today's training is under Train a session below if you change your mind."
+                : mobility.length ? "Rest day: recover well and do your mobility below." : "Rest day: recover well. Log any cardio you did below."}
             </p>
           </Card>
         )}
+        {restToday && restOnlyToday && <RestToday clientId={client.id} today={today} resting />}
         {paused}
         {!paused && week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
@@ -326,6 +339,7 @@ export default async function TodayPage() {
 
         {extraCardio}
 
+        {inWeek && !restToday && hasPlanToday && !todayDone && client.status === "active" && <RestToday clientId={client.id} today={today} resting={false} />}
 
         {(feedbackDue || partialSessions.length > 0) && (
           <Card>
