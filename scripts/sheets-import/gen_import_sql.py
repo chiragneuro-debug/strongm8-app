@@ -8,7 +8,9 @@ clients.json: [{"key": "client1", "name": "Client Name", "email": "...",
 
 The sheets have no dates, so each week's start date is counted back from
 latest_week_start (the Monday the client's newest Week tab began), 7 days per
-week number. The report says so.
+week number. The report says so. Weight/food entries dated after the import
+day (optional "imported_on" per client, default today) are skipped: clients
+sometimes type them in ahead of time.
 
 Each SQL file is safe to re-run: it removes that client's previous import
 (the program marked template_base = 'sheets_import', and imported logs) first.
@@ -298,11 +300,19 @@ from (values\n""" + values(rows) + f") v(week_id, {', '.join(cols)}, d);")
     ahead = sorted({x["week"] for x in parsed["weights"] + parsed["nutrition"] if x["week"] > latest})
     if ahead:
         issues.append({"week": None, "kind": "weight_tracking", "detail": f"Weight tracking has entries for week(s) {', '.join(map(str, ahead))}, but the newest program week is {latest}. Those weeks weren't imported (their dates would be in the future). Please check how the two numberings line up."})
+    # Clients sometimes type weights/food into the sheet ahead of time (Aditya,
+    # Dec 2026: weeks 18-19 pre-filled). Anything dated after the import day is
+    # skipped, or it turns up as already logged on today's and future days.
+    cutoff = dt.date.fromisoformat(client.get("imported_on") or dt.date.today().isoformat())
+    future = set()
     for x in parsed["weights"]:
         if x["week"] > latest:
             continue
         d = start_of(x["week"]) if x["week"] else start_of(min(z["week_number"] for z in weeks)) - dt.timedelta(days=7)
         d = d + dt.timedelta(days=x["day"])
+        if d > cutoff:
+            future.add(d)
+            continue
         if x["weight"] < 25 or x["weight"] > 250:
             issues.append({"week": x["week"], "kind": "weight_tracking", "detail": f"Body weight {x['weight']} on {d} looks wrong; skipped."})
             continue
@@ -319,10 +329,15 @@ on conflict (client_id, log_date) do update set weight = excluded.weight, unit =
         if x["week"] > latest:
             continue
         d = (start_of(x["week"]) if x["week"] else start_of(min(z["week_number"] for z in weeks)) - dt.timedelta(days=7)) + dt.timedelta(days=x["day"])
+        if d > cutoff:
+            future.add(d)
+            continue
         if x["field"] in by_day.get(d, {}):
             issues.append({"week": x["week"], "kind": "weight_tracking", "detail": f"Week {x['week']} appears twice in Weight tracking; kept the first {x['field']} for {d}."})
             continue
         by_day.setdefault(d, {})[x["field"]] = x["value"]
+    if future:
+        issues.append({"week": None, "kind": "weight_tracking", "detail": f"Weight tracking has entries dated after {cutoff} ({min(future)} to {max(future)}): typed in ahead of time, so not imported."})
     nrows = [[q(d.isoformat()), q(int(v["calories"]) if "calories" in v else None), q(v.get("protein")), q(v.get("carbs")), q(v.get("fat")), q(v.get("fiber"))]
              for d, v in sorted(by_day.items())]
     for ch in chunks(nrows):

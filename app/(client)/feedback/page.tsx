@@ -3,7 +3,7 @@ import { requireClient } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentWeek, getWeekProgress, sessionDone } from "@/lib/program";
 import { Card, PageHeader } from "@/components/ui";
-import FeedbackForm, { type FeedbackValues } from "./feedback-form";
+import FeedbackForm, { type FeedbackValues, type SupplementValues } from "./feedback-form";
 import { asAnswers, asQuestions } from "@/lib/checkin";
 
 export default async function FeedbackPage() {
@@ -20,7 +20,7 @@ export default async function FeedbackPage() {
   }
 
   const supabase = createClient();
-  const [{ data }, { data: personal }, { data: personalAnswers }] = await Promise.all([
+  const [{ data }, { data: personal }, { data: personalAnswers }, supps] = await Promise.all([
     supabase
       .from("weekly_feedback")
       .select(
@@ -32,7 +32,10 @@ export default async function FeedbackPage() {
     // Personal questions and answers, read on their own so the standard check-in still works without them
     supabase.from("weeks").select("checkin_questions").eq("id", week.id).maybeSingle(),
     supabase.from("weekly_feedback").select("checkin_answers").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
+    // On its own too: the question only shows once the columns exist (migration 0039)
+    supabase.from("weekly_feedback").select("supplements_taken, supplements_comment").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
   ]);
+  const supplements: SupplementValues | null | undefined = supps.error ? undefined : ((supps.data as SupplementValues | null) ?? null);
   const questions = asQuestions(personal?.checkin_questions);
   const exercises = Array.from(new Set(week.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.exercise_name)))).sort();
 
@@ -63,6 +66,7 @@ export default async function FeedbackPage() {
         personal={questions}
         personalInitial={asAnswers(personalAnswers?.checkin_answers)}
         exercises={exercises}
+        supplements={supplements}
       />
     </>
   );

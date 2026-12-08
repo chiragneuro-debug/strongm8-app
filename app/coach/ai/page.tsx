@@ -4,7 +4,8 @@ import { PageHeader } from "@/components/ui";
 import AiChat from "@/components/coach/ai-chat";
 import { niceDate } from "@/lib/dates";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
-import { aiSpend, type Spend } from "@/lib/ai/spend";
+import { aiSpend } from "@/lib/ai/spend";
+import { AiSpendCard } from "@/components/coach/ai-spend";
 
 export const dynamic = "force-dynamic";
 
@@ -69,32 +70,3 @@ export default async function AskAiPage({ searchParams }: { searchParams: { chat
   );
 }
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
-
-/** Everything the AI cost this month, by feature. */
-function AiSpendCard({ spend, cap }: { spend: Spend; cap: number }) {
-  const rows: [string, number, string?][] = [
-    ["Ask AI chats", spend.askAi, `limit $${cap}`],
-    ...spend.drafts.map((d) => [d.label, d.usd, `${d.runs} run${d.runs === 1 ? "" : "s"}`] as [string, number, string]),
-    ...(spend.files > 0 ? [["Reading photos and PDFs", spend.files] as [string, number]] : []),
-  ];
-  return (
-    <details className="rounded-2xl border border-line bg-white p-3 text-sm">
-      <summary className="flex cursor-pointer list-none items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted">AI spending</span>
-        <span className="font-semibold text-ink">{usd(spend.total)} <span className="text-xs font-normal text-muted">this month</span></span>
-      </summary>
-      <ul className="mt-2 flex flex-col gap-1.5">
-        {rows.map(([label, n, sub]) => (
-          <li key={label} className="flex items-baseline justify-between gap-2">
-            <span className="text-ink">{label}{sub && <span className="ml-1 text-xs text-muted">· {sub}</span>}</span>
-            <span className="tabular-nums text-ink">{usd(n)}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 border-t border-line pt-2 text-xs text-muted">
-        Last month: {usd(spend.lastMonth)}. Worked out from the app&apos;s own records, so it can differ a little from Anthropic&apos;s bill (console.anthropic.com). Queued drafts count at half price.
-      </p>
-    </details>
-  );
-}

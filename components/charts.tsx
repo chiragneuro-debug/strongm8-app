@@ -310,3 +310,64 @@ export function ScoreStrips({
     </div>
   );
 }
+
+/** Stacked bars, one per day (oldest left). For money per day: AI spending on Finances. */
+export function DailyBars({
+  days,
+  parts,
+  format = (n: number) => f1(n),
+  height = 150,
+}: {
+  days: { date: string; values: number[] }[];
+  parts: { name: string; color: string }[];
+  format?: (n: number) => string;
+  height?: number;
+}) {
+  if (!days.length) return <p className="text-sm text-muted">No data yet.</p>;
+  const W = 340, H = height, L = 38, R = 6, T = 10, B = 20;
+  const totals = days.map((d) => d.values.reduce((a, b) => a + b, 0));
+  const top = Math.max(...totals) || 1;
+  const step = (W - L - R) / days.length;
+  const bw = Math.max(step - 2, 1);
+  const y = (v: number) => T + (H - T - B) * (1 - v / top);
+  const label = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        {parts.map((p) => (
+          <span key={p.name} className="flex items-center gap-1.5">
+            <i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
+            {p.name}
+          </span>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Spending per day">
+        {[0, 0.5, 1].map((f) => (
+          <g key={f}>
+            <line x1={L} x2={W - R} y1={y(top * f)} y2={y(top * f)} stroke={LINE} />
+            <text x={L - 4} y={y(top * f) + 3} textAnchor="end" fontSize="9" fill={MUTED}>{format(top * f)}</text>
+          </g>
+        ))}
+        {days.map((d, i) => {
+          let base = 0;
+          return (
+            <g key={d.date}>
+              <title>{`${label(d.date)}: ${format(totals[i])}${parts.length > 1 ? ` (${parts.map((p, k) => `${p.name} ${format(d.values[k] ?? 0)}`).join(", ")})` : ""}`}</title>
+              {d.values.map((v, k) => {
+                if (!v) return null;
+                const y1 = y(base + v), y0 = y(base);
+                base += v;
+                return <rect key={k} x={L + i * step + 1} y={y1} width={bw} height={Math.max(y0 - y1, 0.5)} fill={parts[k]?.color ?? NAVY} />;
+              })}
+            </g>
+          );
+        })}
+        {days.map((d, i) =>
+          i % 7 === 0 || i === days.length - 1 ? (
+            <text key={d.date} x={L + i * step + step / 2} y={H - 6} textAnchor="middle" fontSize="9" fill={MUTED}>{label(d.date)}</text>
+          ) : null
+        )}
+      </svg>
+    </div>
+  );
+}

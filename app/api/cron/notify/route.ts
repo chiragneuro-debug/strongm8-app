@@ -7,6 +7,7 @@ import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
 import { onboardingReminders } from "@/lib/onboarding-deadline";
 import { syncCallNotes } from "@/lib/call-notes";
+import { extractCallActions } from "@/lib/call-actions";
 import { aiConfigured } from "@/lib/ai/claude";
 import { collectBatches } from "@/lib/ai/batch";
 import { runPauses } from "@/lib/pause-server";
@@ -355,6 +356,13 @@ export async function GET(req: Request) {
     if (r.errors.length) out.errors.push(...r.errors.map((e) => `call notes: ${e}`));
   } catch (e) {
     out.errors.push(`call notes: ${(e as Error).message}`);
+  }
+  // ...then Chirag's action items from them, for his Today page (a few per run)
+  try {
+    const a = await extractCallActions(admin, { limit: 3 });
+    if (a.errors.length) out.errors.push(...a.errors.map((e) => `call actions: ${e}`));
+  } catch (e) {
+    out.errors.push(`call actions: ${(e as Error).message}`);
   }
 
   // -------------------------------------------------------------------------

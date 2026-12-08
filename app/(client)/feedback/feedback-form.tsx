@@ -28,6 +28,9 @@ export type FeedbackValues = {
   anything_else: string | null;
 };
 type Tri = "yes" | "partly" | "no";
+// Supplements (Chirag, 2026-12-08): asked of everyone; "none" = nothing prescribed
+type Supp = Tri | "none";
+export type SupplementValues = { supplements_taken: Supp | null; supplements_comment: string | null };
 
 const EMPTY: FeedbackValues = {
   resistance_done: null, resistance_comment: null, cardio_done: null, cardio_comment: null,
@@ -89,6 +92,7 @@ export default function FeedbackForm({
   personal = [],
   personalInitial = {},
   exercises = [],
+  supplements,
 }: {
   clientId: string;
   weekId: string;
@@ -97,6 +101,8 @@ export default function FeedbackForm({
   personal?: CheckinQuestion[];
   personalInitial?: CheckinAnswers;
   exercises?: string[];
+  /** Missing until the supplements columns exist on the server (migration 0039) */
+  supplements?: SupplementValues | null;
 }) {
   const router = useRouter();
   const key = `feedback:${weekId}`;
@@ -109,13 +115,17 @@ export default function FeedbackForm({
   );
   const [sent, setSent] = useState(false);
   const [pa, setPa] = useState<CheckinAnswers>(personalInitial);
+  const askSupps = supplements !== undefined;
+  const [sv, setSv] = useState<SupplementValues>(supplements ?? { supplements_taken: null, supplements_comment: null });
+  const [suppComment, setSuppComment] = useState(!!supplements?.supplements_comment);
   const setAnswer = (id: string, patch: Partial<CheckinAnswer>) => setPa((cur) => ({ ...cur, [id]: { ...(cur[id] ?? { value: null }), ...patch } }));
 
   useEffect(() => {
     const p = pendingRow(key);
     if (p) {
-      const { checkin_answers, ...rest } = p as Partial<FeedbackValues> & { checkin_answers?: CheckinAnswers };
+      const { checkin_answers, supplements_taken, supplements_comment, ...rest } = p as Partial<FeedbackValues> & Partial<SupplementValues> & { checkin_answers?: CheckinAnswers };
       setV((cur) => ({ ...cur, ...rest }));
+      if (supplements_taken !== undefined) setSv({ supplements_taken: supplements_taken ?? null, supplements_comment: supplements_comment ?? null });
       if (checkin_answers) setPa(checkin_answers);
     }
   }, [key]);
@@ -124,27 +134,35 @@ export default function FeedbackForm({
   const draftKey = `checkin:${weekId}`;
   const restored = useRef(false);
   useEffect(() => {
-    const d = readDraft<{ v: FeedbackValues; pa: CheckinAnswers; open: string[] }>(draftKey);
+    const d = readDraft<{ v: FeedbackValues; pa: CheckinAnswers; open: string[]; sv?: SupplementValues }>(draftKey);
     if (d) {
       setV(d.v);
       setPa(d.pa);
+      if (d.sv) setSv(d.sv);
       setOpenComments(new Set(d.open));
     }
     restored.current = true;
   }, [draftKey]);
   useEffect(() => {
     if (!restored.current || sent) return;
-    writeDraft(draftKey, { v, pa, open: Array.from(openComments) });
-  }, [draftKey, v, pa, openComments, sent]);
+    writeDraft(draftKey, { v, pa, open: Array.from(openComments), sv });
+  }, [draftKey, v, pa, openComments, sent, sv]);
 
   const set = <K extends keyof FeedbackValues>(k: K, val: FeedbackValues[K]) => setV((cur) => ({ ...cur, [k]: val }));
-  const answered = QUESTIONS.filter((q) => v[q.field] != null).length;
+  const total = QUESTIONS.length + (askSupps ? 1 : 0);
+  const answered = QUESTIONS.filter((q) => v[q.field] != null).length + (askSupps && sv.supplements_taken ? 1 : 0);
   const personalLeft = personal.filter((q) => !personalAnswered(q, pa[q.id])).length;
-  const ready = answered === QUESTIONS.length && personalLeft === 0;
+  const ready = answered === total && personalLeft === 0;
+  // Numbering: 8 standard, supplements, then "anything else", then personal ones
+  const elseNo = QUESTIONS.length + (askSupps ? 2 : 1);
 
   function submit() {
     const row: Record<string, unknown> = { client_id: clientId, week_id: weekId, submitted_at: new Date().toISOString() };
     for (const [k, val] of Object.entries(v)) row[k] = typeof val === "string" ? val.trim() || null : val;
+    if (askSupps) {
+      row.supplements_taken = sv.supplements_taken;
+      row.supplements_comment = sv.supplements_comment?.trim() || null;
+    }
     if (personal.length) {
       const clean: CheckinAnswers = {};
       for (const q of personal) {
@@ -269,9 +287,48 @@ export default function FeedbackForm({
         );
       })}
 
+      {askSupps && (
+        <section className="rounded-2xl border border-line bg-white p-4">
+          <p className="text-sm font-semibold text-ink">
+            <span className="mr-1.5 text-muted">{QUESTIONS.length + 1}.</span>
+            Did you take your prescribed supplements this week?
+          </p>
+          <Choice
+            options={[
+              { label: "Yes", value: "yes" as Supp },
+              { label: "Partly", value: "partly" as Supp },
+              { label: "No", value: "no" as Supp },
+            ]}
+            value={sv.supplements_taken === "none" ? null : sv.supplements_taken}
+            onChange={(val) => setSv((cur) => ({ ...cur, supplements_taken: val }))}
+          />
+          <button
+            type="button"
+            onClick={() => setSv((cur) => ({ ...cur, supplements_taken: "none" }))}
+            aria-pressed={sv.supplements_taken === "none"}
+            className={`mt-2 w-full rounded-xl py-2 text-sm font-medium ${sv.supplements_taken === "none" ? "bg-navy text-white" : "border border-line bg-white text-muted"}`}
+          >
+            I haven&apos;t been prescribed any
+          </button>
+          {suppComment || sv.supplements_taken === "partly" || sv.supplements_taken === "no" ? (
+            <AutoTextarea
+              value={sv.supplements_comment ?? ""}
+              onChange={(e) => setSv((cur) => ({ ...cur, supplements_comment: e.target.value }))}
+              rows={2}
+              placeholder={sv.supplements_taken === "partly" || sv.supplements_taken === "no" ? "Which ones did you miss, and why? (optional)" : "Comment (optional)"}
+              className="mt-3 w-full rounded-xl border border-line px-3 py-2 text-sm outline-none focus:border-navy"
+            />
+          ) : (
+            <button type="button" onClick={() => setSuppComment(true)} className="mt-2 text-xs text-muted">
+              + comment
+            </button>
+          )}
+        </section>
+      )}
+
       <section className="rounded-2xl border border-line bg-white p-4">
         <p className="text-sm font-semibold text-ink">
-          <span className="mr-1.5 text-muted">9.</span>Anything else you would like me to know about?
+          <span className="mr-1.5 text-muted">{elseNo}.</span>Anything else you would like me to know about?
         </p>
         <AutoTextarea
           value={v.anything_else ?? ""}
@@ -289,7 +346,7 @@ export default function FeedbackForm({
             return (
               <section key={q.id} className="rounded-2xl border border-navy/30 bg-white p-4">
                 <p className="text-sm font-semibold text-ink">
-                  <span className="mr-1.5 text-muted">{10 + i}.</span>
+                  <span className="mr-1.5 text-muted">{elseNo + 1 + i}.</span>
                   {q.text}
                 </p>
                 {q.kind === "pain" && (
@@ -365,10 +422,10 @@ export default function FeedbackForm({
         disabled={!ready}
         className="rounded-xl bg-navy py-3 text-base font-medium text-white disabled:opacity-50"
       >
-        {answered < QUESTIONS.length
-          ? `Answer questions 1-8 to send (${answered}/${QUESTIONS.length})`
+        {answered < total
+          ? `Answer questions 1-${total} to send (${answered}/${total})`
           : personalLeft > 0
-            ? `Answer your ${personalLeft === 1 ? "last question" : `${personalLeft} questions`} below 9 to send`
+            ? `Answer your ${personalLeft === 1 ? "last question" : `${personalLeft} questions`} below ${elseNo} to send`
             : "Send check-in"}
       </button>
     </div>

@@ -10,6 +10,7 @@ import { Pill } from "@/components/ui";
 import WorkProgress, { type WorkPart } from "@/components/coach/work-progress";
 import { CAPACITY } from "@/lib/capacity";
 import { addDays, daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
+import ActionItems, { type ActionItem } from "@/components/coach/action-items";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,7 @@ export default async function TodayPage() {
   // A call stays on Today for 3 hours after its booked end (calls run over)
   const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
-  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }] = await Promise.all([
+  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes] = await Promise.all([
     planStatus(today),
     needsAPush(today),
     sb
@@ -83,7 +84,25 @@ export default async function TodayPage() {
     sb.from("coach_threads").select("client_id, name, last_body, last_has_media, last_at, unread").gt("unread", 0).order("last_at", { ascending: false }),
     sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").is("reviewed_at", null),
     sb.from("clients").select("status"),
+    // From call notes (lib/call-actions.ts); fails quietly until migration 0039 is run
+    sb
+      .from("coach_action_items")
+      .select("id, client_id, text, why, status, ai_chat_id, clients ( name ), call_notes ( call_at )")
+      .neq("status", "done")
+      .order("created_at")
+      .limit(100),
   ]);
+  type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
+  const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).map((a) => ({
+    id: a.id,
+    clientId: a.client_id,
+    name: a.clients?.name ?? "",
+    text: a.text,
+    why: a.why,
+    callDay: a.call_notes ? relDay(istDay(a.call_notes.call_at), today) : null,
+    status: a.status,
+    chatId: a.ai_chat_id,
+  }));
 
   // Calls: today's, or the next one if today is free
   type B = { id: string; client_id: string; call_type: string; starts_at: string; ends_at: string; meet_link: string | null; clients: { name: string } | null };
@@ -156,11 +175,12 @@ export default async function TodayPage() {
   const newLeads = (leads ?? []) as { id: string; name: string; created_at: string }[];
   // Done today (India time), for the progress bar
   const dayStart = new Date(`${today}T00:00:00+05:30`).toISOString();
-  const [{ count: published }, { count: notesSent }, { count: reviewed }, { data: replied }] = await Promise.all([
+  const [{ count: published }, { count: notesSent }, { count: reviewed }, { data: replied }, { count: actionsDone }] = await Promise.all([
     sb.from("weeks").select("id", { count: "exact", head: true }).eq("status", "live").gte("published_at", dayStart),
     sb.from("ai_drafts").select("id", { count: "exact", head: true }).in("kind", ["weekly_summary", "profile"]).eq("status", "approved").gte("decided_at", dayStart),
     sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").gte("reviewed_at", dayStart),
     sb.from("messages").select("client_id").eq("sender", "coach").gte("created_at", dayStart).limit(1000),
+    sb.from("coach_action_items").select("id", { count: "exact", head: true }).eq("status", "done").gte("done_at", dayStart),
   ]);
   const unreadIds = new Set(unread.map((t) => t.client_id));
   const repliedTo = new Set(((replied ?? []) as { client_id: string }[]).map((m) => m.client_id).filter((id) => !unreadIds.has(id)));
@@ -171,9 +191,10 @@ export default async function TodayPage() {
     { label: "Videos", done: reviewed ?? 0, left: videos ?? 0 },
     { label: "Chats", done: repliedTo.size, left: unread.length },
     { label: "Onboarding", done: 0, left: yourMove.filter((y) => y.you).length },
+    { label: "Call actions", done: actionsDone ?? 0, left: actionItems.length },
   ];
 
-  const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length;
+  const nothing = !todays.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length;
 
   return (
     <>
@@ -237,6 +258,14 @@ export default async function TodayPage() {
                 text={`Week ${(p.live?.week_number ?? p.client.current_week ?? 0) + 1} to build${p.due ? ` · due ${relDay(p.due, today)}` : ""}${p.client.signedIn ? "" : " · no AI draft (not signed in)"}`}
               />
             ))}
+          </Section>
+        )}
+
+        {actionItems.length > 0 && (
+          <Section title="From your calls" count={actionItems.filter((a) => a.status === "open").length}>
+            <li className="list-none">
+              <ActionItems items={actionItems} />
+            </li>
           </Section>
         )}
 

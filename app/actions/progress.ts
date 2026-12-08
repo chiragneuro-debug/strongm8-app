@@ -51,6 +51,7 @@ export async function submitRetest(input: { testedOn: string; results: { section
     await notifyUser(admin, uid, "messages", { title: viewer.client.name, body: `Entered retest results (Assessment #${number}, ${clean.length} tests)`, url: `/coach/clients/${clientId}?tab=athlete`, tag: `retest-${clientId}` }).catch(() => {});
   }
   revalidatePath("/progress/profile");
+  revalidatePath("/today");
   return { number };
 }
 

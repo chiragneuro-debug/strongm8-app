@@ -18,6 +18,7 @@ import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { niceDate } from "@/lib/dates";
+import RetestBanner from "@/components/progress/retest-banner";
 
 export default async function TodayPage() {
   const { client } = await requireClient();
@@ -49,7 +50,7 @@ export default async function TodayPage() {
   const greeting = `Hey ${firstName(client.name)}`;
 
   // Everything at once, rather than one lookup after another
-  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes] = await Promise.all([
+  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes] = await Promise.all([
     cycleNow(),
     admin ? appFeedbackDue(admin, client.id).catch(() => false) : Promise.resolve(false),
     getCurrentWeek(client.id),
@@ -68,7 +69,13 @@ export default async function TodayPage() {
       .order("effective_from", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    // Fitness retest (every 3 months): flagged here until they've entered results
+    supabase.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", client.id).maybeSingle(),
   ]);
+  const rt = retestRes.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
+  const retest = rt?.retest_due_on && client.status === "active" ? (
+    <RetestBanner due={{ last: rt.last_fitness_test ?? "", due: rt.retest_due_on }} today={today} className="" />
+  ) : null;
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
   // Paused (by Chirag, or on a break they took): say so, so last week's plan isn't mistaken for this week's
   const paused = client.status === "paused" && <PausedCallout clientId={client.id} />;
@@ -105,6 +112,7 @@ export default async function TodayPage() {
         <div className="flex flex-col gap-4">
           {paused}
           {billing}
+          {retest}
           {checkIn}
           <Card className="text-center">
             <p className="font-medium text-ink">Your plan isn&apos;t live yet</p>
@@ -229,6 +237,7 @@ export default async function TodayPage() {
         {!paused && week.client_note && day === 1 && <Callout title="New this week">{week.client_note}</Callout>}
 
         {billing}
+        {retest}
         <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />
         <WhatsNewCard />
         {askFeedback && <AppFeedbackCard />}

@@ -7,6 +7,7 @@ import { collectBatches } from "@/lib/ai/batch";
 import { runWeeklyCycle } from "@/lib/cycle";
 import { askForFeedback } from "@/lib/app-feedback";
 import { syncCallNotes } from "@/lib/call-notes";
+import { extractCallActions } from "@/lib/call-actions";
 
 // Hourly (vercel.json):
 //  - call prep for booked calls starting in the next 1-14 hours that don't
@@ -40,7 +41,11 @@ export async function GET(req: Request) {
     // Meet notes first, so a re-review can use them
     syncCallNotes(admin, { days: 3 })
       .catch((e) => ({ status: "error", saved: 0, errors: [String(e).slice(0, 200)] }))
-      .then(async (callNotes) => ({ callNotes, rereviewed: aiConfigured() ? await rereviewWhenComplete(admin).catch((e) => [String(e)]) : [] })),
+      .then(async (callNotes) => ({
+        callNotes,
+        rereviewed: aiConfigured() ? await rereviewWhenComplete(admin).catch((e) => [String(e)]) : [],
+        callActions: await extractCallActions(admin, { limit: 10 }).catch((e) => ({ error: String(e) })),
+      })),
     aiConfigured() ? collectBatches(admin, { rerunSlow: true }).catch((e) => [String(e)]) : Promise.resolve([] as string[]),
   ]);
   return NextResponse.json({ cycle, ...prep, afterPublish: catchUp, appFeedback, ...rereviewed, batches });

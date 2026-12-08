@@ -5,6 +5,8 @@ import { todayIn } from "@/lib/program";
 import Fold from "@/components/fold";
 import { Callout, Card, PageHeader, Pill, SectionTitle } from "@/components/ui";
 import { ExpensesPanel, StateFix } from "@/components/coach/finances";
+import { aiDaily, aiSpend } from "@/lib/ai/spend";
+import { AI_SPEND_NOTE, AiDailyChart, AiSpendRows } from "@/components/coach/ai-spend";
 import {
   EXPENSE_COLS, INVOICE_COLS, MONTHS, inr, inrRates, invoiceLabel, money, summarise, type Expense, type Invoice,
 } from "@/lib/finances";
@@ -37,10 +39,12 @@ export default async function FinancesPage({ searchParams }: { searchParams: { y
   const thisYear = Number(today.slice(0, 4));
   const year = Number(searchParams.year) >= 2020 && Number(searchParams.year) <= thisYear + 1 ? Number(searchParams.year) : thisYear;
 
-  const [inv, exp, { data: clients }] = await Promise.all([
+  const [inv, exp, { data: clients }, spend, daily] = await Promise.all([
     loadInvoices(sb, year),
     loadExpenses(sb, year),
     sb.from("clients").select("id, name, currency, status, billing_state").in("status", ["post_assessment", "active", "paused"]).order("name"),
+    aiSpend(sb).catch(() => null),
+    aiDaily(sb, 30).catch(() => null),
   ]);
   if (inv.error || exp.error) {
     return (
@@ -52,7 +56,7 @@ export default async function FinancesPage({ searchParams }: { searchParams: { y
   }
   const invoices = inv.rows;
   const expenses = exp.rows;
-  const rates = await inrRates(invoices.map((i) => i.currency));
+  const rates = await inrRates([...invoices.map((i) => i.currency), "USD"]);
   const s = summarise(invoices, expenses, rates);
 
   // Invoices shown: one month at a time (latest with any, unless picked)
@@ -103,6 +107,36 @@ export default async function FinancesPage({ searchParams }: { searchParams: { y
         </div>
         {!!s.missingRates.length && (
           <p className="text-xs text-muted">No exchange rate today for {s.missingRates.join(", ")}: those invoices aren&apos;t in the rupee totals.</p>
+        )}
+
+        {spend && daily && (
+          <Card>
+            <SectionTitle aside={<Link href="/coach/ai" className="text-xs font-medium text-navy">Ask AI</Link>}>AI spending</SectionTitle>
+            <div className="mb-3 grid grid-cols-3 gap-2">
+              {[
+                { label: "This month", v: spend.total },
+                { label: "Last 30 days", v: daily.reduce((a, d) => a + d.askAi + d.drafts + d.other, 0) },
+                { label: "Last month", v: spend.lastMonth },
+              ].map((t) => (
+                <div key={t.label} className="rounded-xl bg-paper p-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{t.label}</p>
+                  <p className="mt-0.5 text-lg font-bold tabular-nums text-ink">${t.v.toFixed(2)}</p>
+                  {rates.USD ? <p className="text-xs tabular-nums text-muted">≈ {inr(t.v * rates.USD)}</p> : null}
+                </div>
+              ))}
+            </div>
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Per day, last 30 days</p>
+            <AiDailyChart days={daily} />
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer text-xs font-medium text-navy">This month by feature</summary>
+              <div className="mt-2">
+                <AiSpendRows spend={spend} />
+              </div>
+            </details>
+            <p className="mt-3 text-xs text-muted">
+              {AI_SPEND_NOTE} Not added to Expenses above: the Anthropic card charge goes there when you add it.
+            </p>
+          </Card>
         )}
 
         {!!needState.length && (

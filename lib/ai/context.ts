@@ -235,6 +235,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
         ["Performance (1-5)", "performance", "performance_comment"],
         ["Sleep (1-5)", "sleep", "sleep_comment"],
         ["Energy (1-5)", "energy", "energy_comment"],
+        ...("supplements_taken" in f ? ([["Took prescribed supplements (none = none prescribed)", "supplements_taken", "supplements_comment"]] as [string, string, string][]) : []),
       ];
       for (const [label, k, ck] of pairs) push(`- ${label}: ${f[k] ?? "–"}${f[ck] ? ` ("${clean(f[ck] as string)}")` : ""}`);
       if (f.anything_else) push(`- Anything else: "${clean(f.anything_else as string)}"`);

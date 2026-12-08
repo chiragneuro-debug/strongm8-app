@@ -246,6 +246,9 @@ export default function WeekReview({
               ["Performance", fb.performance != null ? `${fb.performance}/5` : "–", fb.performance_comment],
               ["Sleep", fb.sleep != null ? `${fb.sleep}/5` : "–", fb.sleep_comment],
               ["Energy", fb.energy != null ? `${fb.energy}/5` : "–", fb.energy_comment],
+              ...("supplements_taken" in fb
+                ? [["Took prescribed supplements?", fb.supplements_taken === "none" ? "None prescribed" : (TRI[fb.supplements_taken as string] ?? "–"), fb.supplements_comment]]
+                : []),
             ].map(([q, a, c]) => (
               <div key={q as string}>
                 <dt className="text-muted">{q as string}</dt>
