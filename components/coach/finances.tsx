@@ -159,12 +159,12 @@ function StateRow({ c }: { c: { id: string; name: string; currency: string } }) 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
-    <li className="flex flex-col gap-1 py-2">
+    <li className="flex flex-col gap-1.5 py-2">
+      <p className="text-sm font-medium text-ink">
+        {c.name} <span className="text-xs font-normal text-muted">{c.currency}</span>
+      </p>
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
-          {c.name} <span className="text-xs font-normal text-muted">{c.currency}</span>
-        </span>
-        <select className={`${input} w-40 shrink-0 text-sm`} value={v} onChange={(e) => setV(e.target.value)}>
+        <select className={`${input} min-w-0 flex-1`} value={v} onChange={(e) => setV(e.target.value)}>
           <option value="">Pick…</option>
           <optgroup label="India">
             {INDIAN_STATES.map((s) => (
