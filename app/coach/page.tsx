@@ -10,6 +10,7 @@ import { Pill } from "@/components/ui";
 import WorkProgress, { type WorkPart } from "@/components/coach/work-progress";
 import { CAPACITY } from "@/lib/capacity";
 import { addDays, daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
+import PushRow from "@/components/coach/push-row";
 import ActionItems, { type ActionItem } from "@/components/coach/action-items";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ export default async function TodayPage() {
   // Fetch calls up to 3 hours past their booked end (feeds the progress count)
   const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
-  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes] = await Promise.all([
+  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes, handledRes] = await Promise.all([
     planStatus(today),
     needsAPush(today),
     sb
@@ -91,6 +92,8 @@ export default async function TodayPage() {
       .neq("status", "done")
       .order("created_at")
       .limit(100),
+    // Needs-a-push rows marked handled; fails quietly until migration 0041 is run
+    sb.from("flag_handled").select("client_id, handled_at, signal_count"),
   ]);
   type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
   const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).map((a) => ({
@@ -165,7 +168,14 @@ export default async function TodayPage() {
     return [];
   });
 
-  const urgent = push.filter((f) => f.signals.length);
+  // Hide "handled" clients for 7 days, unless they've picked up more signals since
+  const handledMap = new Map(((handledRes.data ?? []) as { client_id: string; handled_at: string; signal_count: number }[]).map((h) => [h.client_id, h]));
+  const urgent = push.filter((f) => {
+    const h = handledMap.get(f.clientId);
+    if (!h) return f.signals.length > 0;
+    const fresh = Date.now() - Date.parse(h.handled_at) < 7 * 86400000;
+    return f.signals.length > 0 && !(fresh && f.signals.length <= h.signal_count);
+  });
   const status = (counts ?? []) as { status: string }[];
   const active = status.filter((c) => c.status === "active").length;
   const onboardingCount = status.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
@@ -305,7 +315,7 @@ export default async function TodayPage() {
         {urgent.length > 0 && (
           <Section title="Needs a push" count={urgent.length}>
             {urgent.map((f) => (
-              <Item key={f.clientId} href={`/coach/clients/${f.clientId}`} name={f.name} text={f.signals.join(" · ")} />
+              <PushRow key={f.clientId} clientId={f.clientId} name={f.name} signals={f.signals} />
             ))}
           </Section>
         )}
