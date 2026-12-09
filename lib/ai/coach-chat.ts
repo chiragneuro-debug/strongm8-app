@@ -178,17 +178,20 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
   ),
   tool(
     "set_nutrition_targets",
-    "Set a client's daily nutrition targets from today. Fields left null keep their current target. For a single calorie or fat number, give the same min and max.",
+    "Set a client's daily nutrition targets from today. Fields left null keep their current target. For a single number, give the same min and max (protein_g, carbs_g and fiber_g are the minimums).",
     {
       client_id: S("The client's id."),
       goal: NS("Short goal label, e.g. 'FAT LOSS', or null."),
       calories_min: { type: ["integer", "null"], description: "kcal, or null." },
       calories_max: { type: ["integer", "null"], description: "kcal, or null." },
-      protein_g: { type: ["integer", "null"], description: "grams, or null." },
-      carbs_g: { type: ["integer", "null"], description: "grams, or null." },
+      protein_g: { type: ["integer", "null"], description: "minimum grams, or null." },
+      protein_max: { type: ["integer", "null"], description: "maximum grams, or null." },
+      carbs_g: { type: ["integer", "null"], description: "minimum grams, or null." },
+      carbs_max: { type: ["integer", "null"], description: "maximum grams, or null." },
       fat_min: { type: ["integer", "null"], description: "grams, or null." },
       fat_max: { type: ["integer", "null"], description: "grams, or null." },
-      fiber_g: { type: ["integer", "null"], description: "grams, or null." },
+      fiber_g: { type: ["integer", "null"], description: "minimum grams, or null." },
+      fiber_max: { type: ["integer", "null"], description: "maximum grams, or null." },
     },
     false
   ),
@@ -611,8 +614,8 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
       const clientId = String(input.client_id);
       const { data: c } = await admin.from("clients").select("name, timezone").eq("id", clientId).maybeSingle();
       if (!c) throw new Error("No client with that id.");
-      const { data: cur } = await admin.from("nutrition_targets").select("goal, calories_min, calories_max, protein_g, carbs_g, fat_min, fat_max, fiber_g").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1).maybeSingle();
-      const keys = ["calories_min", "calories_max", "protein_g", "carbs_g", "fat_min", "fat_max", "fiber_g"] as const;
+      const { data: cur } = await admin.from("nutrition_targets").select("goal, calories_min, calories_max, protein_g, protein_max, carbs_g, carbs_max, fat_min, fat_max, fiber_g, fiber_max").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1).maybeSingle();
+      const keys = ["calories_min", "calories_max", "protein_g", "protein_max", "carbs_g", "carbs_max", "fat_min", "fat_max", "fiber_g", "fiber_max"] as const;
       const row: Record<string, unknown> = { goal: typeof input.goal === "string" && input.goal.trim() ? input.goal.trim().slice(0, 60) : (cur?.goal ?? null) };
       for (const k of keys) {
         const v = input[k];
@@ -620,13 +623,16 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
         row[k] = v != null ? Math.round(Number(v)) : ((cur as Record<string, unknown> | null)?.[k] ?? null);
       }
       if (row.calories_min != null && row.calories_max != null && Number(row.calories_min) > Number(row.calories_max)) throw new Error("calories_min is above calories_max.");
-      if (row.fat_min != null && row.fat_max != null && Number(row.fat_min) > Number(row.fat_max)) throw new Error("fat_min is above fat_max.");
+      for (const [lo, hi] of [["fat_min", "fat_max"], ["protein_g", "protein_max"], ["carbs_g", "carbs_max"], ["fiber_g", "fiber_max"]] as const) {
+        if (row[lo] != null && row[hi] != null && Number(row[lo]) > Number(row[hi])) throw new Error(`${lo} is above ${hi}.`);
+      }
       const from = new Intl.DateTimeFormat("en-CA", { timeZone: (c.timezone as string) || "Asia/Kolkata" }).format(new Date());
       const { error } = await admin.from("nutrition_targets").upsert({ client_id: clientId, effective_from: from, ...row }, { onConflict: "client_id,effective_from" });
       if (error) throw new Error(error.message);
       const kcal = row.calories_min === row.calories_max ? `${row.calories_min}` : `${row.calories_min}-${row.calories_max}`;
       const fat = row.fat_min === row.fat_max ? `${row.fat_min}` : `${row.fat_min}-${row.fat_max}`;
-      const said = `${kcal} kcal, ${row.protein_g} g protein, ${row.carbs_g ?? "–"} g carbs, ${fat} g fat, ${row.fiber_g} g fiber`;
+      const rg = (lo: unknown, hi: unknown) => (lo === hi || hi == null ? `${lo ?? "–"}` : lo == null ? `up to ${hi}` : `${lo}-${hi}`);
+      const said = `${kcal} kcal, ${rg(row.protein_g, row.protein_max)} g protein, ${rg(row.carbs_g, row.carbs_max)} g carbs, ${fat} g fat, ${rg(row.fiber_g, row.fiber_max)} g fiber`;
       return { text: `Nutrition targets saved from ${from}: ${said}.`, action: { label: `${c.name}: targets ${said}`, href: `/coach/clients/${clientId}?tab=profile&view=details` } };
     }
     case "add_health_item": {

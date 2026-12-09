@@ -197,7 +197,7 @@ export async function getTargets(clientId: string) {
   const supabase = createClient();
   const { data } = await supabase
     .from("nutrition_targets")
-    .select("effective_from, goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g")
+    .select("effective_from, goal, calories_min, calories_max, protein_g, protein_max, fat_min, fat_max, fiber_g, fiber_max, carbs_g, carbs_max")
     .eq("client_id", clientId)
     .order("effective_from", { ascending: false })
     .limit(1)

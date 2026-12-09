@@ -64,7 +64,7 @@ export default async function TodayPage() {
       .lte("log_date", today),
     supabase
       .from("nutrition_targets")
-      .select("goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g")
+      .select("goal, calories_min, calories_max, protein_g, protein_max, fat_min, fat_max, fiber_g, fiber_max, carbs_g, carbs_max")
       .eq("client_id", client.id)
       .lte("effective_from", today)
       .order("effective_from", { ascending: false })

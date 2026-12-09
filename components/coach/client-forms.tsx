@@ -248,7 +248,7 @@ export function ClientDetailsForm({ client, weights, phoneSaved = true }: { clie
 }
 
 // ---------------------------------------------------------------------------
-type Target = { goal: string | null; calories_min: number | null; calories_max: number | null; protein_g: number | null; fat_min: number | null; fat_max: number | null; fiber_g: number | null; carbs_g: number | null; effective_from?: string } | null;
+type Target = { goal: string | null; calories_min: number | null; calories_max: number | null; protein_g: number | null; protein_max?: number | null; carbs_max?: number | null; fiber_max?: number | null; fat_min: number | null; fat_max: number | null; fiber_g: number | null; carbs_g: number | null; effective_from?: string } | null;
 
 export function TargetsForm({ clientId, current }: { clientId: string; current: Target }) {
   const [open, setOpen] = useState(false);
@@ -257,13 +257,17 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
     calories_min: current?.calories_min?.toString() ?? "",
     calories_max: current?.calories_max?.toString() ?? "",
     protein_g: current?.protein_g?.toString() ?? "",
+    protein_max: current?.protein_max?.toString() ?? "",
     carbs_g: current?.carbs_g?.toString() ?? "",
+    carbs_max: current?.carbs_max?.toString() ?? "",
     fat_min: current?.fat_min?.toString() ?? "",
     fat_max: current?.fat_max?.toString() ?? "",
     fiber_g: current?.fiber_g?.toString() ?? "",
+    fiber_max: current?.fiber_max?.toString() ?? "",
   });
   const { busy, error, saved, run } = useSave();
   const n = (s: string) => (s.trim() === "" ? null : Math.round(Number(s)));
+  const rng = (lo: number | null | undefined, hi: number | null | undefined) => (lo != null && hi != null && lo !== hi ? `${lo}-${hi}` : lo ?? hi ?? "–");
 
   return (
     <Card>
@@ -273,8 +277,8 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
       {!open ? (
         current ? (
           <p className="text-sm text-ink">
-            <span className="font-semibold">{current.goal ?? "No goal"}</span> · {current.calories_min}-{current.calories_max} kcal · {current.protein_g}g protein
-            {current.carbs_g ? ` · ${current.carbs_g}g carbs` : ""} · {current.fat_min}-{current.fat_max}g fat · {current.fiber_g}g fiber
+            <span className="font-semibold">{current.goal ?? "No goal"}</span> · {rng(current.calories_min, current.calories_max)} kcal · {rng(current.protein_g, current.protein_max)}g protein
+            {current.carbs_g != null || current.carbs_max != null ? ` · ${rng(current.carbs_g, current.carbs_max)}g carbs` : ""} · {rng(current.fat_min, current.fat_max)}g fat · {rng(current.fiber_g, current.fiber_max)}g fiber
             <span className="block text-xs text-muted">Since {current.effective_from}</span>
           </p>
         ) : (
@@ -294,10 +298,13 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
                   calories_min: n(v.calories_min),
                   calories_max: n(v.calories_max),
                   protein_g: n(v.protein_g),
+                  protein_max: n(v.protein_max),
                   carbs_g: n(v.carbs_g),
+                  carbs_max: n(v.carbs_max),
                   fat_min: n(v.fat_min),
                   fat_max: n(v.fat_max),
                   fiber_g: n(v.fiber_g),
+                  fiber_max: n(v.fiber_max),
                 },
                 { onConflict: "client_id,effective_from" }
               )
@@ -306,15 +313,16 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
           }}
           className="flex flex-col gap-3"
         >
-          <p className="text-xs text-muted">New targets apply from today. Earlier weeks keep the targets that were in force then.</p>
+          <p className="text-xs text-muted">Leave a max blank for no upper limit (or a min blank for no lower limit). New targets apply from today. Earlier weeks keep the targets that were in force then.</p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label className={`${label} col-span-2`}>
               Goal
               <input className={input} value={v.goal} onChange={(e) => setV({ ...v, goal: e.target.value })} placeholder="FAT LOSS" />
             </label>
             {([
-              ["calories_min", "kcal min"], ["calories_max", "kcal max"], ["protein_g", "Protein g"], ["carbs_g", "Carbs g"],
-              ["fat_min", "Fat min g"], ["fat_max", "Fat max g"], ["fiber_g", "Fiber g"],
+              ["calories_min", "kcal min"], ["calories_max", "kcal max"], ["protein_g", "Protein min g"], ["protein_max", "Protein max g"],
+              ["carbs_g", "Carbs min g"], ["carbs_max", "Carbs max g"], ["fat_min", "Fat min g"], ["fat_max", "Fat max g"],
+              ["fiber_g", "Fiber min g"], ["fiber_max", "Fiber max g"],
             ] as const).map(([k, l]) => (
               <label key={k} className={label}>
                 {l}

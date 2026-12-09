@@ -96,7 +96,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     admin.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
     admin.from("goal_entries").select("id, description, evidence, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("id, from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
-    admin.from("nutrition_targets").select("effective_from, goal, calories_min, calories_max, protein_g, fat_min, fat_max, fiber_g, carbs_g, notes").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1),
+    admin.from("nutrition_targets").select("effective_from, goal, calories_min, calories_max, protein_g, protein_max, fat_min, fat_max, fiber_g, fiber_max, carbs_g, carbs_max, notes").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1),
     exIds.length
       ? admin.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, rir_logged, duration_seconds, notes, session_date").in("exercise_prescription_id", exIds)
       : Promise.resolve({ data: [] }),
@@ -160,7 +160,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   const nt = (targets.data ?? [])[0] as Record<string, unknown> | undefined;
   push("\n## Nutrition target");
-  push(nt ? `From ${nt.effective_from}: ${nt.goal ?? ""} calories ${nt.calories_min ?? "?"}–${nt.calories_max ?? "?"}, protein ${nt.protein_g ?? "?"} g, fat ${nt.fat_min ?? "?"}–${nt.fat_max ?? "?"} g, fibre ${nt.fiber_g ?? "?"} g${nt.notes ? `. ${clean(nt.notes as string)}` : ""}` : "None set.");
+  push(nt ? `From ${nt.effective_from}: ${nt.goal ?? ""} calories ${nt.calories_min ?? "?"}–${nt.calories_max ?? "?"}, protein ${nt.protein_g ?? "?"}–${nt.protein_max ?? "?"} g, carbs ${nt.carbs_g ?? "?"}–${nt.carbs_max ?? "?"} g, fat ${nt.fat_min ?? "?"}–${nt.fat_max ?? "?"} g, fibre ${nt.fiber_g ?? "?"}–${nt.fiber_max ?? "?"} g${nt.notes ? `. ${clean(nt.notes as string)}` : ""}` : "None set.");
 
   // --- How they joined (onboarding and their first month): About you, health answers, Assessment #1 against norms, food log, recent workouts
   if (live.length <= 4) push(await onboardingSection(admin, clientId, { age: age(c.date_of_birth), sex: (c.sex as "male" | "female" | null) ?? null }));

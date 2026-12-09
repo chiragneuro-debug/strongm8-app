@@ -48,7 +48,7 @@ export type LastWeek = {
   cardioList: LastCardio[];
   unplannedCardio: { date: string; mode: string; text: string }[];
   food: FoodDay[];
-  targets: { calories_min: number | null; calories_max: number | null; protein_g: number | null; carbs_g: number | null; fat_min: number | null; fat_max: number | null; fiber_g: number | null } | null;
+  targets: { calories_min: number | null; calories_max: number | null; protein_g: number | null; protein_max?: number | null; carbs_g: number | null; carbs_max?: number | null; fat_min: number | null; fat_max: number | null; fiber_g: number | null; fiber_max?: number | null } | null;
   /** Average weight per live week, oldest first */
   weightWeeks: { week: number; avg: number | null; n: number }[];
   unit: string;

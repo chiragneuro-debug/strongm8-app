@@ -454,6 +454,9 @@ export type Targets = {
   calories_min: number | null;
   calories_max: number | null;
   protein_g: number | null;
+  protein_max?: number | null;
+  carbs_max?: number | null;
+  fiber_max?: number | null;
   fat_min: number | null;
   fat_max: number | null;
   fiber_g: number | null;
@@ -624,16 +627,16 @@ export function DailyCheckIn({
         </Field>
       </div>
       <div className="grid grid-cols-4 items-start gap-2">
-        <Field label="Protein" hint={range(targets?.protein_g ?? null, null, "g")}>
+        <Field label="Protein" hint={range(targets?.protein_g ?? null, targets?.protein_max ?? null, "g")}>
           <input inputMode="decimal" className={inputCls} value={v.protein} onChange={set("protein")} />
         </Field>
-        <Field label="Carbs" hint={range(targets?.carbs_g ?? null, null, "g")}>
+        <Field label="Carbs" hint={range(targets?.carbs_g ?? null, targets?.carbs_max ?? null, "g")}>
           <input inputMode="decimal" className={inputCls} value={v.carbs} onChange={set("carbs")} />
         </Field>
         <Field label="Fat" hint={range(targets?.fat_min ?? null, targets?.fat_max ?? null, "g")}>
           <input inputMode="decimal" className={inputCls} value={v.fat} onChange={set("fat")} />
         </Field>
-        <Field label="Fiber" hint={range(targets?.fiber_g ?? null, null, "g")}>
+        <Field label="Fiber" hint={range(targets?.fiber_g ?? null, targets?.fiber_max ?? null, "g")}>
           <input inputMode="decimal" className={inputCls} value={v.fiber} onChange={set("fiber")} />
         </Field>
       </div>

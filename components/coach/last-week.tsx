@@ -281,10 +281,10 @@ function FoodTable({ food, targets, unit }: { food: FoodDay[]; targets: LastWeek
             <td className="py-0.5">Target</td>
             <td />
             <td className={cell}>{range(t.calories_min, t.calories_max)}</td>
-            <td className={cell}>{t.protein_g ?? "–"}</td>
-            <td className={cell}>{t.carbs_g ?? "–"}</td>
+            <td className={cell}>{range(t.protein_g, t.protein_max)}</td>
+            <td className={cell}>{range(t.carbs_g, t.carbs_max)}</td>
             <td className={cell}>{range(t.fat_min, t.fat_max)}</td>
-            <td className={cell}>{t.fiber_g ?? "–"}</td>
+            <td className={cell}>{range(t.fiber_g, t.fiber_max)}</td>
           </tr>
         )}
         <tr>
