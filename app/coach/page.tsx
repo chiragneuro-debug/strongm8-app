@@ -88,24 +88,25 @@ export default async function TodayPage() {
     sb.from("coach_threads").select("client_id, name, last_body, last_has_media, last_at, unread").gt("unread", 0).order("last_at", { ascending: false }),
     sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").is("reviewed_at", null),
     sb.from("clients").select("status"),
-    // From call notes (lib/call-actions.ts); fails quietly until migration 0039 is run
+    // From call notes (lib/call-actions.ts) and chats (lib/chat-actions.ts); fails quietly until migrations 0039 / 0047 are run
     sb
       .from("coach_action_items")
-      .select("id, client_id, text, why, status, ai_chat_id, clients ( name ), call_notes ( call_at )")
+      .select("id, client_id, text, why, status, source, created_at, ai_chat_id, clients ( name ), call_notes ( call_at )")
       .neq("status", "done")
       .order("created_at")
       .limit(100),
     // Needs-a-push rows marked handled; fails quietly until migration 0041 is run
     sb.from("flag_handled").select("client_id, handled_at, signal_count"),
   ]);
-  type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
+  type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; source: "call" | "chat"; created_at: string; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
   const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).map((a) => ({
     id: a.id,
     clientId: a.client_id,
     name: a.clients?.name ?? "",
     text: a.text,
     why: a.why,
-    callDay: a.call_notes ? relDay(istDay(a.call_notes.call_at), today) : null,
+    callDay: a.call_notes ? relDay(istDay(a.call_notes.call_at), today) : a.source === "chat" ? relDay(istDay(a.created_at), today) : null,
+    source: a.source ?? "call",
     status: a.status,
     chatId: a.ai_chat_id,
   }));
@@ -226,7 +227,7 @@ export default async function TodayPage() {
     { label: "Videos", done: reviewed ?? 0, left: videos ?? 0 },
     { label: "Chats", done: repliedTo.size, left: unread.length },
     { label: "Onboarding", done: 0, left: yourMove.filter((y) => y.you).length },
-    { label: "Call actions", done: actionsDone ?? 0, left: actionItems.length },
+    { label: "Call & chat actions", done: actionsDone ?? 0, left: actionItems.length },
   ];
 
   const nothing = !upcoming.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length;
@@ -296,13 +297,18 @@ export default async function TodayPage() {
           </Section>
         )}
 
-        {actionItems.length > 0 && (
-          <Section title="From your calls" count={actionItems.filter((a) => a.status === "open").length}>
-            <li className="list-none">
-              <ActionItems items={actionItems} />
-            </li>
-          </Section>
-        )}
+        {(["call", "chat"] as const).map((src) => {
+          const list = actionItems.filter((a) => a.source === src);
+          return (
+            list.length > 0 && (
+              <Section key={src} title={src === "call" ? "From your calls" : "From your chats"} count={list.filter((a) => a.status === "open").length}>
+                <li className="list-none">
+                  <ActionItems items={list} />
+                </li>
+              </Section>
+            )
+          );
+        })}
 
         {noteList.length > 0 && (
           <Section title="Notes to send" count={noteList.length}>

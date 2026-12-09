@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 export const maxDuration = 300;
 
-type Item = { id: string; client_id: string; text: string; why: string | null; status: string; clients: { name: string } | null; call_notes: { call_at: string } | null };
+type Item = { id: string; client_id: string; text: string; why: string | null; status: string; source: string; clients: { name: string } | null; call_notes: { call_at: string } | null };
 
 export async function POST(req: Request) {
   const viewer = await getViewer();
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
 
   const { data, error } = await admin
     .from("coach_action_items")
-    .select("id, client_id, text, why, status, clients ( name ), call_notes ( call_at )")
+    .select("id, client_id, text, why, status, source, clients ( name ), call_notes ( call_at )")
     .in("id", clean)
     .neq("status", "done");
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
@@ -41,8 +41,11 @@ export async function POST(req: Request) {
       const when = items[0].call_notes?.call_at
         ? new Date(items[0].call_notes.call_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
         : null;
+      const fromChat = items.every((i) => i.source === "chat");
       const text = [
-        `Please do these action items for ${name}${when ? ` from my call on ${when}` : ""} (the call notes are in client_details):`,
+        fromChat
+          ? `Please do these action items for ${name}, from their recent chats (the in-app chat and the WhatsApp coach notes; the notes are in client_details):`
+          : `Please do these action items for ${name}${when ? ` from my call on ${when}` : ""} (the call notes are in client_details):`,
         ...items.map((i, n) => `${n + 1}. ${i.text}${i.why ? ` (${i.why})` : ""}`),
         "",
         "Do what your tools allow without asking me first. For anything you can't do, tell me in one line what I need to do. Then list what you changed.",

@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { markActionItemsDone } from "@/app/actions/action-items";
 
-// Today: Chirag's action items from call notes. Tick any, then "Done" or
+// Today: Chirag's action items from call notes and chats (one list each). Tick any, then "Done" or
 // "Ask AI to do them" (one Ask AI chat per client).
 
-export type ActionItem = { id: string; clientId: string; name: string; text: string; why: string | null; callDay: string | null; status: "open" | "with_ai"; chatId: string | null };
+export type ActionItem = { id: string; clientId: string; name: string; text: string; why: string | null; callDay: string | null; source: "call" | "chat"; status: "open" | "with_ai"; chatId: string | null };
 
 type AiResult = { clientId: string; name: string; chatId: string | null; answer: string | null; error: string | null };
 
@@ -79,10 +79,10 @@ export default function ActionItems({ items }: { items: ActionItem[] }) {
                 {i.text}
               </p>
               <p className="mt-0.5 text-xs text-muted">
-                <Link href={`/coach/clients/${i.clientId}?tab=profile&view=notes`} className="font-medium text-navy">
+                <Link href={i.source === "chat" ? `/coach/clients/${i.clientId}` : `/coach/clients/${i.clientId}?tab=profile&view=notes`} className="font-medium text-navy">
                   {i.name}
                 </Link>
-                {i.callDay ? ` · call ${i.callDay}` : ""}
+                {i.callDay ? ` · ${i.source === "chat" ? "chat" : "call"} ${i.callDay}` : ""}
                 {i.why ? ` · ${i.why}` : ""}
                 {i.status === "with_ai" && i.chatId && (
                   <>
