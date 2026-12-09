@@ -11,17 +11,34 @@ export default function JoinForm() {
   const [f, setF] = useState<Record<string, string>>({ name: "", email: "", phone: "", age: "", profession: "", city: "", goals: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<null | { again?: boolean }>(null);
+  const [done, setDone] = useState<null | { ok?: boolean; again?: boolean; id?: string; position?: number; estimate?: string | null }>(null);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   if (done)
     return (
       <div className="rounded-2xl border border-done/40 bg-done-tint p-5">
         <p className="font-semibold text-ink">You&apos;re on the waitlist ✓</p>
-        <p className="mt-1 text-sm text-ink/80">
-          {done.again ? "I've updated your details; your place in the queue hasn't changed." : "Thanks! I'll message you on WhatsApp when a spot opens."} Keep an eye out
-          for a message from Chirag.
+        {done.position && (
+          <>
+            <p className="mt-3 text-3xl font-bold text-ink">#{done.position}</p>
+            <p className="text-sm text-ink/80">your place in the queue</p>
+            {done.estimate && (
+              <p className="mt-2 text-sm text-ink/80">
+                Rough wait: <b>{done.estimate}</b>. It&apos;s an estimate, not a promise: places open as clients finish or move on.
+              </p>
+            )}
+          </>
+        )}
+        <p className="mt-3 text-sm text-ink/80">
+          {done.again ? "I've updated your details; your place in the queue hasn't changed." : "Thanks! I'll message you on WhatsApp when it's your turn."} You&apos;ll then have 48 hours to
+          sign in to the app. After that the place goes to the next person, and you&apos;d need to join the waitlist again.
         </p>
+        {done.id && (
+          <p className="mt-3 text-sm">
+            <a className="font-medium text-navy underline underline-offset-2" href={`/join/place/${done.id}`}>Check my place any time</a>
+            <span className="text-muted"> (we&apos;ve also emailed you this link)</span>
+          </p>
+        )}
       </div>
     );
 

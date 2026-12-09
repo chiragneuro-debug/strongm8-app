@@ -3,11 +3,13 @@ import { Card, PageHeader, SectionTitle } from "@/components/ui";
 import { COUNTS_FOR_CAPACITY } from "@/lib/status";
 import { CAPACITY, capacityCheck } from "@/lib/capacity";
 import CapacityCard from "@/components/coach/capacity-card";
-import { LeadActions } from "@/components/coach/waitlist-actions";
+import { LeadActions, WaitlistSettings } from "@/components/coach/waitlist-actions";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { INVITE_HOURS, waitlistSettings } from "@/lib/waitlist-queue";
 
 export const dynamic = "force-dynamic";
 
-type Lead = { id: string; name: string; email: string; phone: string | null; age: number | null; profession: string | null; city: string | null; goals: string | null; source: string | null; status: string; created_at: string; decided_at: string | null; client_id: string | null };
+type Lead = { id: string; name: string; email: string; phone: string | null; age: number | null; profession: string | null; city: string | null; goals: string | null; source: string | null; status: string; created_at: string; decided_at: string | null; client_id: string | null; invited_at: string | null; invite_expires_at: string | null; signed_up_at: string | null };
 
 const ago = (iso: string) => {
   const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
@@ -23,7 +25,19 @@ export default async function WaitlistPage() {
   ]);
   const all = (leads ?? []) as Lead[];
   const waiting = all.filter((l) => l.status === "new");
-  const approved = all.filter((l) => l.status === "approved").sort((a, b) => (b.decided_at ?? "").localeCompare(a.decided_at ?? "")).slice(0, 15);
+  const nowMs = Date.now();
+  // Approved, not signed in, and the window hasn't ended (or hasn't started yet)
+  const openInv = all.filter((l) => l.status === "approved" && !l.signed_up_at && (!l.invite_expires_at || Date.parse(l.invite_expires_at) > nowMs));
+  const admin = createAdminClient();
+  const settings = admin ? await waitlistSettings(admin) : { max_open_invites: 1, days_per_spot: null };
+  const blocked = openInv.length >= settings.max_open_invites
+    ? `${openInv.map((l) => l.name).join(" and ")} ${openInv.length === 1 ? "has" : "have"} an open invite. You can approve the next person once ${openInv.length === 1 ? "they sign" : "they've signed"} up or the window closes.`
+    : null;
+  const left = (iso: string) => {
+    const h = Math.max(0, (Date.parse(iso) - nowMs) / 3600000);
+    return h >= 1 ? `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m left` : `${Math.max(1, Math.round(h * 60))} min left`;
+  };
+  const approved = all.filter((l) => ["approved", "expired"].includes(l.status) && !openInv.includes(l)).sort((a, b) => (b.decided_at ?? "").localeCompare(a.decided_at ?? "")).slice(0, 15);
   const statusOf = new Map(((clients ?? []) as { id: string; status: string }[]).map((c) => [c.id, c.status]));
   const active = (clients ?? []).filter((c) => c.status === "active").length;
   const joining = (clients ?? []).filter((c) => COUNTS_FOR_CAPACITY.includes(c.status) && c.status !== "active").length;
@@ -46,8 +60,34 @@ export default async function WaitlistPage() {
       </div>
       <p className="mb-4 text-sm text-muted">
         Sign-up page: <a className="font-medium text-navy" href="/join" target="_blank">app.strongm8.com/join</a> (link your website&apos;s waitlist button here).
-        Approving lets them sign in with that email and opens WhatsApp with the invite for you to send.
+        Approving lets them sign in with that email and opens WhatsApp with the invite for you to send. Once you tap “I&apos;ve sent it”, they have {INVITE_HOURS} hours to sign in. You&apos;ll be
+        notified when they do, or when the window closes, and can approve the next person.
       </p>
+      <Card className="mb-4">
+        <SectionTitle>Invites</SectionTitle>
+        <WaitlistSettings maxOpen={settings.max_open_invites} daysPerSpot={settings.days_per_spot} />
+      </Card>
+
+      {openInv.length > 0 && (
+        <Card className="mb-4">
+          <SectionTitle aside={<span className="text-xs text-muted">{openInv.length} of {settings.max_open_invites} open</span>}>Open invites</SectionTitle>
+          <ul className="divide-y divide-line">
+            {openInv.map((l) => (
+              <li key={l.id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">{l.name}</p>
+                  <p className="text-sm text-muted">
+                    {l.invited_at && l.invite_expires_at
+                      ? `Invited ${ago(l.invited_at)} · ${left(l.invite_expires_at)} to sign in`
+                      : "Approved: send the WhatsApp, then tap “I've sent it” to start their 48 hours"}
+                  </p>
+                </div>
+                <LeadActions id={l.id} mode="approved" sent={!!l.invited_at} running={!!l.invite_expires_at} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card className="mb-4">
         <SectionTitle aside={<span className="text-xs text-muted">{waiting.length} waiting</span>}>Waiting</SectionTitle>
@@ -67,7 +107,7 @@ export default async function WaitlistPage() {
                   <p className="text-sm text-muted">{l.email}{l.phone ? ` · ${l.phone}` : ""}</p>
                   {l.goals && <p className="mt-1 text-sm text-ink">“{l.goals}”</p>}
                 </div>
-                <LeadActions id={l.id} mode="new" />
+                <LeadActions id={l.id} mode="new" blocked={blocked} skipped={i} free={free} />
               </li>
             ))}
           </ol>
@@ -80,12 +120,12 @@ export default async function WaitlistPage() {
           <ul className="divide-y divide-line">
             {approved.map((l) => {
               const st = l.client_id ? statusOf.get(l.client_id) : null;
+              const what = l.status === "expired" ? "window closed without signing in" : l.signed_up_at && st === "waitlisted" ? "signed in, hasn't paid yet" : st ?? "–";
               return (
                 <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                   <span>
-                    <b className="text-ink">{l.name}</b> <span className="text-muted">· approved {l.decided_at ? ago(l.decided_at) : ""} · {st === "waitlisted" ? "invited, not paid yet" : st ?? "–"}</span>
+                    <b className="text-ink">{l.name}</b> <span className="text-muted">· approved {l.decided_at ? ago(l.decided_at) : ""} · {what}</span>
                   </span>
-                  {st === "waitlisted" && <LeadActions id={l.id} mode="approved" />}
                 </li>
               );
             })}

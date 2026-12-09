@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Logo from "@/components/brand/logo";
 import SignOutButton from "@/components/sign-out-button";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // Signed in, but this email isn't on a client or coach record (yet).
 export default async function WelcomePage() {
@@ -15,6 +16,30 @@ export default async function WelcomePage() {
   const { data: role } = await supabase.rpc("link_account");
   if (role === "coach") redirect("/coach");
   if (role === "client") redirect("/today");
+
+  // Invited, but the 48 hours ran out before they signed in
+  const admin = createAdminClient();
+  const { data: last } = admin && user.email
+    ? await admin.from("waitlist_leads").select("status, invite_expires_at, signed_up_at").ilike("email", user.email).order("created_at", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const closed = !!last && !last.signed_up_at && (last.status === "expired" || (last.status === "approved" && !!last.invite_expires_at && Date.parse(last.invite_expires_at as string) < Date.now()));
+  if (closed)
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center px-4">
+        <div className="w-full max-w-sm rounded-2xl border border-line bg-white p-6 text-center">
+          <Logo />
+          <p className="mt-4 font-medium text-ink">The sign-up window has closed</p>
+          <p className="mt-2 text-sm text-muted">
+            Your 48 hours to sign in with <span className="text-ink">{user.email}</span> ran out, so the place went to the next person. Please join the waitlist again and I&apos;ll message you when
+            it&apos;s your turn.
+          </p>
+          <a href="/join" className="mt-4 inline-block rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white">Join the waitlist again</a>
+          <div className="mt-6">
+            <SignOutButton />
+          </div>
+        </div>
+      </main>
+    );
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center px-4">

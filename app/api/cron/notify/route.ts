@@ -6,6 +6,7 @@ import { razorpayConfigured } from "@/lib/razorpay";
 import { notifyCheckin, type CheckinRow } from "@/lib/checkin-notify";
 import { billingState, tidyClient } from "@/lib/billing";
 import { onboardingReminders } from "@/lib/onboarding-deadline";
+import { inviteWindows } from "@/lib/invite-window";
 import { syncCallNotes } from "@/lib/call-notes";
 import { extractCallActions } from "@/lib/call-actions";
 import { aiConfigured } from "@/lib/ai/claude";
@@ -345,6 +346,13 @@ export async function GET(req: Request) {
     out.reminders += await onboardingReminders(admin);
   } catch (e) {
     out.errors.push(`onboarding: ${(e as Error).message}`);
+  }
+
+  // 7b. The 48-hour sign-up window for approved waitlist leads
+  try {
+    out.reminders += await inviteWindows(admin);
+  } catch (e) {
+    out.errors.push(`invite windows: ${(e as Error).message}`);
   }
 
   // -------------------------------------------------------------------------
