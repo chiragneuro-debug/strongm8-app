@@ -34,4 +34,7 @@ export const MSG_COLS = "id, client_id, sender, body, media_upload_id, reply_to_
 export const MEDIA_COLS =
   "id, client_id, kind, storage_path, mime_type, size_bytes, duration_seconds, caption, set_number, exercise_prescription_id, pose, taken_on, reviewed_at, form_verdict, form_note, form_week, created_at";
 
+/** Fired in the browser when the client has read their chat, to clear the tab badge. */
+export const CHAT_READ_EVENT = "strongm8:chat-read";
+
 export type NotificationSettings = { messages: boolean; new_week: boolean; reminders: boolean; email: boolean; reminder_hour: number };

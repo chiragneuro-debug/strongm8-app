@@ -26,6 +26,7 @@ export default function SignOutButton({ className }: { className?: string }) {
     try {
       navigator.serviceWorker?.controller?.postMessage({ type: "clear" });
       localStorage.removeItem("sm8-outbox-v1");
+      localStorage.removeItem("signed-links:v1");
       clearAllDrafts();
     } catch {
       /* ignore */

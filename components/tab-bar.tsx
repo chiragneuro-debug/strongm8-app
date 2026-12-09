@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { CHAT_READ_EVENT } from "@/lib/chat";
 import {
   ChatIcon, ClientsIcon, InboxIcon, MeIcon, PlanIcon, ProgramsIcon, ProgressIcon, TodayIcon, CalendarIcon, PaymentsIcon,
   HomeIcon, MoreIcon, WaitlistIcon, FeedbackIcon, AiIcon, BellIcon, LibraryIcon, FinancesIcon,
@@ -36,8 +38,18 @@ function isActive(pathname: string, tab: Tab) {
 }
 
 // Fixed bottom tab bar (phone). Pass `wide` to also show as a top bar on desktop.
-export default function TabBar({ tabs }: { tabs: Tab[] }) {
+// badgeAt: when the server counted the badges. The chat badge hides on the
+// Chat screen, and after the chat is read until a newer count arrives.
+export default function TabBar({ tabs, badgeAt }: { tabs: Tab[]; badgeAt?: number }) {
   const pathname = usePathname();
+  const [chatRead, setChatRead] = useState(false);
+  // A fresh count from the server replaces "read"
+  useEffect(() => setChatRead(false), [badgeAt]);
+  useEffect(() => {
+    const onRead = () => setChatRead(true);
+    window.addEventListener(CHAT_READ_EVENT, onRead);
+    return () => window.removeEventListener(CHAT_READ_EVENT, onRead);
+  }, []);
   return (
     <nav
       aria-label="Main"
@@ -47,6 +59,7 @@ export default function TabBar({ tabs }: { tabs: Tab[] }) {
         {tabs.map((tab) => {
           const Icon = ICONS[tab.icon];
           const active = isActive(pathname, tab);
+          const badge = tab.href === "/chat" && badgeAt != null && (active || chatRead) ? 0 : tab.badge;
           return (
             <li key={tab.href} className="flex-1">
               <Link
@@ -58,9 +71,9 @@ export default function TabBar({ tabs }: { tabs: Tab[] }) {
               >
                 <span className="relative">
                   <Icon className="h-6 w-6" />
-                  {!!tab.badge && (
+                  {!!badge && (
                     <span className="absolute -right-2 -top-1 min-w-[1.1rem] rounded-full bg-amber px-1 text-center text-[10px] font-bold leading-[1.1rem] text-white">
-                      {tab.badge > 9 ? "9+" : tab.badge}
+                      {badge > 9 ? "9+" : badge}
                     </span>
                   )}
                 </span>

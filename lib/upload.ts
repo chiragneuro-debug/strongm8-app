@@ -268,14 +268,59 @@ export async function uploadFile(
 }
 
 /** Signed links (1 hour) for showing private media. */
-export async function signedUrls(paths: string[]) {
+// Signed links are kept on the device and reused, so photos and videos come
+// from the browser's cache instead of downloading again on every visit (a new
+// link is a new address to the browser). Links last a day and are reused
+// while at least two hours remain.
+const LINK_SECONDS = 24 * 3600;
+const LINK_REUSE_MS = 2 * 3600 * 1000;
+const LINK_STORE = "signed-links:v1";
+type LinkStore = Record<string, { url: string; exp: number }>;
+function readLinks(): LinkStore {
+  try {
+    return JSON.parse(localStorage.getItem(LINK_STORE) ?? "{}") as LinkStore;
+  } catch {
+    return {};
+  }
+}
+function writeLinks(store: LinkStore) {
+  const now = Date.now();
+  const kept = Object.fromEntries(Object.entries(store).filter(([, v]) => v.exp - now > LINK_REUSE_MS));
+  try {
+    localStorage.setItem(LINK_STORE, JSON.stringify(kept));
+  } catch {
+    // Storage full or blocked: links still work, just aren't reused
+  }
+}
+
+/** Links already on the device for these paths (no network). */
+export function cachedSignedUrls(paths: string[]) {
+  const store = readLinks();
+  const now = Date.now();
   const out: Record<string, string> = {};
+  for (const p of paths) {
+    const hit = store[p];
+    if (hit && hit.exp - now > LINK_REUSE_MS) out[p] = hit.url;
+  }
+  return out;
+}
+
+export async function signedUrls(paths: string[]) {
   const unique = Array.from(new Set(paths.filter(Boolean)));
-  if (!unique.length) return out;
+  const out: Record<string, string> = cachedSignedUrls(unique);
+  const need = unique.filter((p) => !(p in out));
+  if (!need.length) return out;
   const sb = createClient();
-  const { data } = await sb.storage.from(BUCKET).createSignedUrls(unique, 3600);
-  for (const d of data ?? []) if (d.signedUrl && d.path) out[d.path] = d.signedUrl;
+  const { data } = await sb.storage.from(BUCKET).createSignedUrls(need, LINK_SECONDS);
+  const store = readLinks();
+  const exp = Date.now() + LINK_SECONDS * 1000;
+  for (const d of data ?? [])
+    if (d.signedUrl && d.path) {
+      out[d.path] = d.signedUrl;
+      store[d.path] = { url: d.signedUrl, exp };
+    }
+  writeLinks(store);
   // "" = couldn't be fetched (deleted or never finished uploading): shown as such, not retried
-  for (const p of unique) if (!(p in out)) out[p] = "";
+  for (const p of need) if (!(p in out)) out[p] = "";
   return out;
 }

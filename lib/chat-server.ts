@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
 
 export const COACH_NAME = process.env.NEXT_PUBLIC_COACH_NAME ?? "Chirag";
-const PAGE = 100;
+// Enough to fill a couple of screens; older ones load on "Show earlier messages"
+const PAGE = 40;
 
 /** The newest messages of one thread, oldest first, plus the media they show. */
 export async function loadThread(clientId: string, focusMediaId?: string) {

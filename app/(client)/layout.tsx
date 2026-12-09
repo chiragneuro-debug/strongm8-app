@@ -69,7 +69,7 @@ export default async function ClientLayout({ children }: { children: React.React
       <UploadBar clientId={client.id} />
       <AppRefresh />
       {!onboarding && <SessionDock />}
-      <TabBar tabs={tabs} />
+      <TabBar tabs={tabs} badgeAt={Date.now()} />
       <Suspense fallback={null}>
         <TourGate live={!onboarding && tourOn(client.name)} firstName={client.name.trim().split(/\s+/)[0]} />
       </Suspense>

@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
+import { CHAT_READ_EVENT, MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow } from "@/lib/chat";
 import { markThreadRead, registerUpload, retagVideo, sendMessage, setFormReview, setReviewed, videoTagOptions, type TagOption } from "@/app/actions/chat";
-import { isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
+import { cachedSignedUrls, isVideo, shrinkPhoto, signedUrls, tooBig, tooLong, uploadFile, videoDuration, VIDEO_LIMIT_TEXT } from "@/lib/upload";
 import AutoTextarea from "@/components/auto-textarea";
 import { readDraft, writeDraft } from "@/lib/draft-store";
 
@@ -60,6 +60,13 @@ export default function ChatThread({
   const abort = useRef<AbortController | null>(null);
   const sb = useMemo(() => createClient(), []);
 
+  // Links already on this device show straight away, before the first paint
+  useLayoutEffect(() => {
+    const hit = cachedSignedUrls(initialMedia.map((m) => m.storage_path));
+    if (Object.keys(hit).length) setUrls((prev) => ({ ...hit, ...prev }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Signed links for any media we don't have a link for yet
   useEffect(() => {
     const missing = Object.values(media).filter((m) => !(m.storage_path in urls)).map((m) => m.storage_path);
@@ -76,8 +83,15 @@ export default function ChatThread({
     [media, sb]
   );
 
+  // The client's tab badge clears on the spot (no reload of the whole screen,
+  // which used to re-fetch the thread right after it opened). Chirag's inbox
+  // still refreshes so its unread list stays right.
   const markRead = useCallback(() => {
-    if (document.visibilityState === "visible") markThreadRead(me === "coach" ? clientId : undefined).then(() => router.refresh()).catch(() => {});
+    if (document.visibilityState !== "visible") return;
+    if (me === "client") window.dispatchEvent(new Event(CHAT_READ_EVENT));
+    markThreadRead(me === "coach" ? clientId : undefined)
+      .then(() => (me === "coach" ? router.refresh() : undefined))
+      .catch(() => {});
   }, [clientId, me, router]);
 
   // Live updates
@@ -121,9 +135,32 @@ export default function ChatThread({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Scroll: to the focused video once, otherwise to the newest message
+  // Scroll: to the focused video once, otherwise stay on the newest message.
+  // Photos and videos grow once they load, so while the reader is at the
+  // bottom the thread keeps itself pinned there; scrolling up lets go.
   const focused = useRef(false);
+  const pinned = useRef(!focusMediaId);
+  const list = useRef<HTMLOListElement>(null);
+  const toBottom = () => bottom.current?.scrollIntoView({ block: "end" });
   useEffect(() => {
+    const onScroll = () => {
+      const el = document.scrollingElement ?? document.documentElement;
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (pinned.current) toBottom();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const lastId = messages[messages.length - 1]?.id;
+  useLayoutEffect(() => {
     if (focusMediaId && !focused.current) {
       const el = document.getElementById(`media-${focusMediaId}`);
       if (el) {
@@ -132,8 +169,19 @@ export default function ChatThread({
         return;
       }
     }
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, focusMediaId]);
+    // A new message at the end: show it (older ones loaded above don't move the view)
+    pinned.current = true;
+    toBottom();
+  }, [lastId, focusMediaId]);
+
+  // Keeps the message you were reading in place when older ones load above it
+  const keepFrom = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (keepFrom.current == null) return;
+    const el = document.scrollingElement ?? document.documentElement;
+    el.scrollTop += el.scrollHeight - keepFrom.current;
+    keepFrom.current = null;
+  }, [messages[0]?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadEarlier() {
     const first = messages[0]?.created_at;
@@ -141,6 +189,8 @@ export default function ChatThread({
     const { data } = await sb.from("messages").select(MSG_COLS).eq("client_id", clientId).lt("created_at", first).order("created_at", { ascending: false }).limit(50);
     const older = ((data ?? []) as MessageRow[]).reverse();
     setHasMore(older.length === 50);
+    pinned.current = false;
+    keepFrom.current = (document.scrollingElement ?? document.documentElement).scrollHeight;
     setMessages((prev) => [...older, ...prev]);
     fetchMedia(older.flatMap((m) => [m.media_upload_id ?? "", m.reply_to_media_id ?? ""]));
   }
@@ -249,7 +299,7 @@ export default function ChatThread({
   let lastDay = "";
   return (
     <div className="-mb-[3.25rem] flex min-h-[60vh] flex-col md:-mb-10">
-      <ol className="flex flex-1 flex-col gap-2 pb-4">
+      <ol ref={list} className="flex flex-1 flex-col gap-2 pb-4">
         {hasMore && (
           <li className="text-center">
             <button onClick={loadEarlier} className="text-sm font-medium text-navy">
@@ -468,8 +518,24 @@ export default function ChatThread({
   );
 }
 
+// True once the element comes within a screen or so of the view, then stays true.
+function useNear<T extends Element>() {
+  const [el, setEl] = useState<T | null>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!el || near) return;
+    if (typeof IntersectionObserver === "undefined") return setNear(true);
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNear(true), { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, near]);
+  return [setEl, near] as const;
+}
+
 export function MediaView({ m, url, className = "", big = false }: { m: MediaRow; url?: string; className?: string; big?: boolean }) {
   const video = (m.mime_type ?? "").startsWith("video/") || m.kind === "form_video";
+  // Videos far up the thread don't fetch anything until scrolled towards
+  const [nearRef, near] = useNear<HTMLDivElement>();
   if (url === "")
     return (
       <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 px-4 text-center text-xs ${className}`}>
@@ -477,6 +543,8 @@ export function MediaView({ m, url, className = "", big = false }: { m: MediaRow
       </div>
     );
   if (!url) return <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 text-xs ${className}`}>Loading…</div>;
+  if (video && !near)
+    return <div ref={nearRef} className={`mb-1.5 aspect-video w-64 max-w-full rounded-lg bg-black ${className}`} />;
   if (video)
     return (
       // #t=0.1 makes iPhones show the first frame instead of a black box.
@@ -495,7 +563,7 @@ export function MediaView({ m, url, className = "", big = false }: { m: MediaRow
   return (
     <a href={url} target="_blank" rel="noreferrer">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt={m.caption ?? "Photo"} className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg object-cover ${className}`} />
+      <img src={url} decoding="async" alt={m.caption ?? "Photo"} className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg object-cover ${className}`} />
     </a>
   );
 }
