@@ -84,6 +84,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         </div>
         <div className="flex shrink-0 gap-2">
           <Link href={`/coach/ai?client=${client.id}`} className="rounded-lg bg-navy-tint px-3 py-1.5 text-sm font-medium text-navy">Ask AI</Link>
+          {client.app_access !== false && <a href={`/view-as/${client.id}`} className="rounded-lg bg-navy-tint px-3 py-1.5 text-sm font-medium text-navy">View as</a>}
           <Link href={`/coach/inbox/${client.id}`} className="rounded-lg border-2 border-navy px-3 py-1.5 text-sm font-medium text-navy">Chat</Link>
         </div>
       </header>
