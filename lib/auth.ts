@@ -63,8 +63,11 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   const clientId = cookies().get(VIEW_AS_COOKIE)?.value;
   if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) return real;
   const h = headers();
-  const isPageRender = !!h.get("rsc") || h.get("sec-fetch-dest") === "document";
-  if (h.get("next-action") || !isPageRender) return real;
+  // Only the client screens are viewed as the client: coach pages, API routes and
+  // the view-as routes always see the coach, so there is no redirect loop and
+  // background requests can't write as the client.
+  const path = h.get("x-pathname") ?? "";
+  if (h.get("next-action") || path.startsWith("/coach") || path.startsWith("/api") || path.startsWith("/view-as")) return real;
   const { data: client } = await createClient()
     .from("clients")
     .select("id, name, status, phase, nutrition_phase, current_week, timezone, weight_unit, terms_version, date_of_birth, guardian_consent_version, app_first_seen_at")
