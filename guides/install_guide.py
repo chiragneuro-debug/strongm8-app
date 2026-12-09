@@ -150,8 +150,8 @@ def build(path):
     c.setFont("Helvetica-Bold", 15); c.setFillColor(NAVY); c.drawString(M, y, "On an Android phone"); y -= 22
     y = steps(c, [
         (icon_globe, "Open Chrome and go to <font color='#2B4C7E'>app.strongm8.com</font>", None),
-        (icon_dots, "Tap <i>Install</i> if it pops up, or tap the menu (three dots, top right)", None),
-        (icon_install, "Tap <i>Install app</i> (or <i>Add to Home screen</i>), then <i>Install</i>", "StrongM8 appears on your home screen and in your app list."),
+        (icon_dots, "Tap the menu (three dots, top right)", "Or tap <i>Install</i> if a bar pops up at the bottom. Type the address yourself rather than opening it from a WhatsApp link."),
+        (icon_install, "Tap <i>Add to Home screen</i> (or <i>Install app</i>), then tap <i>Install</i> in the box that opens", "Choose <i>Install</i>, not <i>Create shortcut</i>. StrongM8 then appears on your home screen and in your app list."),
         (icon_bell, "Open StrongM8 and allow notifications when asked", None),
     ], y)
     y -= 16
