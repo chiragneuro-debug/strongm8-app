@@ -8,7 +8,7 @@ import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 // `signals` need Chirag this week; `later` (retests) can wait and only show on
 // the client's own page.
 
-export type PushFlag = { clientId: string; name: string; signals: string[]; later: string[] };
+export type PushFlag = { clientId: string; name: string; signals: string[]; later: string[]; /** set when flagged for not logging: days since last log (null = never logged) */ quiet?: { days: number | null } };
 
 const day = (iso: string) => iso.slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -60,13 +60,14 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
   const out: PushFlag[] = [];
   for (const c of list) {
     const signals: string[] = [];
+    let quiet: PushFlag["quiet"];
     // 1. Logging gap
     const l = last.get(c.id);
     if (!l) {
-      if (c.start_date && c.start_date < today) signals.push("Nothing logged yet");
+      if (c.start_date && c.start_date < today) { signals.push("Nothing logged yet"); quiet = { days: null }; }
     } else {
       const gap = daysBetween(l, today);
-      if (gap >= 3) signals.push(`Nothing logged for ${gap} days`);
+      if (gap >= 3) { signals.push(`Nothing logged for ${gap} days`); quiet = { days: gap }; }
     }
     if (pain.has(c.id)) signals.push(pain.get(c.id)!);
     // 2. Falling check-in scores (performance, sleep, energy) over the last 3 check-ins
@@ -95,7 +96,7 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     const later: string[] = [];
     if (rt?.retest_due_on && rt.retest_due_on < today) later.push(`Fitness retest due since ${niceDate(rt.retest_due_on)}`);
 
-    if (signals.length || later.length) out.push({ clientId: c.id, name: c.name, signals, later });
+    if (signals.length || later.length) out.push({ clientId: c.id, name: c.name, signals, later, quiet });
   }
   // Onboarding: no step forward for a week (the Dhruv Khanna case)
   const { data: joining } = await sb

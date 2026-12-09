@@ -10,7 +10,10 @@ import { Pill } from "@/components/ui";
 import WorkProgress, { type WorkPart } from "@/components/coach/work-progress";
 import { CAPACITY } from "@/lib/capacity";
 import { addDays, daysBetween, deadlineFor, fmtDay } from "@/lib/onboarding-deadline";
-import PushRow from "@/components/coach/push-row";
+import PushRow, { type NudgeInfo } from "@/components/coach/push-row";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { hasPush, settingsFor } from "@/lib/notify";
+import { waNumber } from "@/lib/wa";
 import ActionItems, { type ActionItem } from "@/components/coach/action-items";
 
 export const dynamic = "force-dynamic";
@@ -176,6 +179,26 @@ export default async function TodayPage() {
     const fresh = Date.now() - Date.parse(h.handled_at) < 7 * 86400000;
     return f.signals.length > 0 && !(fresh && f.signals.length <= h.signal_count);
   });
+  // Quiet clients: can Chirag message them in the app (notifications on), or only on WhatsApp?
+  const nudges = new Map<string, NudgeInfo>();
+  const quiet = urgent.filter((f) => f.quiet);
+  if (quiet.length) {
+    const admin = createAdminClient();
+    const { data: qc } = await sb.from("clients").select("id, phone, auth_user_id").in("id", quiet.map((f) => f.clientId));
+    const rows = (qc ?? []) as { id: string; phone: string | null; auth_user_id: string | null }[];
+    const uids = rows.map((r) => r.auth_user_id).filter((u): u is string => !!u);
+    const settings = admin && uids.length ? await settingsFor(admin, uids) : null;
+    for (const r of rows) {
+      const f = quiet.find((q) => q.clientId === r.id)!;
+      const inApp = !!(admin && r.auth_user_id && settings?.get(r.auth_user_id)?.messages && (await hasPush(admin, r.auth_user_id)));
+      const first = f.name.trim().split(/\s+/)[0];
+      const days = f.quiet!.days;
+      const draft = days == null
+        ? `Hey ${first}, I noticed you haven't logged anything in the app yet. Is everything okay?`
+        : `Hey ${first}, I noticed that you haven't logged anything in the app for ${days} days. Is everything okay?`;
+      nudges.set(r.id, { draft, inApp, wa: waNumber(r.phone) });
+    }
+  }
   const status = (counts ?? []) as { status: string }[];
   const active = status.filter((c) => c.status === "active").length;
   const onboardingCount = status.filter((c) => isOnboarding(c.status) && c.status !== "waitlisted").length;
@@ -315,7 +338,7 @@ export default async function TodayPage() {
         {urgent.length > 0 && (
           <Section title="Needs a push" count={urgent.length}>
             {urgent.map((f) => (
-              <PushRow key={f.clientId} clientId={f.clientId} name={f.name} signals={f.signals} />
+              <PushRow key={f.clientId} clientId={f.clientId} name={f.name} signals={f.signals} nudge={nudges.get(f.clientId)} />
             ))}
           </Section>
         )}
