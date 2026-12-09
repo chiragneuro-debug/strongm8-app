@@ -92,7 +92,7 @@ export function WaitlistSettings({ maxOpen, daysPerSpot }: { maxOpen: number; da
       <label className="text-muted">Invites open at once<br /><input className={field} inputMode="numeric" value={open} onChange={(e) => setOpen(e.target.value.replace(/\D/g, ""))} /></label>
       <label className="text-muted">Days per spot, for the wait estimate<br /><input className={field} inputMode="decimal" placeholder="auto" value={days} onChange={(e) => setDays(e.target.value.replace(/[^\d.]/g, ""))} /></label>
       <button disabled={busy} className="rounded-lg border border-line px-3 py-1.5 text-ink disabled:opacity-50">Save</button>
-      <p className="basis-full text-xs text-muted">The estimate uses how often people actually signed in over the last 60 days. Until 3 have, it uses your “days per spot” number; with neither, none is shown.</p>
+      <p className="basis-full text-xs text-muted">The estimate uses how often people actually paid the onboarding fee over the last 60 days. Until 3 have, it uses your “days per spot” number; with neither, none is shown.</p>
     </form>
   );
 }

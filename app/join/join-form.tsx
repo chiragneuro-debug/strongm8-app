@@ -31,7 +31,7 @@ export default function JoinForm() {
         )}
         <p className="mt-3 text-sm text-ink/80">
           {done.again ? "I've updated your details; your place in the queue hasn't changed." : "Thanks! I'll message you on WhatsApp when it's your turn."} You&apos;ll then have 48 hours to
-          sign in to the app. After that the place goes to the next person, and you&apos;d need to join the waitlist again.
+          sign in to the app and pay the onboarding fee. After that the place goes to the next person, and you&apos;d need to join the waitlist again.
         </p>
         {done.id && (
           <p className="mt-3 text-sm">

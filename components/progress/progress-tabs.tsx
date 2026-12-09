@@ -1,8 +1,9 @@
 import Link from "next/link";
 
-export default function ProgressTabs({ active }: { active: "week" | "profile" }) {
+export default function ProgressTabs({ active }: { active: "week" | "history" | "profile" }) {
   const tabs = [
     ["week", "This week", "/progress"],
+    ["history", "History", "/progress/history"],
     ["profile", "My profile", "/progress/profile"],
   ] as const;
   return (

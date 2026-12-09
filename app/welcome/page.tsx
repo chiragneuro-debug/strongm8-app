@@ -30,7 +30,7 @@ export default async function WelcomePage() {
           <Logo />
           <p className="mt-4 font-medium text-ink">The sign-up window has closed</p>
           <p className="mt-2 text-sm text-muted">
-            Your 48 hours to sign in with <span className="text-ink">{user.email}</span> ran out, so the place went to the next person. Please join the waitlist again and I&apos;ll message you when
+            Your 48 hours to sign in and pay the onboarding fee with <span className="text-ink">{user.email}</span> ran out, so the place went to the next person. Please join the waitlist again and I&apos;ll message you when
             it&apos;s your turn.
           </p>
           <a href="/join" className="mt-4 inline-block rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white">Join the waitlist again</a>

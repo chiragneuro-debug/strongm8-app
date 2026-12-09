@@ -17,7 +17,7 @@ export async function waitlistSettings(admin: Admin): Promise<Settings> {
   return { max_open_invites: data?.max_open_invites ?? 1, days_per_spot: data?.days_per_spot != null ? Number(data.days_per_spot) : null };
 }
 
-/** Approved, not signed in yet, and the window hasn't ended (or hasn't started: the invite isn't marked sent). */
+/** Approved, onboarding fee not paid yet, and the window hasn't ended (or hasn't started: the invite isn't marked sent). */
 export async function openInvites(admin: Admin) {
   const { data } = await admin
     .from("waitlist_leads")
@@ -39,7 +39,7 @@ export async function positionOf(admin: Admin, createdAt: string) {
 
 /**
  * A rough wait, from how often places have actually been taken up (people who
- * signed in) in the last 60 days. With fewer than 3 of those, Chirag's own
+ * paid the onboarding fee) in the last 60 days. With fewer than 3 of those, Chirag's own
  * "days per spot" number if he's set one; otherwise no estimate at all.
  */
 export async function waitEstimate(admin: Admin, position: number, days_per_spot: number | null): Promise<{ text: string; basis: "history" | "set" } | null> {

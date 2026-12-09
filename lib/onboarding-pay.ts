@@ -17,5 +17,7 @@ export async function recordOnboardingFee(admin: Admin, clientId: string, p: Pic
     { client_id: clientId, fee_paid_at: now, fee_amount_minor: p.amount, fee_currency: p.currency, fee_payment_id: p.id, updated_at: now },
     { onConflict: "client_id" }
   );
+  // A waitlist invite is taken up once the fee is paid: this closes the 48-hour window
+  await admin.from("waitlist_leads").update({ signed_up_at: now }).eq("client_id", clientId).eq("status", "approved").is("signed_up_at", null);
   await advance(admin, clientId);
 }

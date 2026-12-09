@@ -12,10 +12,12 @@ type Lead = {
 /**
  * From the 15-minute cron: the 48-hour sign-up window.
  *  - 24 hours left: one email to the person.
- *  - Window over with no sign-in: the place is released (lead 'expired', the
- *    client record switched off), the person is emailed that they can rejoin,
- *    and Chirag is told he can approve the next person.
- *  - Signed in: Chirag is told he can approve the next person straight away.
+ *  - Window over and the onboarding fee not paid: the place is released (lead
+ *    'expired', the client record switched off, so even a signed-in person is
+ *    treated as having no account), the person is emailed that they can
+ *    rejoin, and Chirag is told he can approve the next person.
+ *  - Fee paid (signed_up_at is set when it is): Chirag is told he can approve
+ *    the next person straight away.
  */
 export async function inviteWindows(admin: Admin) {
   const { data } = await admin
@@ -37,7 +39,7 @@ export async function inviteWindows(admin: Admin) {
   for (const l of leads) {
     const first = l.name.trim().split(/\s+/)[0];
     if (l.signed_up_at) {
-      await tellCoach(`${l.name} signed up`, next, l.id);
+      await tellCoach(`${l.name} paid the onboarding fee`, next, l.id);
       await admin.from("waitlist_leads").update({ outcome_notified_at: new Date().toISOString() }).eq("id", l.id);
       n++;
       continue;
@@ -46,22 +48,23 @@ export async function inviteWindows(admin: Admin) {
     const msLeft = Date.parse(l.invite_expires_at) - now;
     if (msLeft <= 0) {
       // Release the place. Only a record that never signed in is switched off.
-      await admin.from("waitlist_leads").update({ status: "expired", expired_at: new Date().toISOString(), outcome_notified_at: new Date().toISOString() }).eq("id", l.id).is("signed_up_at", null);
-      if (l.client_id) await admin.from("clients").update({ status: "cancelled", app_access: false }).eq("id", l.client_id).is("auth_user_id", null).eq("status", "waitlisted");
+      const { data: released } = await admin.from("waitlist_leads").update({ status: "expired", expired_at: new Date().toISOString(), outcome_notified_at: new Date().toISOString() }).eq("id", l.id).is("signed_up_at", null).select("id");
+      if (!released?.length) continue; // they paid a moment ago
+      if (l.client_id) await admin.from("clients").update({ status: "cancelled", app_access: false }).eq("id", l.client_id).eq("status", "waitlisted");
       await sendEmail(
         l.email,
         "Your StrongM8 sign-up window has closed",
-        [`Hi ${first},`, `Your ${INVITE_HOURS} hours to sign in have passed, so the place has gone to the next person on the waitlist. You're welcome to join the waitlist again.`, "Chirag"],
+        [`Hi ${first},`, `Your ${INVITE_HOURS} hours to sign in and pay the onboarding fee have passed, so the place has gone to the next person on the waitlist. You're welcome to join the waitlist again.`, "Chirag"],
         "/join",
         "Join the waitlist again"
       ).catch(() => false);
-      await tellCoach(`${l.name}'s sign-up window closed`, `They didn't sign in within ${INVITE_HOURS} hours. ${next}`, l.id);
+      await tellCoach(`${l.name}'s sign-up window closed`, `They didn't pay the onboarding fee within ${INVITE_HOURS} hours. ${next}`, l.id);
       n++;
     } else if (msLeft <= REMIND_HOURS_LEFT * 3600000 && !l.invite_reminded_at) {
       const ok = await sendEmail(
         l.email,
         "Your StrongM8 place: about a day left",
-        [`Hi ${first},`, "Your place at StrongM8 is waiting. Please sign in to the app with this email within the next day to keep it. After that it goes to the next person on the waitlist.", "Chirag"],
+        [`Hi ${first},`, "Your place at StrongM8 is waiting. Please sign in to the app with this email and pay the onboarding fee within the next day to keep it. After that it goes to the next person on the waitlist.", "Chirag"],
         "/login",
         "Open StrongM8"
       ).catch(() => false);

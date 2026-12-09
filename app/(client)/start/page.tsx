@@ -49,6 +49,11 @@ export default async function StartPage() {
     // What they wrote on the waitlist form starts the goals answer
     admin.from("waitlist_leads").select("goals").eq("client_id", client.id).not("goals", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  // The 48 hours to pay the onboarding fee, from Chirag's invite
+  const { data: win } = !o.fee_paid_at && client.status === "waitlisted"
+    ? await admin.from("waitlist_leads").select("invite_expires_at").eq("client_id", client.id).eq("status", "approved").is("signed_up_at", null).not("invite_expires_at", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const msLeft = win?.invite_expires_at ? Date.parse(win.invite_expires_at as string) - Date.now() : null;
   const first = client.name.trim().split(/\s+/)[0];
   const v2 = isV2(o);
   const STAGES = v2 ? STAGES_V2 : STAGES_V1;
@@ -86,6 +91,11 @@ export default async function StartPage() {
             <p className="text-[15px] leading-relaxed text-ink/85">
               Before you commit, here&apos;s how training with me works: what to expect, the usual timeline and the fees. Take your time.
             </p>
+            {msLeft != null && msLeft > 0 && (
+              <p role="status" className="rounded-xl border border-amber/40 bg-amber/10 px-4 py-3 text-sm text-ink">
+                Your place is held for {msLeft >= 3600000 ? `${Math.floor(msLeft / 3600000)} more hour${Math.floor(msLeft / 3600000) === 1 ? "" : "s"}` : "less than an hour"}. Pay the onboarding fee below to keep it; after that it goes to the next person on the waitlist.
+              </p>
+            )}
             <OnboardingGuide open />
             <Card className="border-navy/30">
               <SectionTitle>Ready to start?</SectionTitle>

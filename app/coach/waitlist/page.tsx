@@ -26,7 +26,7 @@ export default async function WaitlistPage() {
   const all = (leads ?? []) as Lead[];
   const waiting = all.filter((l) => l.status === "new");
   const nowMs = Date.now();
-  // Approved, not signed in, and the window hasn't ended (or hasn't started yet)
+  // Approved, fee not paid, and the window hasn't ended (or hasn't started yet)
   const openInv = all.filter((l) => l.status === "approved" && !l.signed_up_at && (!l.invite_expires_at || Date.parse(l.invite_expires_at) > nowMs));
   const admin = createAdminClient();
   const settings = admin ? await waitlistSettings(admin) : { max_open_invites: 1, days_per_spot: null };
@@ -60,8 +60,8 @@ export default async function WaitlistPage() {
       </div>
       <p className="mb-4 text-sm text-muted">
         Sign-up page: <a className="font-medium text-navy" href="/join" target="_blank">app.strongm8.com/join</a> (link your website&apos;s waitlist button here).
-        Approving lets them sign in with that email and opens WhatsApp with the invite for you to send. Once you tap “I&apos;ve sent it”, they have {INVITE_HOURS} hours to sign in. You&apos;ll be
-        notified when they do, or when the window closes, and can approve the next person.
+        Approving lets them sign in with that email and opens WhatsApp with the invite for you to send. Once you tap “I&apos;ve sent it”, they have {INVITE_HOURS} hours to sign in and pay the onboarding fee. You&apos;ll be
+        notified when they pay, or when the window closes, and can approve the next person.
       </p>
       <Card className="mb-4">
         <SectionTitle>Invites</SectionTitle>
@@ -78,7 +78,7 @@ export default async function WaitlistPage() {
                   <p className="font-semibold text-ink">{l.name}</p>
                   <p className="text-sm text-muted">
                     {l.invited_at && l.invite_expires_at
-                      ? `Invited ${ago(l.invited_at)} · ${left(l.invite_expires_at)} to sign in`
+                      ? `Invited ${ago(l.invited_at)} · ${left(l.invite_expires_at)} to pay the fee`
                       : "Approved: send the WhatsApp, then tap “I've sent it” to start their 48 hours"}
                   </p>
                 </div>
@@ -120,7 +120,7 @@ export default async function WaitlistPage() {
           <ul className="divide-y divide-line">
             {approved.map((l) => {
               const st = l.client_id ? statusOf.get(l.client_id) : null;
-              const what = l.status === "expired" ? "window closed without signing in" : l.signed_up_at && st === "waitlisted" ? "signed in, hasn't paid yet" : st ?? "–";
+              const what = l.status === "expired" ? "window closed without paying" : st ?? "–";
               return (
                 <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                   <span>

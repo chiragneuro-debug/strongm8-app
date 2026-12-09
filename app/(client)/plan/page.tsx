@@ -180,6 +180,9 @@ export default async function PlanPage() {
                   >
                     {done ? `Review ${s.label}` : partial ? `Complete logging ${s.label}` : `Log ${s.label}`}
                   </Link>
+                  <Link href={`/progress/history#session-${s.order_index}`} className="mt-2 block text-center text-sm font-medium text-navy">
+                    Past weeks of this session →
+                  </Link>
                   {partial && (
                     <p className="mt-3 rounded-xl bg-amber-tint px-3 py-2 text-sm text-ink">
                       What you logged is saved. Log the rest, or mark the session complete if you skipped some on purpose.

@@ -26,23 +26,23 @@ export default async function PlacePage({ params }: { params: { id: string } }) 
         <p className="text-4xl font-bold text-ink">#{position}</p>
         <p className="text-sm text-muted">your place in the queue</p>
         {est && <p className="mt-3 text-sm text-ink/80">Rough wait: <b>{est.text}</b>. An estimate, not a promise.</p>}
-        <p className="mt-3 text-sm text-ink/80">I&apos;ll message you on WhatsApp when it&apos;s your turn. You&apos;ll then have {INVITE_HOURS} hours to sign in to the app.</p>
+        <p className="mt-3 text-sm text-ink/80">I&apos;ll message you on WhatsApp when it&apos;s your turn. You&apos;ll then have {INVITE_HOURS} hours to sign in to the app and pay the onboarding fee.</p>
       </>
     );
   } else if (lead.status === "approved" && !lead.signed_up_at && lead.invite_expires_at && Date.parse(lead.invite_expires_at as string) > Date.now()) {
     body = (
       <>
         <p className="font-semibold text-ink">It&apos;s your turn!</p>
-        <p className="mt-2 text-sm text-ink/80">Open the StrongM8 app and sign in with your email within the next {hoursLeft(lead.invite_expires_at as string)} hours to keep your place.</p>
+        <p className="mt-2 text-sm text-ink/80">Open the StrongM8 app and sign in with your email and pay the onboarding fee within the next {hoursLeft(lead.invite_expires_at as string)} hours to keep your place.</p>
       </>
     );
   } else if (lead.status === "approved") {
-    body = <p className="text-sm text-ink/80">You&apos;re in. Open the StrongM8 app and sign in with your email.</p>;
+    body = <p className="text-sm text-ink/80">You&apos;re in: your onboarding fee is paid. Open the StrongM8 app and sign in with your email.</p>;
   } else if (lead.status === "expired") {
     body = (
       <>
         <p className="font-semibold text-ink">The sign-up window has closed</p>
-        <p className="mt-2 text-sm text-ink/80">Your {INVITE_HOURS} hours ran out, so the place went to the next person. You&apos;re welcome to join the waitlist again.</p>
+        <p className="mt-2 text-sm text-ink/80">Your {INVITE_HOURS} hours to pay the onboarding fee ran out, so the place went to the next person. You&apos;re welcome to join the waitlist again.</p>
         <a href="/join" className="mt-4 inline-block rounded-xl bg-navy px-4 py-2.5 text-sm font-semibold text-white">Join the waitlist again</a>
       </>
     );

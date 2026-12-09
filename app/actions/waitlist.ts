@@ -32,9 +32,9 @@ export async function joinWaitlist(form: Record<string, string>) {
     await admin.from("waitlist_leads").update(row).eq("id", existing.id); // updated details, same place in the queue
     return { ok: true, again: true, ...(await placeFor(admin, existing.id as string, existing.created_at as string)) };
   }
-  // Invited already and the window is still open (or they're in): no second place
+  // Invited already and the window is still open (or they've paid): no second place
   if (existing && existing.status === "approved" && (existing.signed_up_at || !existing.invite_expires_at || Date.parse(existing.invite_expires_at as string) > Date.now()))
-    throw new Error(existing.signed_up_at ? "You're already signed up with StrongM8. Sign in with this email." : "You've already been invited. Open the StrongM8 app and sign in with this email.");
+    throw new Error(existing.signed_up_at ? "You're already signed up with StrongM8. Sign in with this email." : "You've already been invited. Open the StrongM8 app, sign in with this email and pay the onboarding fee to keep your place.");
   const { data: created, error } = await admin.from("waitlist_leads").insert(row).select("id, created_at").single();
   if (error || !created) throw new Error("Something went wrong. Please try again.");
   const place = await placeFor(admin, created.id as string, created.created_at as string);
@@ -45,7 +45,7 @@ export async function joinWaitlist(form: Record<string, string>) {
     [
       `Hi ${name.split(/\s+/)[0]},`,
       `You're number ${place.position} on the waitlist.${place.estimate ? ` Rough wait: ${place.estimate}. It's an estimate, not a promise: places open as clients finish or move on.` : ""}`,
-      `When it's your turn I'll message you on WhatsApp. You'll then have ${INVITE_HOURS} hours to sign in to the app; after that the place goes to the next person.`,
+      `When it's your turn I'll message you on WhatsApp. You'll then have ${INVITE_HOURS} hours to sign in to the app and pay the onboarding fee; after that the place goes to the next person.`,
       "Chirag",
     ],
     `/join/place/${created.id}`,
@@ -94,9 +94,10 @@ export async function approveLead(leadId: string) {
       .single();
     if (error) throw new Error(error.message);
     client = data;
-  } else if (client.status === "cancelled" && !client.auth_user_id) {
-    // Their last window closed before they ever signed in: switch the record back on
-    await admin.from("clients").update({ status: "waitlisted", app_access: true }).eq("id", client.id);
+  } else if (client.status === "cancelled") {
+    // Their last window closed before they paid: switch the record back on
+    const { data: lapsed } = await admin.from("waitlist_leads").select("id").eq("client_id", client.id).eq("status", "expired").limit(1);
+    if (lapsed?.length) await admin.from("clients").update({ status: "waitlisted", app_access: true }).eq("id", client.id);
   }
   await admin.from("onboarding").upsert({ client_id: client!.id }, { onConflict: "client_id", ignoreDuplicates: true });
   await admin.from("waitlist_leads").update({ status: "approved", client_id: client!.id, decided_at: new Date().toISOString() }).eq("id", leadId);
@@ -105,7 +106,7 @@ export async function approveLead(leadId: string) {
   return { whatsapp: inviteLink(lead.name as string, email, lead.phone as string | null) };
 }
 
-/** Chirag has sent the WhatsApp invite: the 48 hours start now, and they get the same invite by email. */
+/** Chirag has sent the WhatsApp invite: the 48 hours (to sign in and pay the onboarding fee) start now, and they get the same invite by email. */
 export async function markInviteSent(leadId: string) {
   const admin = await coach();
   const { data: lead } = await admin.from("waitlist_leads").select("name, email, status, signed_up_at, invited_at").eq("id", leadId).single();
@@ -121,7 +122,7 @@ export async function markInviteSent(leadId: string) {
       "Your spot at StrongM8",
       [
         `Hi ${first},`,
-        `Good news: I have a spot for you! Please sign in within ${INVITE_HOURS} hours. If you haven't by then, the place goes to the next person on the waitlist.`,
+        `Good news: I have a spot for you! Please sign in and pay the onboarding fee within ${INVITE_HOURS} hours. If that isn't done by then, the place goes to the next person on the waitlist.`,
         `Open the StrongM8 app and sign in with this email (${lead.email}). It walks you through everything: how training with me works, the onboarding fee, a short About you form, your fitness tests and booking your Start call with me. Most people start training within about a week.`,
         "Install guide (no App Store needed): https://app.strongm8.com/install-guide.pdf",
         "Chirag",
@@ -182,7 +183,7 @@ function inviteLink(name: string, email: string, phone: string | null) {
     `2. Sign in with this email: ${email}`,
     "3. The app walks you through everything: how training with me works, the onboarding fee, a short About you form, your fitness tests and booking your Start call with me. Most people start training within about a week.",
     "",
-    "Please sign in within 48 hours of this message. If you haven't by then, the place goes to the next person on the waitlist.",
+    "Please sign in and pay the onboarding fee within 48 hours of this message. If that isn't done by then, the place goes to the next person on the waitlist.",
     "",
     "If anything's unclear, just message me. Looking forward to working with you!",
   ].join("\n");
