@@ -252,9 +252,10 @@ export default function ChatThread({
     setError(null);
     const big = tooBig(file) ?? (await tooLong(file));
     if (big) return setError(big);
+    const doc = !file.type.startsWith("image/") && !isVideo(file);
     const f = isVideo(file) ? file : await shrinkPhoto(file);
     abort.current = new AbortController();
-    setUpload({ name: isVideo(f) ? "video" : "photo", progress: 0 });
+    setUpload({ name: isVideo(f) ? "video" : doc ? "document" : "photo", progress: 0 });
     try {
       const duration = isVideo(f) ? await videoDuration(f) : null;
       const { path, contentType } = await uploadFile(clientId, f, (p) => setUpload((u) => u && { ...u, progress: p }), abort.current.signal);
@@ -265,10 +266,10 @@ export default function ChatThread({
         mime: contentType,
         size: f.size,
         duration,
-        caption: text.trim() || null,
+        caption: text.trim() || (doc ? file.name : null),
       });
       setMedia((prev) => ({ ...prev, [row.id]: row }));
-      const m = await sendMessage({ clientId: me === "coach" ? clientId : undefined, body: text, mediaId: row.id });
+      const m = await sendMessage({ clientId: me === "coach" ? clientId : undefined, body: text.trim() || (doc ? file.name : text), mediaId: row.id });
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       setText("");
     } catch (e) {
@@ -375,7 +376,7 @@ export default function ChatThread({
                     </button>
                   )}
                   {md && <MediaView m={md} url={urls[md.storage_path]} big={me === "coach"} />}
-                  {m.body && (!md || m.body !== md.caption || md.kind !== "form_video") && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+                  {m.body && (!md || m.body !== md.caption || md.kind !== "form_video") && !(md && md.mime_type && !md.mime_type.startsWith("image/") && !md.mime_type.startsWith("video/") && m.body === md.caption) && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                   {md?.kind === "form_video" && (
                     <p className={`text-sm font-medium ${mine ? "text-white" : "text-ink"}`}>
                       Form video{md.caption ? `: ${md.caption}` : ""}
@@ -520,7 +521,7 @@ export default function ChatThread({
           <input
             ref={fileInput}
             type="file"
-            accept="image/*,video/*"
+            accept="image/*,video/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx,.rtf,.pages,.numbers,.key,.zip"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -576,7 +577,7 @@ export function MediaView({ m, url, className = "", big = false }: { m: MediaRow
   if (url === "")
     return (
       <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 px-4 text-center text-xs ${className}`}>
-        {video ? "Video" : "Photo"} not available. It may not have finished uploading.
+        {video ? "Video" : "File"} not available. It may not have finished uploading.
       </div>
     );
   if (!url) return <div className={`mb-1.5 flex aspect-video w-60 max-w-full items-center justify-center rounded-lg bg-black/10 text-xs ${className}`}>Loading…</div>;
@@ -596,6 +597,13 @@ export function MediaView({ m, url, className = "", big = false }: { m: MediaRow
         src={`${url}#t=0.1`}
         className={`mb-1.5 max-h-80 w-64 max-w-full rounded-lg bg-black ${big ? "md:max-h-[70vh] md:w-auto" : ""} ${className}`}
       />
+    );
+  if (!(m.mime_type ?? "").startsWith("image/") && m.mime_type)
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className={`mb-1.5 flex items-center gap-2 rounded-lg bg-black/10 px-3 py-2 text-sm font-medium underline ${className}`}>
+        <span aria-hidden>📄</span>
+        <span className="break-all">{m.caption || `Open ${(m.storage_path.split(".").pop() ?? "file").toUpperCase()} file`}</span>
+      </a>
     );
   return (
     <a href={url} target="_blank" rel="noreferrer">
