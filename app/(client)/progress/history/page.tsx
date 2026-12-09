@@ -6,7 +6,7 @@ import { fillBlankWeights } from "@/lib/blank-weight";
 import { buildHistory, type HSet, type HWeek } from "@/lib/history";
 import { Card, PageHeader } from "@/components/ui";
 import ProgressTabs from "@/components/progress/progress-tabs";
-import HistoryTable from "@/components/progress/history-table";
+import HistoryTable, { ScrollToHash } from "@/components/progress/history-table";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +66,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: { we
               </Card>
             ))}
           </div>
+          <ScrollToHash />
           {!showAll && history.totalWeeks > SHOW && (
             <Link href="/progress/history?weeks=all" className="mt-4 block text-center text-sm font-medium text-navy">
               Show all {history.totalWeeks} weeks
