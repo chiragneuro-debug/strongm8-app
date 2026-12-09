@@ -140,20 +140,53 @@ export default function ChatThread({
   // bottom the thread keeps itself pinned there; scrolling up lets go.
   const focused = useRef(false);
   const pinned = useRef(!focusMediaId);
+  const anchor = useRef<{ el: Element; top: number; until: number } | null>(null);
+  function holdAnchor() {
+    const a = anchor.current;
+    if (!a) return false;
+    if (performance.now() > a.until || !a.el.isConnected) {
+      anchor.current = null;
+      return false;
+    }
+    const moved = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(moved) >= 1) (document.scrollingElement ?? document.documentElement).scrollTop += moved;
+    return true;
+  }
   const list = useRef<HTMLOListElement>(null);
   const toBottom = () => bottom.current?.scrollIntoView({ block: "end" });
+  // Only the reader's own scrolling (finger drag, wheel, keys) lets go or
+  // re-pins: the page also scrolls by itself as media loads, when we hold a
+  // message in place, and as the browser keeps the view steady.
   useEffect(() => {
-    const onScroll = () => {
-      const el = document.scrollingElement ?? document.documentElement;
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    let touched = 0;
+    const input = () => {
+      touched = performance.now();
+      anchor.current = null;
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const onScroll = () => {
+      if (performance.now() - touched > 1000) return;
+      const mark = bottom.current?.getBoundingClientRect();
+      pinned.current = !!mark && mark.bottom <= window.innerHeight + 120;
+    };
+    // After a reload the browser puts back the old scroll position once the
+    // page has loaded: go back to the newest message if we're still pinned
+    const onLoad = () => requestAnimationFrame(() => pinned.current && toBottom());
+    if (document.readyState !== "complete") window.addEventListener("load", onLoad, { once: true });
+    const opts = { passive: true } as const;
+    const inputs = ["wheel", "touchmove", "keydown"] as const;
+    inputs.forEach((e) => window.addEventListener(e, input, opts));
+    window.addEventListener("scroll", onScroll, opts);
+    return () => {
+      window.removeEventListener("load", onLoad);
+      inputs.forEach((e) => window.removeEventListener(e, input));
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
+      if (holdAnchor()) return;
       if (pinned.current) toBottom();
     });
     ro.observe(el);
@@ -174,13 +207,11 @@ export default function ChatThread({
     toBottom();
   }, [lastId, focusMediaId]);
 
-  // Keeps the message you were reading in place when older ones load above it
-  const keepFrom = useRef<number | null>(null);
+  // Keeps the message you were reading in place when older ones load above
+  // it, including while their photos and videos arrive and grow (iPhones
+  // don't do this by themselves). Lets go when the reader scrolls, or after 5s.
   useLayoutEffect(() => {
-    if (keepFrom.current == null) return;
-    const el = document.scrollingElement ?? document.documentElement;
-    el.scrollTop += el.scrollHeight - keepFrom.current;
-    keepFrom.current = null;
+    holdAnchor();
   }, [messages[0]?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadEarlier() {
@@ -190,7 +221,13 @@ export default function ChatThread({
     const older = ((data ?? []) as MessageRow[]).reverse();
     setHasMore(older.length === 50);
     pinned.current = false;
-    keepFrom.current = (document.scrollingElement ?? document.documentElement).scrollHeight;
+    const top = list.current?.querySelector("li[data-msg]");
+    if (top) {
+      anchor.current = { el: top, top: top.getBoundingClientRect().top, until: performance.now() + 5000 };
+      // Re-check every frame while held, so nothing visibly jumps in between
+      const tick = () => holdAnchor() && requestAnimationFrame(tick);
+      requestAnimationFrame(tick);
+    }
     setMessages((prev) => [...older, ...prev]);
     fetchMedia(older.flatMap((m) => [m.media_upload_id ?? "", m.reply_to_media_id ?? ""]));
   }
@@ -299,7 +336,7 @@ export default function ChatThread({
   let lastDay = "";
   return (
     <div className="-mb-[3.25rem] flex min-h-[60vh] flex-col md:-mb-10">
-      <ol ref={list} className="flex flex-1 flex-col gap-2 pb-4">
+      <ol ref={list} className="flex flex-1 flex-col gap-2 pb-4 [overflow-anchor:none]">
         {hasMore && (
           <li className="text-center">
             <button onClick={loadEarlier} className="text-sm font-medium text-navy">
@@ -320,7 +357,7 @@ export default function ChatThread({
           const md = m.media_upload_id ? media[m.media_upload_id] : null;
           const about = m.reply_to_media_id ? media[m.reply_to_media_id] : null;
           return (
-            <li key={m.id} className="flex flex-col">
+            <li key={m.id} data-msg className="flex flex-col">
               {showDay && <p className="my-2 text-center text-xs font-medium text-muted">{d}</p>}
               <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
