@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import Turnstile, { TURNSTILE_KEY, type TurnstileHandle } from "@/components/turnstile";
 import { createClient } from "@/lib/supabase/client";
 
 // Sign in with Apple: on once it's set up in Apple Developer and Supabase
@@ -27,6 +28,11 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [checking, setChecking] = useState(false);
+
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const onCaptcha = useCallback((t: string | null) => setCaptcha(t), []);
+  const needCaptcha = !!TURNSTILE_KEY && !captcha;
 
   const redirectTo = () => `${window.location.origin}/auth/callback`;
 
@@ -55,9 +61,10 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
     const supabase = createClient();
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: redirectTo(), shouldCreateUser: true },
+      options: { emailRedirectTo: redirectTo(), shouldCreateUser: true, captchaToken: captcha ?? undefined },
     });
 
+    captchaRef.current?.reset();
     if (error) {
       setStatus("error");
       setError(error.message);
@@ -71,7 +78,8 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
     setStatus("sending");
     setError(null);
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken: captcha ?? undefined } });
+    captchaRef.current?.reset();
     if (error) {
       setStatus("error");
       setError("That email and password don't match.");
@@ -176,9 +184,10 @@ export default function LoginForm({ initialError }: { initialError?: string }) {
           placeholder="you@example.com"
           className="rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-navy"
         />
+        <Turnstile ref={captchaRef} onToken={onCaptcha} />
         <button
           type="submit"
-          disabled={status === "sending"}
+          disabled={status === "sending" || needCaptcha}
           className="rounded-xl bg-navy px-4 py-3 text-base font-medium text-white disabled:opacity-60"
         >
           {status === "sending" ? "Sending…" : "Email me a sign-in link"}
