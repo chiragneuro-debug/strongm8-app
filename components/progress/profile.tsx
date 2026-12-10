@@ -327,7 +327,15 @@ export default function ProfileView({
           ))}
           <p className="text-xs text-muted">
             Baseline {baseline.data_entry_date ? fmtDate(baseline.data_entry_date) : `#${baseline.number}`}
-            {latest ? `; latest retest ${latest.data_entry_date ? fmtDate(latest.data_entry_date) : `#${latest.number}`}` : ""}.
+            {(() => {
+              // Bloods/DEXA-only rounds aren't fitness retests: name them separately
+              const later = assessments.slice(1);
+              const when = (a: AssessmentRow) => (a.data_entry_date ? fmtDate(a.data_entry_date) : `#${a.number}`);
+              const fitness = later.filter((a) => a.is_full_fitness).at(-1);
+              const labs = later.filter((a) => !a.is_full_fitness).at(-1);
+              return `${fitness ? `; latest retest ${when(fitness)}` : ""}${labs ? `; latest blood tests or scan ${when(labs)}` : ""}`;
+            })()}
+            .
           </p>
         </Card>
       )}
