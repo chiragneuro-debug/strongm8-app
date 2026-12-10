@@ -132,6 +132,9 @@ export default async function TodayPage() {
 
   const day = dayOfWeek(week.start_date, today);
   const inWeek = day !== null && day >= 1 && day <= 7;
+  // Days between two weeks (Chirag moved this client's start day): say when the
+  // next week starts and what to do until then, instead of a blank Today
+  const gap = day !== null && !inWeek ? await gapDays(client.id, week, day, today) : null;
   const scheduled = inWeek ? week.schedule.find((d) => d.day_number === day) : undefined;
   // On a rest day they chose, the day's session, cardio and mobility step aside
   const plannedSession = scheduled?.session_id ? week.sessions.find((x) => x.id === scheduled.session_id) : undefined;
@@ -256,7 +259,8 @@ export default async function TodayPage() {
         <WhatsNewCard />
         {askFeedback && <AppFeedbackCard />}
 
-        {!inWeek && (
+        {gap && <BonusDays gap={gap} />}
+        {!inWeek && !gap && (
           <Card>
             <p className="font-medium text-ink">
               {day !== null && day > 7
@@ -376,7 +380,8 @@ export default async function TodayPage() {
 
         <NextCall clientId={client.id} timeZone={client.timezone} showBookLink={false} weekId={client.status === "active" ? (week?.id ?? null) : undefined} />
 
-        {!session && sessionsList}
+        {/* Before an early-published week starts, its sessions wait for Day 1 */}
+        {!session && !gap?.catchUp && sessionsList}
 
         {checkIn}
 
@@ -408,5 +413,85 @@ async function PausedCallout({ clientId }: { clientId: string }) {
       Your coaching is paused, so there&apos;s no new weekly plan or weekly payment for now. You can still log and look back at your weeks.
       Message Chirag in <Link href="/chat" className="font-medium text-navy underline">Chat</Link> when you&apos;re ready to start again.
     </Callout>
+  );
+}
+
+type Gap = {
+  nextWeek: number;
+  startsOn: string;
+  daysLeft: number;
+  // Before an early-published week starts: last week's sessions not yet completed
+  catchUp: { id: string; label: string }[] | null;
+};
+
+// The days between two weeks, when the next week's start date is known and still ahead.
+// day > 7: this week has run its 7 days and the next (not yet live) week starts later.
+// day < 1: the newest week is live but starts later; last week's unfinished sessions are offered.
+async function gapDays(clientId: string, week: { id: string; week_number: number; start_date: string | null }, day: number, today: string): Promise<Gap | null> {
+  const left = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
+  if (day < 1 && week.start_date) {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("sessions")
+      .select("id, label, order_index, weeks!inner ( week_number, status, programs!inner ( client_id, is_active ) )")
+      .eq("weeks.week_number", week.week_number - 1)
+      .eq("weeks.status", "live")
+      .eq("weeks.programs.client_id", clientId)
+      .eq("weeks.programs.is_active", true)
+      .order("order_index");
+    const sessions = (data ?? []) as { id: string; label: string }[];
+    const { data: done } = sessions.length
+      ? await supabase.from("session_completions").select("session_id").eq("client_id", clientId).in("session_id", sessions.map((s) => s.id))
+      : { data: [] as { session_id: string }[] };
+    const doneIds = new Set((done ?? []).map((d) => d.session_id));
+    return { nextWeek: week.week_number, startsOn: week.start_date, daysLeft: left(week.start_date), catchUp: sessions.filter((s) => !doneIds.has(s.id)).map(({ id, label }) => ({ id, label })) };
+  }
+  if (day > 7) {
+    // Clients only see live weeks, so the next week's start date is read server-side
+    const admin = createAdminClient();
+    if (!admin) return null;
+    const { data } = await admin
+      .from("weeks")
+      .select("week_number, start_date, programs!inner ( client_id, is_active )")
+      .eq("programs.client_id", clientId)
+      .eq("programs.is_active", true)
+      .gt("week_number", week.week_number)
+      .not("start_date", "is", null)
+      .order("week_number")
+      .limit(1)
+      .maybeSingle();
+    const next = data as { week_number: number; start_date: string } | null;
+    if (!next || next.start_date <= today) return null;
+    return { nextWeek: next.week_number, startsOn: next.start_date, daysLeft: left(next.start_date), catchUp: null };
+  }
+  return null;
+}
+
+function BonusDays({ gap }: { gap: Gap }) {
+  const when = gap.daysLeft === 1 ? "tomorrow" : `in ${gap.daysLeft} days`;
+  return (
+    <Card>
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted">Bonus days</p>
+      <p className="mt-1 font-medium text-ink">
+        Week {gap.nextWeek} starts {niceDate(gap.startsOn)} ({when}).
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        Until then: finish any session you didn&apos;t get to, do your{" "}
+        <Link href="/stretching" className="font-medium text-navy underline underline-offset-2">mobility</Link>, and log cardio as usual. All done? Take it easy with
+        rest or an easy walk, and come in fresh for the new week.
+      </p>
+      {gap.catchUp && gap.catchUp.length > 0 && (
+        <ul className="mt-3 divide-y divide-line border-t border-line">
+          {gap.catchUp.map((s) => (
+            <li key={s.id}>
+              <Link href={`/session/${s.id}`} className="flex items-center justify-between gap-3 py-2.5">
+                <span className="font-semibold text-ink">{s.label}</span>
+                <span className="text-sm font-medium text-navy">Catch up</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
