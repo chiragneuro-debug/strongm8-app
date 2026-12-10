@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { waitUntil } from "@vercel/functions";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { cancelCallsUntil, endPause, logEvent, pausePayments, pausesOf, pauseStatus, tellCoach } from "@/lib/pause-server";
+import { cancelCallsUntil, endCoaching, endPause, logEvent, pausePayments, pausesOf, pauseStatus, tellCoach } from "@/lib/pause-server";
 import { addDays, BLOCKER_TEXT, canReactivate, selfPauseOn } from "@/lib/pause";
 import { localNow } from "@/lib/cycle";
 import { niceDate } from "@/lib/dates";
@@ -131,4 +131,21 @@ export async function reactivateClient(clientId: string, restartOn: string) {
     );
   revalidatePath("/coach", "layout");
   return { drafted: !!r.draft, moved: r.moved };
+}
+
+/** Coach: end a client's coaching for good (or until they return): Razorpay subscription cancelled, upcoming calls cancelled, client moved to Past clients (Completed). */
+export async function endClientCoaching(clientId: string) {
+  const viewer = await getViewer();
+  if (!viewer || viewer.role !== "coach") throw new Error("Coach only.");
+  const db = admin();
+  const { data: c } = await db.from("clients").select("id, name, status, timezone").eq("id", clientId).single();
+  if (!c) throw new Error("Client not found.");
+  if (c.status !== "active" && c.status !== "paused") throw new Error("Only active or paused clients can be ended here.");
+  const today = localNow(c.timezone || "Asia/Kolkata").date;
+  const open = (await pausesOf(db, clientId)).find((p) => !p.ended_on) ?? null;
+  const r = await endCoaching(db, clientId, open?.id ?? null, today);
+  const calls = await cancelCallsUntil(db, clientId, addDays(today, 365)).catch(() => [] as string[]);
+  await logEvent(db, "coach.ended", { client_id: clientId, by: viewer.userId, cancelled: r.stopped, failed: r.failed, calls });
+  revalidatePath("/coach", "layout");
+  return { cancelled: r.stopped.length, failed: r.failed, calls };
 }

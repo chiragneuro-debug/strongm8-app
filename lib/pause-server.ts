@@ -185,8 +185,8 @@ export async function runPauses(admin: Admin) {
   return out;
 }
 
-/** Ends coaching after a lapsed break: subscription cancelled, client Completed, pause closed. */
-async function endCoaching(admin: Admin, clientId: string, pauseId: string, endedOn: string) {
+/** Ends coaching (a lapsed break, or the coach's End coaching button): subscription cancelled, client Completed, any open pause closed. */
+export async function endCoaching(admin: Admin, clientId: string, pauseId: string | null, endedOn: string) {
   const { data: subs } = await admin.from("subscriptions").select(SUB_COLS).eq("client_id", clientId);
   const stopped: string[] = [];
   const failed: string[] = [];
@@ -199,9 +199,10 @@ async function endCoaching(admin: Admin, clientId: string, pauseId: string, ende
     }
   }
   await admin.from("clients").update({ status: "completed" }).eq("id", clientId);
-  await admin.from("pauses").update({ ended_on: endedOn, outcome: "completed" }).eq("id", pauseId);
+  if (pauseId) await admin.from("pauses").update({ ended_on: endedOn, outcome: "completed" }).eq("id", pauseId);
   await logEvent(admin, "pause.ended", { client_id: clientId, pause_id: pauseId, cancelled: stopped, failed });
-  if (failed.length) await tellCoach(admin, `pause-cancel-failed:${pauseId}`, "Cancel a subscription in Razorpay", `Couldn't cancel after a lapsed break: ${failed.join("; ")}. Please cancel it in the Razorpay Dashboard.`, `/coach/clients/${clientId}`);
+  if (failed.length) await tellCoach(admin, `pause-cancel-failed:${pauseId ?? clientId}:${endedOn}`, "Cancel a subscription in Razorpay", `Couldn't cancel when coaching ended: ${failed.join("; ")}. Please cancel it in the Razorpay Dashboard.`, `/coach/clients/${clientId}`);
+  return { stopped, failed };
 }
 
 /** Everything the Take a break card needs, and the check before pausing. */

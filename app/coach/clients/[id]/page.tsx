@@ -22,6 +22,7 @@ import { termsCurrent } from "@/lib/terms";
 import { isMinor } from "@/lib/guardian";
 import GuardianCard, { type Consent } from "@/components/coach/guardian-card";
 import PauseControl from "@/components/coach/pause-control";
+import EndCoachingControl from "@/components/coach/end-coaching-control";
 import BreakInfo from "@/components/coach/break-info";
 import { mainSubscription, SUB_COLS, type SubRow } from "@/lib/billing";
 
@@ -95,6 +96,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         {client.paid_till && <span className={overdue ? "font-semibold text-[#9A5419]" : ""}>Paid till {niceDate(client.paid_till, { weekday: false })}</span>}
         {mainSub?.status === "paused" && <span className="font-medium text-ink">Subscription paused</span>}
         <PauseControl compact clientId={client.id} name={client.name} status={client.status} sub={mainSub ? { status: mainSub.status, method: mainSub.payment_method } : null} />
+        <EndCoachingControl clientId={client.id} name={client.name} status={client.status} sub={mainSub ? { status: mainSub.status } : null} />
       </div>
       <BreakInfo clientId={client.id} name={client.name} status={client.status} />
       {(drafts.length > 0 || minor || (retestDue && retestDue < today)) && (
