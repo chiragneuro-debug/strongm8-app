@@ -22,6 +22,12 @@ import { lastWeekEmpty, notifyCoach as notifyCoachTask, reviewWeek } from "@/lib
 
 export const CUTOFF_HOUR = 12;
 
+/** The date Chirag moved a client's week to (week_start_moves, migration 0049), or null. */
+export async function movedStart(sb: Pick<Admin, "from">, clientId: string, weekNumber: number): Promise<string | null> {
+  const { data, error } = await sb.from("week_start_moves").select("starts_on").eq("client_id", clientId).eq("week_number", weekNumber).maybeSingle();
+  return error ? null : ((data?.starts_on as string | undefined) ?? null);
+}
+
 export function addDays(date: string, n: number) {
   const d = new Date(date + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
@@ -81,11 +87,12 @@ export async function cycleState(admin: Admin, clientId: string, tz: string): Pr
   if (!L?.start_date) return null;
   const nextExists = (weeks ?? []).some((w) => w.week_number > L.week_number);
 
-  const [{ data: sessions }, { data: fb }, { data: client }, { count: subs }] = await Promise.all([
+  const [{ data: sessions }, { data: fb }, { data: client }, { count: subs }, moved] = await Promise.all([
     admin.from("sessions").select("id, exercise_prescriptions ( id, prescribed_sets, added_by_client )").eq("week_id", L.id),
     admin.from("weekly_feedback").select("id").eq("client_id", clientId).eq("week_id", L.id).maybeSingle(),
     admin.from("clients").select("paid_till, billing_mode").eq("id", clientId).single(),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("client_id", clientId),
+    movedStart(admin, clientId, L.week_number + 1),
   ]);
   type S = { id: string; exercise_prescriptions: { id: string; prescribed_sets: number | null; added_by_client: boolean }[] };
   const ss = (sessions ?? []) as S[];
@@ -107,7 +114,8 @@ export async function cycleState(admin: Admin, clientId: string, tz: string): Pr
       return markedIds.has(s.id) || (total > 0 && logged >= total);
     });
 
-  const planDay = addDays(L.start_date, 7);
+  // The day the next week begins: 7 days on, unless Chirag moved its start day
+  const planDay = moved ?? addDays(L.start_date, 7);
   const facts = {
     planDay, now: localNow(tz), allLogged, feedbackDone: !!fb, completedAt: L.client_completed_at as string | null,
     nextExists, hasSubscription: (subs ?? 0) > 0 || client?.billing_mode === "manual", paidTill: (client?.paid_till as string | null) ?? null,

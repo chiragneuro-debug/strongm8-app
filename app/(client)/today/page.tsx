@@ -460,7 +460,12 @@ async function gapDays(clientId: string, week: { id: string; week_number: number
       .order("week_number")
       .limit(1)
       .maybeSingle();
-    const next = data as { week_number: number; start_date: string } | null;
+    let next = data as { week_number: number; start_date: string } | null;
+    if (!next) {
+      // No dated draft yet: a start day Chirag moved (migration 0049)
+      const { data: m } = await admin.from("week_start_moves").select("week_number, starts_on").eq("client_id", clientId).eq("week_number", week.week_number + 1).maybeSingle();
+      if (m) next = { week_number: m.week_number as number, start_date: m.starts_on as string };
+    }
     if (!next || next.start_date <= today) return null;
     return { nextWeek: next.week_number, startsOn: next.start_date, daysLeft: left(next.start_date), catchUp: null };
   }

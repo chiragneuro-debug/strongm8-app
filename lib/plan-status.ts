@@ -22,7 +22,7 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
   const sb = createClient();
   // Only drafts and recent live weeks matter (all weeks would pass the 1,000-row limit)
   const recent = addDays(today, -21);
-  const [{ data: clients }, { data: weeks }] = await Promise.all([
+  const [{ data: clients }, { data: weeks }, movesRes] = await Promise.all([
     // Clients not on the app are planned outside it (sheets), so they're left out
     sb.from("clients").select("id, name, current_week, auth_user_id").eq("status", "active").eq("app_access", true).order("name"),
     sb
@@ -30,7 +30,10 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
       .select("id, week_number, status, start_date, client_completed_at, programs!inner ( client_id, is_active )")
       .eq("programs.is_active", true)
       .or(`status.neq.live,start_date.gte.${recent},start_date.is.null`),
+    // Moved start days (migration 0049); fails quietly until it's run
+    sb.from("week_start_moves").select("client_id, week_number, starts_on").gte("starts_on", recent),
   ]);
+  const moves = new Map(((movesRes.error ? [] : movesRes.data ?? []) as { client_id: string; week_number: number; starts_on: string }[]).map((m) => [`${m.client_id}:${m.week_number}`, m.starts_on]));
   type W = { id: string; week_number: number; status: string; start_date: string | null; client_completed_at: string | null; programs: { client_id: string } };
   const all = (weeks ?? []) as unknown as W[];
   const draftIds = all.filter((w) => w.status !== "live").map((w) => w.id);
@@ -48,7 +51,9 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
     const l = lives[lives.length - 1] ?? null;
     const pw = lives[lives.length - 2] ?? null;
     const liveEnds = l?.start_date ? addDays(l.start_date, 6) : null;
-    const needsNext = !d && (!l || (liveEnds !== null && liveEnds <= addDays(today, 1)));
+    // The next week starts 7 days after this one, unless Chirag moved its start day
+    const nextStart = l ? moves.get(`${c.id}:${l.week_number + 1}`) ?? (liveEnds ? addDays(liveEnds, 1) : null) : null;
+    const needsNext = !d && (!l || (nextStart !== null && nextStart <= addDays(today, 2)));
     return {
       client: { id: c.id, name: c.name, current_week: c.current_week, signedIn: !!c.auth_user_id },
       live: l ? { id: l.id, week_number: l.week_number, start_date: l.start_date, completedAt: l.client_completed_at } : null,
@@ -56,7 +61,7 @@ export async function planStatus(today = new Date().toISOString().slice(0, 10)):
       liveEnds,
       draft: d ? { id: d.id, week_number: d.week_number, start_date: d.start_date, aiReviewed: reviewed.has(d.id) } : null,
       state: d ? "draft" : needsNext ? "build" : "ok",
-      due: d?.start_date ?? (liveEnds ? addDays(liveEnds, 1) : null),
+      due: d?.start_date ?? nextStart,
     };
   });
 }

@@ -75,6 +75,14 @@ export async function copyExtras(sb: SB, newWeekId: string, cardio: Record<strin
 }
 
 
+// The date Chirag moved this week to (week_start_moves, migration 0049), or null
+async function movedStartFor(sb: SB, programId: string, weekNumber: number): Promise<string | null> {
+  const { data: p } = await sb.from("programs").select("client_id").eq("id", programId).maybeSingle();
+  if (!p?.client_id) return null;
+  const { data, error } = await sb.from("week_start_moves").select("starts_on").eq("client_id", p.client_id).eq("week_number", weekNumber).maybeSingle();
+  return error ? null : ((data?.starts_on as string | undefined) ?? null);
+}
+
 export async function draftNextWeek(sb: SB, weekId: string) {
   const src = await loadWeek(sb, weekId);
   const number = await nextWeekNumber(sb, src.week.program_id);
@@ -140,7 +148,7 @@ export async function draftNextWeek(sb: SB, weekId: string) {
   const newWeekId = uuid();
   must(await sb.from("weeks").insert({
     id: newWeekId, program_id: src.week.program_id, week_number: number, phase_label: src.week.phase_label, status: "draft",
-    start_date: src.week.start_date ? addDays(src.week.start_date, 7) : null,
+    start_date: (await movedStartFor(sb, src.week.program_id, number)) ?? (src.week.start_date ? addDays(src.week.start_date, 7) : null),
     concerns: src.week.concerns, warmup_notes: src.week.warmup_notes, important_instructions: src.week.important_instructions ?? [],
     checkin_questions: checkin,
     template_id: nextTw ? src.week.template_id : null, template_week: nextTw,
