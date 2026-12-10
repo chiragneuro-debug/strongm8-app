@@ -14,6 +14,10 @@ import WeeklyNotePanel from "@/components/coach/weekly-note";
 import type { AiDraft } from "@/components/coach/ai";
 import type { ProfileReview, WeeklyNote } from "@/lib/ai/tasks";
 import ProfileReviewCard from "@/components/coach/profile-review";
+import GoalsEditor from "@/components/coach/goals-editor";
+import ChallengesCard from "@/components/coach/challenges";
+import { goalOptions, goalViews } from "@/lib/goals";
+import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -51,14 +55,17 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 export async function CoachProfileTab({ clientId }: { clientId: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
-  const [{ data: lastMsg }, { data: bookings }, { data: review }, { data: msgs }, { data: events }, push] = await Promise.all([
+  const [{ data: lastMsg }, { data: bookings }, { data: review }, { data: msgs }, { data: events }, push, challenges] = await Promise.all([
     sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
     sb.from("ai_drafts").select("id, status, payload, error, created_at").eq("client_id", clientId).eq("kind", "profile").in("status", ["running", "proposed", "failed"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("messages").select("sender, created_at").eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400000).toISOString()).order("created_at").limit(400),
     sb.from("life_events").select("id, kind, label, starts_on, ends_on, status, source").eq("client_id", clientId).neq("status", "dismissed").order("starts_on"),
     needsAPush(today()).catch(() => []),
+    sb.from("challenges").select(CHALLENGE_COLS).eq("client_id", clientId).order("resolved_on", { nullsFirst: true }).order("started_on"),
   ]);
+  // Measured goals and "Working through" need migration 0050; until it's run the old read-only goals show
+  const ready = !challenges.error;
   const lifeEvents = (events ?? []) as LifeEvent[];
   const { data, client, assessments } = p;
   const weeks = [...data.weeks].sort((a, b) => a.week_number - b.week_number);
@@ -119,7 +126,23 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <div className="min-w-0">
-        <ProfileView client={client} data={data} assessments={assessments} goals={p.goals} blockTargets={p.blockTargets} coach events={lifeEvents} />
+        <ProfileView
+          client={client}
+          data={data}
+          assessments={assessments}
+          goals={p.goals}
+          blockTargets={p.blockTargets}
+          coach
+          events={lifeEvents}
+          goalsSlot={
+            ready ? (
+              <>
+                <GoalsEditor clientId={clientId} views={goalViews(p.goals, data, assessments, today())} options={goalOptions(data, assessments)} />
+                <ChallengesCard clientId={clientId} items={(challenges.data ?? []) as Challenge[]} />
+              </>
+            ) : undefined
+          }
+        />
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         <ProfileReviewCard

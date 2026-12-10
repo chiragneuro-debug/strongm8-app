@@ -3,6 +3,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { PCardioLog, PFeedback, PMobilityLog, PNutrition, PSet, PTarget, PWeek, PWeight, ProgressData, Unit } from "@/lib/progress-calc";
 import { fillBlankWeights } from "@/lib/blank-weight";
+import type { Goal } from "@/lib/goals";
 
 // Loads everything the progress and profile screens need for one client,
 // with the signed-in person's own access (a client only gets their own live
@@ -46,6 +47,19 @@ export type AssessmentRow = {
   assessment_results: { section: string; test_name: string; value: string | null; value_numeric: number | null; unit: string | null; tested_on: string | null; notes: string | null; order_index: number }[];
 };
 
+const GOAL_OLD = "id, description, target_value, status, horizon, category, evidence, order_index";
+const GOAL_NEW = `${GOAL_OLD}, metric, metric_ref, start_value, target_num, unit, start_date, due_date, reviewed_on, closed_on, outcome`;
+const num = (x: unknown) => (x == null ? null : Number(x));
+
+/** A client's goals. Until migration 0050 is run the measure columns don't exist: fall back to the old ones. */
+async function loadGoals(sb: ReturnType<typeof createClient>, clientId: string): Promise<Goal[]> {
+  const blank = { metric: null, metric_ref: null, start_value: null, target_num: null, unit: null, start_date: null, due_date: null, reviewed_on: null, closed_on: null, outcome: null };
+  const q = await sb.from("goal_entries").select(GOAL_NEW).eq("client_id", clientId).order("order_index");
+  if (!q.error) return ((q.data ?? []) as unknown as Goal[]).map((g) => ({ ...g, start_value: num(g.start_value), target_num: num(g.target_num) }));
+  const old = await sb.from("goal_entries").select(GOAL_OLD).eq("client_id", clientId).order("order_index");
+  return ((old.data ?? []) as unknown as Goal[]).map((g) => ({ ...g, ...blank }));
+}
+
 export const loadProgress = cache(async (clientId: string) => {
   const sb = createClient();
   const [{ data: client }, { data: weeks }] = await Promise.all([
@@ -82,7 +96,7 @@ export const loadProgress = cache(async (clientId: string) => {
       .select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( section, test_name, value, value_numeric, unit, tested_on, notes, order_index )")
       .eq("client_id", clientId)
       .order("number"),
-    sb.from("goal_entries").select("id, description, target_value, status, horizon, category, evidence, order_index").eq("client_id", clientId).order("order_index"),
+    loadGoals(sb, clientId),
     sb.from("block_targets").select("id, from_week, description, status, order_index").eq("client_id", clientId).order("from_week", { ascending: false }).order("order_index"),
   ]);
 
@@ -106,7 +120,7 @@ export const loadProgress = cache(async (clientId: string) => {
     client: meta,
     data,
     assessments: (assessments.data ?? []) as AssessmentRow[],
-    goals: (goals.data ?? []) as { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null }[],
+    goals,
     blockTargets: (blockTargets.data ?? []) as { id: string; from_week: number; description: string; status: string; order_index: number }[],
   };
 });

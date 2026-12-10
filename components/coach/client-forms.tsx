@@ -10,10 +10,10 @@ import { Card, SectionTitle } from "@/components/ui";
 import { waNumber } from "@/lib/wa";
 import AutoTextarea from "@/components/auto-textarea";
 
-const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
-const label = "flex flex-col gap-1 text-xs font-semibold text-muted";
+export const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
+export const label = "flex flex-col gap-1 text-xs font-semibold text-muted";
 
-function useSave() {
+export function useSave() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +41,7 @@ function useSave() {
   return { busy, error, saved, run };
 }
 
-function SaveRow({ busy, error, saved, label = "Save", onCancel }: { busy: boolean; error: string | null; saved?: boolean; label?: string; onCancel?: () => void }) {
+export function SaveRow({ busy, error, saved, label = "Save", onCancel }: { busy: boolean; error: string | null; saved?: boolean; label?: string; onCancel?: () => void }) {
   return (
     <div className="flex items-center justify-end gap-3">
       {error && <p className="mr-auto text-sm text-red-700">{error}</p>}
@@ -457,7 +457,7 @@ function RestrictionForm({ clientId, item, onDone }: { clientId: string; item?: 
 // ---------------------------------------------------------------------------
 export type Note = { id: string; kind: string; body: string; note_date: string; source: string | null; resolved_at: string | null };
 
-export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[] }) {
+export function CoachNotes({ clientId, notes, challenges = false }: { clientId: string; notes: Note[]; /** "Working through" exists (migration 0050 run) */ challenges?: boolean }) {
   const [body, setBody] = useState("");
   const [kind, setKind] = useState("timeline");
   const { busy, error, saved, run } = useSave();
@@ -495,12 +495,26 @@ export function CoachNotes({ clientId, notes }: { clientId: string; notes: Note[
           {flags.map((n) => (
             <li key={n.id} className="flex items-start justify-between gap-3 rounded-r-lg border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm">
               <span className="text-ink">{n.body}</span>
-              <button
-                onClick={() => run((sb) => sb.from("coach_notes").update({ resolved_at: new Date().toISOString() }).eq("id", n.id))}
-                className="shrink-0 text-xs font-medium text-[#9A5419]"
-              >
-                Resolve
-              </button>
+              <span className="flex shrink-0 flex-col items-end gap-1 text-xs font-medium text-[#9A5419]">
+                <button onClick={() => run((sb) => sb.from("coach_notes").update({ resolved_at: new Date().toISOString() }).eq("id", n.id))}>Resolve</button>
+                {challenges && (
+                  <button
+                    title="Move to Working through on the Profile"
+                    onClick={() =>
+                      run(async (sb) => {
+                        // Short title; the full note becomes where it stands
+                        const title = n.body.split(/[:.;(]/)[0].trim().slice(0, 80) || n.body.slice(0, 80);
+                        const made = await sb.from("challenges").insert({ client_id: clientId, title, detail: n.body, started_on: n.note_date });
+                        if (made.error) return made;
+                        return sb.from("coach_notes").update({ resolved_at: new Date().toISOString() }).eq("id", n.id);
+                      })
+                    }
+                    className="text-navy"
+                  >
+                    Working through
+                  </button>
+                )}
+              </span>
             </li>
           ))}
         </ul>

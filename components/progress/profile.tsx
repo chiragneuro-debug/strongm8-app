@@ -5,8 +5,9 @@ import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
 import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
+import { goalViews, type Goal } from "@/lib/goals";
+import { GoalList } from "@/components/progress/goal-bars";
 
-type Goal = { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null; order_index?: number };
 type Target = { id: string; from_week: number; description: string; status: string };
 
 const toneClass: Record<Rating["tone"], string> = { good: "bg-navy-tint text-navy", ok: "bg-paper text-ink", low: "bg-amber-tint text-[#9A5419]" };
@@ -43,6 +44,7 @@ export default function ProfileView({
   blockTargets,
   coach = false,
   coachExtras,
+  goalsSlot,
   events = [],
 }: {
   client: ClientMeta;
@@ -52,6 +54,8 @@ export default function ProfileView({
   blockTargets: Target[];
   coach?: boolean;
   coachExtras?: React.ReactNode;
+  /** Coach only: the goals editor and "Working through", in place of the read-only goals card */
+  goalsSlot?: React.ReactNode;
   /** Coach only: life events marked on the charts */
   events?: LifeEvent[];
 }) {
@@ -127,40 +131,13 @@ export default function ProfileView({
         </Card>
       )}
 
-      {goals.length > 0 && (() => {
-        // Open goals first, newest first; the rest folded away
-        const open = goals.filter((g) => g.status !== "Met" && g.status !== "Dropped").sort((x, y) => (y.order_index ?? 0) - (x.order_index ?? 0));
-        const rest = [...goals.filter((g) => !open.includes(g))].sort((x, y) => (y.order_index ?? 0) - (x.order_index ?? 0));
-        const first = open.slice(0, 4);
-        const more = [...open.slice(4), ...rest];
-        const item = (g: Goal) => (
-          <li key={g.id}>
-            <div className="flex items-start justify-between gap-2">
-              <span className="text-ink">
-                {g.description}
-                {g.target_value ? <span className="text-muted"> · {g.target_value}</span> : null}
-              </span>
-              <Pill tone={g.status === "Met" ? "done" : g.status === "Partial" || g.status === "In progress" ? "amber" : "muted"}>{g.status}</Pill>
-            </div>
-            {g.evidence && !g.evidence.startsWith("Imported") && <p className="text-xs text-muted">{g.evidence}</p>}
-          </li>
-        );
-        return (
+      {goalsSlot ??
+        (goals.length > 0 && (
           <Card>
             <SectionTitle>Goals</SectionTitle>
-            <ul className="flex flex-col gap-2.5 text-sm">{(first.length ? first : more.slice(0, 4)).map(item)}</ul>
-            {more.length > (first.length ? 0 : 4) && (
-              <details className="group mt-2">
-                <summary className="cursor-pointer list-none text-sm font-medium text-navy">
-                  <span className="group-open:hidden">Show {more.length - (first.length ? 0 : 4)} more goal{more.length - (first.length ? 0 : 4) === 1 ? "" : "s"}</span>
-                  <span className="hidden group-open:inline">Show fewer</span>
-                </summary>
-                <ul className="mt-2.5 flex flex-col gap-2.5 text-sm">{(first.length ? more : more.slice(4)).map(item)}</ul>
-              </details>
-            )}
+            <GoalList views={goalViews(goals, data, assessments, today)} />
           </Card>
-        );
-      })()}
+        ))}
 
       {phases.length > 0 && (
         <Card>

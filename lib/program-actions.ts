@@ -229,6 +229,9 @@ export async function approveWeek(weekId: string, clientId: string, weekNumber: 
   const sb = createClient();
   must(await sb.from("weeks").update({ status: "live", published_at: new Date().toISOString() }).eq("id", weekId));
   await syncCurrentWeek(sb, clientId);
+  // Remember the nutrition phase this week ran in, for the phase history (no-op until migration 0050 is run)
+  const { data: c } = await sb.from("clients").select("nutrition_phase").eq("id", clientId).maybeSingle();
+  if (c?.nutrition_phase) await sb.from("weeks").update({ nutrition_phase: c.nutrition_phase }).eq("id", weekId);
   must(await sb.from("coach_notes").insert({ client_id: clientId, week_id: weekId, kind: "timeline", body: `Week ${weekNumber} approved and live.` }));
 }
 
