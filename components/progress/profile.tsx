@@ -101,8 +101,9 @@ export default function ProfileView({
   const views = goalViews(goals, data, assessments, today);
   // The strip at the top: the live measured goals (three at most) and where each stands
   const strip = views.filter((v) => !v.goal.closed_on && !v.goal.outcome && v.goal.metric).slice(0, 3);
-  const summary = goalSummary(views);
-  const cantTell = strip.filter((v) => v.verdict === "cant_tell").length;
+  const summary = goalSummary(strip);
+  const cantTell = summary?.cantTell ?? 0;
+  const trainingDays = new Set(data.sets.map((s) => s.session_date)).size;
 
   const bf = firstLast(assessments, (t) => t.includes("body fat"));
   const lean = firstLast(assessments, (t) => t.includes("lean body mass") || t.includes("lean mass"));
@@ -184,7 +185,7 @@ export default function ProfileView({
           </Card>
         ))}
 
-      <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], pins, today })} unit={unit} coach={coach} />
+      <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], pins, today })} unit={unit} coach={coach} note={trainingDays >= 10 ? `${trainingDays} training days logged across ${weeksDone} week${weeksDone === 1 ? "" : "s"}.` : undefined} />
 
       {weekly.length > 1 && (
         <Card>

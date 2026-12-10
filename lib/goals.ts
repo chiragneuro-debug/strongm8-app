@@ -181,6 +181,11 @@ export const liveWeightGoal = (goals: Goal[]) => goals.find((g) => g.metric === 
 export function goalSummary(views: GoalView[]) {
   const active = views.filter((v) => !v.goal.closed_on && v.goal.metric);
   if (!active.length) return null;
+  // Only goals that can be judged count; the rest are named after
+  const cantTell = active.filter((v) => v.verdict === "cant_tell").length;
+  const judged = active.length - cantTell;
   const good = active.filter((v) => v.verdict === "on_track" || v.verdict === "reached" || v.verdict === "met").length;
-  return { good, of: active.length, text: `${good} of ${active.length} goal${active.length === 1 ? "" : "s"} on track` };
+  const s = (n: number) => (n === 1 ? "" : "s");
+  const text = judged ? `${good} of ${judged} goal${s(judged)} on track` : `${cantTell} goal${s(cantTell)} can't be judged yet`;
+  return { good, of: judged, cantTell: judged ? cantTell : 0, text };
 }

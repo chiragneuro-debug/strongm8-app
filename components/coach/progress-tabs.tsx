@@ -173,12 +173,14 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           due={latestBlock == null || nextBlockStart >= latestBlock + 4}
           goals={ready ? reviewGoals : []}
           challenges={ready ? reviewChallenges : []}
+          newBlock={latestBlock == null || nextBlockStart >= latestBlock + 4}
         />
         <BlockTargetsEditor
           clientId={clientId}
           defaultFromWeek={latestBlock ?? nextBlockStart}
           blocks={Array.from(new Set(p.blockTargets.map((t) => t.from_week))).sort((a, b) => b - a).map((fw) => ({ fromWeek: fw, items: p.blockTargets.filter((t) => t.from_week === fw) }))}
           suggestedNewBlock={latestBlock != null && nextBlockStart >= latestBlock + 4 ? nextBlockStart : null}
+          undecided={ready ? reviewGoals.filter((g) => !g.done).length + reviewChallenges.filter((c) => !c.done).length : 0}
         />
         <Card>
           <SectionTitle>Engagement</SectionTitle>

@@ -15,7 +15,7 @@ const monthName = (m: string) => new Date(m + "-15T12:00:00Z").toLocaleDateStrin
 const dayOf = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /** Everything that happened, newest month first. Older months fold away. */
-export default function Timeline({ months, unit, coach = false }: { months: TimelineMonth[]; unit: string; coach?: boolean }) {
+export default function Timeline({ months, unit, coach = false, note }: { months: TimelineMonth[]; unit: string; coach?: boolean; note?: string }) {
   if (!months.length) return null;
   const OPEN = 4;
   const month = (m: TimelineMonth) => (
@@ -50,6 +50,7 @@ export default function Timeline({ months, unit, coach = false }: { months: Time
   return (
     <Card>
       <SectionTitle aside={<span className="text-xs text-muted">monthly average weight on the right</span>}>Timeline</SectionTitle>
+      {note && <p className="-mt-1 mb-3 text-sm text-ink">{note}</p>}
       <ol className="flex flex-col gap-4">{months.slice(0, OPEN).map(month)}</ol>
       {months.length > OPEN && (
         <details className="mt-4">

@@ -32,7 +32,7 @@ export type Stat = {
   e1rmFrom?: string;
   best: string;
 };
-export type Row = { name: string; pattern: string | null; first: Stat; last: Stat | null; weeksLogged: number; exercises?: number };
+export type Row = { name: string; pattern: string | null; first: Stat; last: Stat | null; weeksLogged: number; exercises?: number; /** Movement rows: the exercises inside, to open up */ parts?: Row[] };
 export type Period = {
   title: string;
   from: number;
@@ -160,7 +160,17 @@ export function phaseTable(d: ProgressData, zoom: Zoom, today: string): Period[]
         const wk = done.length ? done : all;
         const at = (w: number) => stat(w, Array.from(b.byWeek.get(w)!.entries()).map(([name, sets]) => ({ name, sets })))!;
         const exercises = new Set(Array.from(b.byWeek.values()).flatMap((m) => Array.from(m.keys()).map(exerciseKey))).size;
-        return { name: b.name, pattern: b.pattern, first: at(wk[0]), last: wk.length > 1 ? at(wk[wk.length - 1]) : null, weeksLogged: wk.length, exercises: grouped ? exercises : undefined };
+        // on the long zooms, each movement opens up to its exercises (latest logged first)
+        const parts: Row[] | undefined = grouped
+          ? Array.from(new Set(wk.flatMap((w) => Array.from(b.byWeek.get(w)!.keys()))))
+              .map((name) => {
+                const mine = wk.filter((w) => b.byWeek.get(w)!.has(name));
+                const one = (w: number) => stat(w, [{ name, sets: b.byWeek.get(w)!.get(name)! }])!;
+                return { name, pattern: b.pattern, first: one(mine[0]), last: mine.length > 1 ? one(mine[mine.length - 1]) : null, weeksLogged: mine.length };
+              })
+              .sort((x, y) => (y.last ?? y.first).week - (x.last ?? x.first).week || y.weeksLogged - x.weeksLogged)
+          : undefined;
+        return { name: b.name, pattern: b.pattern, first: at(wk[0]), last: wk.length > 1 ? at(wk[wk.length - 1]) : null, weeksLogged: wk.length, exercises: grouped ? exercises : undefined, parts };
       });
 
     const wts = g.weeks

@@ -15,17 +15,22 @@ export default function BlockTargetsEditor({
   blocks,
   defaultFromWeek,
   suggestedNewBlock,
+  undecided = 0,
 }: {
   clientId: string;
   blocks: { fromWeek: number; items: Item[] }[];
   defaultFromWeek: number;
   suggestedNewBlock: number | null;
+  /** Live goals and open challenges not reviewed in the last week: a new block waits for them */
+  undecided?: number;
 }) {
   const router = useRouter();
   const [fromWeek, setFromWeek] = useState(blocks[0]?.fromWeek ?? defaultFromWeek);
   const current = blocks.find((b) => b.fromWeek === fromWeek)?.items ?? [];
   const [items, setItems] = useState<Item[]>(current.length ? current : [{ description: "", status: "active" }]);
   const [status, setStatus] = useState<string | null>(null);
+  // Editing a block that exists is always allowed; starting a new one needs the review first
+  const locked = undecided > 0 && !blocks.some((b) => b.fromWeek === fromWeek);
 
   function switchTo(fw: number) {
     setFromWeek(fw);
@@ -85,12 +90,14 @@ export default function BlockTargetsEditor({
               setStatus((e as Error).message);
             }
           }}
-          className="rounded-lg bg-navy px-3 py-1.5 font-medium text-white"
+          disabled={locked}
+          className="rounded-lg bg-navy px-3 py-1.5 font-medium text-white disabled:opacity-40"
         >
           Save
         </button>
         {status && <span className="text-xs text-muted">{status}</span>}
       </div>
+      {locked && <p className="mt-2 text-xs text-[#9A5419]">Decide the {undecided} goal{undecided === 1 ? "" : "s"} and challenge{undecided === 1 ? "" : "s"} in the 4-week review first. Then a new block can be saved.</p>}
     </Card>
   );
 }

@@ -1,33 +1,10 @@
 import Link from "next/link";
 import { Card, SectionTitle } from "@/components/ui";
-import { ZOOMS, ZOOM_LABEL, phaseTable, type Period, type Stat, type Zoom } from "@/lib/phase-table";
+import { ZOOMS, ZOOM_LABEL, phaseTable, type Period, type Zoom } from "@/lib/phase-table";
+import PhaseRows from "@/components/coach/phase-rows";
 import type { ProgressData } from "@/lib/progress-calc";
 
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
-const pct = (a: number, b: number) => (a > 0 ? Math.round(((b - a) / a) * 100) : null);
-const num = (n: number) => n.toLocaleString("en-GB");
-
-function Change({ a, b }: { a: number | null; b: number | null }) {
-  if (a == null || b == null) return null;
-  const p = pct(a, b);
-  if (p == null) return null;
-  return <span className={`ml-1.5 whitespace-nowrap text-xs ${p > 0 ? "text-[#2F6B3A]" : p < 0 ? "text-[#9A5419]" : "text-muted"}`}>{p > 0 ? "+" : ""}{p}%</span>;
-}
-
-/** "first → last" with the change; a single value when only one week was logged. */
-function Pair({ first, last, pick, show }: { first: Stat; last: Stat | null; pick: (s: Stat) => number | null; show: (s: Stat) => string }) {
-  const a = pick(first);
-  const b = last ? pick(last) : null;
-  if (a == null && b == null) return <span className="text-muted">–</span>;
-  if (!last) return <span>{show(first)}</span>;
-  return (
-    <span>
-      {a == null ? "–" : show(first)} <span className="text-muted">→</span> {b == null ? "–" : show(last)}
-      <Change a={a} b={b} />
-    </span>
-  );
-}
-
 function PeriodBlock({ p, unit, open }: { p: Period; unit: string; open: boolean }) {
   const w = p.weight;
   const dw = w && w.firstWeek !== w.lastWeek ? Math.round((w.last - w.first) * 10) / 10 : null;
@@ -64,26 +41,7 @@ function PeriodBlock({ p, unit, open }: { p: Period; unit: string; open: boolean
                 <th className="px-3 py-2 text-right font-medium">Weeks</th>
               </tr>
             </thead>
-            <tbody>
-              {p.rows.map((r) => (
-                <tr key={r.name} className="border-t border-line align-top">
-                  <td className="px-3 py-2 text-ink">
-                    {r.name}
-                    {p.grouped && r.exercises != null && <span className="ml-1.5 text-xs text-muted">{r.exercises} exercise{r.exercises === 1 ? "" : "s"}</span>}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Pair first={r.first} last={r.last} pick={(s) => s.e1rm} show={(s) => String(s.e1rm)} />
-                    {p.grouped && (r.last ?? r.first).e1rmFrom && <div className="text-xs text-muted">{r.last && r.first.e1rmFrom !== r.last.e1rmFrom ? `${r.first.e1rmFrom} → ${r.last.e1rmFrom}` : (r.last ?? r.first).e1rmFrom}</div>}
-                  </td>
-                  <td className="px-3 py-2"><Pair first={r.first} last={r.last} pick={(s) => s.volume} show={(s) => num(s.volume)} /></td>
-                  <td className="px-3 py-2">{r.last ? <>{r.first.best} <span className="text-muted">→</span> {r.last.best}</> : r.first.best}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right text-muted">
-                    {r.last ? `${r.first.week} → ${r.last.week}` : r.first.week}
-                    {p.weeks > 2 && <span className="ml-1 text-xs">({r.weeksLogged})</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+            <PhaseRows rows={p.rows} grouped={p.grouped} weeks={p.weeks} />
           </table>
         </div>
       )}
@@ -117,7 +75,7 @@ export default function PhaseTable({ data, zoom, href }: { data: ProgressData; z
         Phase table (only you see this)
       </SectionTitle>
       <p className="mb-3 text-xs text-muted">
-        First logged week against the last in each period, newest period first. {periods[0].grouped ? "Grouped by movement: volume is everything logged for that movement in the week, and the 1RM is its strongest lift." : "Volume is reps × weight for the week."}
+        First logged week against the last in each period, newest period first. {periods[0].grouped ? "Grouped by movement: volume is everything logged for that movement in the week, and the 1RM is its strongest lift. Tap a movement to see its exercises." : "Volume is reps × weight for the week."}
       </p>
       <div className="flex flex-col gap-2">
         {periods.map((p, n) => <PeriodBlock key={`${p.from}-${p.to}`} p={p} unit={data.unit} open={n === 0} />)}

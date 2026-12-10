@@ -22,6 +22,7 @@ export default function ProfileReviewCard({
   due,
   goals = [],
   challenges = [],
+  newBlock = false,
 }: {
   clientId: string;
   draft: AiDraft<ProfileReview> | null;
@@ -31,6 +32,8 @@ export default function ProfileReviewCard({
   /** Live measured goals and open challenges: each must be decided before the next block is saved */
   goals?: ReviewGoal[];
   challenges?: ReviewChallenge[];
+  /** The targets editor is offering a new block, so the checklist must be reachable */
+  newBlock?: boolean;
 }) {
   const router = useRouter();
   const p = draft?.status === "proposed" ? draft.payload : null;
@@ -59,7 +62,7 @@ export default function ProfileReviewCard({
   }
 
   const undecided = goals.filter((g) => !g.done).length + challenges.filter((c) => !c.done).length;
-  const checklist = (due || p || undecided === 0) && <ReviewChecklist goals={goals} challenges={challenges} />;
+  const checklist = (due || p || undecided === 0 || newBlock) && <ReviewChecklist goals={goals} challenges={challenges} />;
 
   // Match AI verdicts to the current block's targets by wording
   const scored = currentBlock
