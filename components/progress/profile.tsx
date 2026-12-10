@@ -1,15 +1,16 @@
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import { LineChart, ScoreStrips, COLORS } from "@/components/charts";
-import { adherence, milestones, phaseJourney, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
+import { adherence, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
 import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
 import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
-import { goalViews, liveWeightGoal, type Goal } from "@/lib/goals";
+import { goalSummary, goalViews, VERDICT_LABEL, type Goal, type GoalView } from "@/lib/goals";
 import { GoalList } from "@/components/progress/goal-bars";
 import Timeline from "@/components/progress/timeline";
 import { timeline } from "@/lib/timeline";
 
+type Result = AssessmentRow["assessment_results"][number];
 type Target = { id: string; from_week: number; description: string; status: string };
 
 const toneClass: Record<Rating["tone"], string> = { good: "bg-navy-tint text-navy", ok: "bg-paper text-ink", low: "bg-amber-tint text-[#9A5419]" };
@@ -35,6 +36,27 @@ function Tile({ label, from, to, unit, goodWhenDown }: { label: string; from: nu
         {d === 0 ? "No change" : `${d > 0 ? "+" : ""}${d} since start (${from})`}
       </p>
     </div>
+  );
+}
+
+const GOAL_NAME: Record<string, string> = { weight: "Weight", body_fat: "Body fat", lean_mass: "Lean mass", workouts: "Workouts done" };
+const GOOD = new Set(["met", "reached", "on_track"]);
+
+/** One live goal in the strip at the top: what it measures, the verdict, and the numbers. */
+function VerdictChip({ v, coach }: { v: GoalView; coach: boolean }) {
+  const g = v.goal;
+  const name = GOAL_NAME[g.metric ?? ""] ?? ((g.metric === "lift" || g.metric === "test") && g.metric_ref ? g.metric_ref : g.description);
+  const good = GOOD.has(v.verdict), behind = v.verdict === "behind";
+  const label = !coach && v.verdict === "cant_tell" && g.metric !== "weight" && g.metric !== "workouts" && g.metric !== "lift" ? "Needs a retest" : VERDICT_LABEL[v.verdict];
+  const unit = g.unit ? (g.unit === "%" ? "%" : ` ${g.unit}`) : "";
+  return (
+    <li className={`min-w-0 rounded-xl border-l-4 bg-paper px-3 py-2 ${good ? "border-done" : behind ? "border-amber" : "border-line"}`}>
+      <p className="line-clamp-2 text-xs text-muted">{name}</p>
+      <p className={`text-sm font-semibold ${good ? "text-done" : behind ? "text-[#9A5419]" : "text-ink"}`}>{label}</p>
+      <p className="truncate text-xs text-muted">
+        {v.current != null && g.target_num != null ? `${Math.round(v.current * 10) / 10} of ${g.target_num}${unit}` : g.target_num != null ? `Target ${g.target_num}${unit}` : v.note}
+      </p>
+    </li>
   );
 }
 
@@ -68,13 +90,16 @@ export default function ProfileView({
   const start = startWeight(data);
   const now = weekly[weekly.length - 1]?.avg ?? null;
   const panels = strengthPanels(data);
-  const phases = phaseJourney(data.weeks);
   const adh = adherence(data);
   const wb = wellbeing(data);
-  const ms = milestones(data, panels, liveWeightGoal(goals));
   const sex: Sex = client.sex === "male" || client.sex === "female" ? client.sex : (client.sex ?? "").toLowerCase().startsWith("m") ? "male" : (client.sex ?? "").toLowerCase().startsWith("f") ? "female" : null;
   const today = new Date().toISOString().slice(0, 10);
   const age = ageOn(client.date_of_birth, today);
+  const views = goalViews(goals, data, assessments, today);
+  // The strip at the top: the live measured goals (three at most) and where each stands
+  const strip = views.filter((v) => !v.goal.closed_on && !v.goal.outcome && v.goal.metric).slice(0, 3);
+  const summary = goalSummary(views);
+  const cantTell = strip.filter((v) => v.verdict === "cant_tell").length;
 
   const bf = firstLast(assessments, (t) => t.includes("body fat"));
   const lean = firstLast(assessments, (t) => t.includes("lean body mass") || t.includes("lean mass"));
@@ -103,6 +128,21 @@ export default function ProfileView({
         <p className="mt-1 text-sm text-ink">
           {weeksDone} week{weeksDone === 1 ? "" : "s"} of training{client.current_week ? `, now on Week ${client.current_week}` : ""}.
         </p>
+        {strip.length > 0 && (
+          <div className="mt-3">
+            {summary && (
+              <p className="text-sm font-semibold text-ink">
+                {summary.text}
+                {cantTell > 0 && <span className="font-normal text-muted">, {cantTell} can&apos;t tell yet</span>}
+              </p>
+            )}
+            <ul className="mt-2 grid gap-2 sm:grid-cols-3">
+              {strip.map((v) => (
+                <VerdictChip key={v.goal.id} v={v} coach={coach} />
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="mt-3 grid grid-cols-2 gap-2">
           {start != null && now != null && <Tile label="Weight (weekly avg)" from={start} to={now} unit={unit} goodWhenDown={data.targetWeight != null ? data.targetWeight < start : undefined} />}
           {bf && bf.first.n !== bf.last.n && <Tile label="Body fat" from={bf.first.v} to={bf.last.v} unit="%" goodWhenDown />}
@@ -137,25 +177,11 @@ export default function ProfileView({
         (goals.length > 0 && (
           <Card>
             <SectionTitle>Goals</SectionTitle>
-            <GoalList views={goalViews(goals, data, assessments, today)} />
+            <GoalList views={views} />
           </Card>
         ))}
 
       <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], today })} unit={unit} coach={coach} />
-
-      {phases.length > 0 && (
-        <Card>
-          <SectionTitle>Your phases</SectionTitle>
-          <ol className="flex flex-col gap-1.5 text-sm">
-            {phases.map((p, i) => (
-              <li key={i} className="flex justify-between gap-3">
-                <span className="text-ink">{p.phase}</span>
-                <span className="shrink-0 whitespace-nowrap text-muted">{p.from === p.to ? `Week ${p.from}` : `Weeks ${p.from}–${p.to}`}</span>
-              </li>
-            ))}
-          </ol>
-        </Card>
-      )}
 
       {weekly.length > 1 && (
         <Card>
@@ -250,76 +276,111 @@ export default function ProfileView({
         );
       })()}
 
-      {ms.length > 0 && (
-        <Card>
-          <SectionTitle>Milestones</SectionTitle>
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {ms.map((m) => (
-              <li key={m.title} className="rounded-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
-                <p className="text-sm font-semibold text-ink">{m.title}</p>
-                <p className="text-xs text-muted">{m.detail}</p>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {baseline && (
-        <Card>
-          <SectionTitle>{latest ? "Tests: where you started vs now" : "Where you started"}</SectionTitle>
-          {(age === null || sex === null) && (
-            <p className="mb-2 text-xs text-muted">{coach ? "Add date of birth and sex under Notes & details to compare fitness tests with norms." : "Comparisons with norms appear once Chirag adds your age and sex."}</p>
-          )}
-          {Array.from(new Set(baseline.assessment_results.map((r) => r.section))).map((section) => (
-            <div key={section} className="mb-3">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">{section}</p>
-              <ul className="flex flex-col gap-1.5 text-sm">
-                {baseline.assessment_results
-                  .filter((r) => r.section === section && (r.value ?? "").trim())
-                  .sort((a, b) => a.order_index - b.order_index)
-                  .map((r) => {
-                    const l = latestFor(r.test_name);
-                    const rated = (x: typeof r, on: string | null) => rateResult(x.test_name, x.value, x.value_numeric, x.unit, ageOn(client.date_of_birth, on ?? today), sex);
-                    const rBase = rated(r, r.tested_on ?? baseline.data_entry_date);
-                    const rNow = l ? rated(l.r, l.r.tested_on ?? l.a.data_entry_date) : null;
-                    // Blood results are rated for the coach only: a label like "diabetes range" needs a conversation, not a badge.
-                    const shown = !coach && section === "Bloods" ? null : rNow ?? rBase;
-                    return (
-                      <li key={r.test_name} className="flex items-start justify-between gap-2">
+      {baseline &&
+        (() => {
+          const rated = (x: Result, on: string | null) => rateResult(x.test_name, x.value, x.value_numeric, x.unit, ageOn(client.date_of_birth, on ?? today), sex);
+          const rows = baseline.assessment_results
+            .filter((r) => (r.value ?? "").trim())
+            .sort((a, b) => a.order_index - b.order_index)
+            .map((r) => {
+              const l = latestFor(r.test_name);
+              const rBase = rated(r, r.tested_on ?? baseline.data_entry_date);
+              const rNow = l ? rated(l.r, l.r.tested_on ?? l.a.data_entry_date) : null;
+              // Blood results are rated for the coach only: a label like "diabetes range" needs a conversation, not a badge.
+              const shown = !coach && r.section === "Bloods" ? null : rNow ?? rBase;
+              return { r, l, shown };
+            });
+          const sections = (xs: typeof rows) => Array.from(new Set(xs.map((x) => x.r.section)));
+          const retested = rows.filter((x) => x.l);
+          const once = rows.filter((x) => !x.l);
+          const pill = (x: (typeof rows)[number]) => x.shown && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${toneClass[x.shown.tone]}`}>{x.shown.label}</span>;
+          const single = (xs: typeof rows) =>
+            sections(xs).map((section) => (
+              <div key={section} className="mb-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">{section}</p>
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {xs
+                    .filter((x) => x.r.section === section)
+                    .map((x) => (
+                      <li key={x.r.test_name} className="flex items-start justify-between gap-2">
                         <span className="min-w-0 text-ink">
-                          {r.test_name}
+                          {x.r.test_name}
                           <span className="block text-xs text-muted">
-                            {r.value}
-                            {l ? (
-                              <>
-                                {" → "}
-                                <span className={changeClass(r.test_name, r.value, l.r.value)}>{l.r.value}</span>
-                              </>
-                            ) : null}
-                            {coach && shown ? ` · ${shown.source}` : ""}
+                            {x.r.value}
+                            {coach && x.shown ? ` · ${x.shown.source}` : ""}
                           </span>
                         </span>
-                        {shown && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${toneClass[shown.tone]}`}>{shown.label}</span>}
+                        {pill(x)}
                       </li>
-                    );
-                  })}
-              </ul>
-            </div>
-          ))}
-          <p className="text-xs text-muted">
-            Baseline {baseline.data_entry_date ? fmtDate(baseline.data_entry_date) : `#${baseline.number}`}
-            {(() => {
-              // Bloods/DEXA-only rounds aren't fitness retests: name them separately
-              const later = assessments.slice(1);
-              const when = (a: AssessmentRow) => (a.data_entry_date ? fmtDate(a.data_entry_date) : `#${a.number}`);
-              const fitness = later.filter((a) => a.is_full_fitness).at(-1);
-              const labs = later.filter((a) => !a.is_full_fitness).at(-1);
-              return `${fitness ? `; latest retest ${when(fitness)}` : ""}${labs ? `; latest blood tests or scan ${when(labs)}` : ""}`;
-            })()}
-            .
-          </p>
-        </Card>
-      )}
+                    ))}
+                </ul>
+              </div>
+            ));
+          return (
+            <Card>
+              <SectionTitle>{retested.length ? "Tests: before and after" : "Where you started"}</SectionTitle>
+              {(age === null || sex === null) && (
+                <p className="mb-2 text-xs text-muted">{coach ? "Add date of birth and sex under Notes & details to compare fitness tests with norms." : "Comparisons with norms appear once Chirag adds your age and sex."}</p>
+              )}
+              {retested.length > 0 &&
+                sections(retested).map((section) => (
+                  <div key={section} className="mb-4">
+                    <div className="mb-1 grid grid-cols-[minmax(0,1fr)_6rem_6rem] gap-x-3 text-xs font-semibold uppercase tracking-wider text-muted">
+                      <span>{section}</span>
+                      <span className="text-right">Before</span>
+                      <span className="text-right">After</span>
+                    </div>
+                    <ul className="flex flex-col divide-y divide-line text-sm">
+                      {retested
+                        .filter((x) => x.r.section === section)
+                        .map((x) => (
+                          <li key={x.r.test_name} className="py-1.5">
+                            <div className="grid grid-cols-[minmax(0,1fr)_6rem_6rem] items-baseline gap-x-3">
+                              <span className="min-w-0 text-ink">{x.r.test_name}</span>
+                              <span className="break-words text-right text-muted">{x.r.value}</span>
+                              <span className={`break-words text-right ${changeClass(x.r.test_name, x.r.value, x.l!.r.value) || "text-ink"}`}>{x.l!.r.value}</span>
+                            </div>
+                            {(x.shown || x.l!.r.tested_on || x.l!.a.data_entry_date) && (
+                              <div className="mt-0.5 flex items-center justify-between gap-2">
+                                <span className="text-xs text-muted">
+                                  {(() => {
+                                    const on = x.l!.r.tested_on ?? x.l!.a.data_entry_date;
+                                    return `${on ? `Retested ${fmtDate(on)}` : ""}${coach && x.shown ? `${on ? " · " : ""}${x.shown.source}` : ""}`;
+                                  })()}
+                                </span>
+                                {pill(x)}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                ))}
+              {retested.length > 0 && once.length > 0 ? (
+                <details className="mb-3">
+                  <summary className="cursor-pointer text-sm font-medium text-navy">
+                    Not retested yet ({once.length} test{once.length === 1 ? "" : "s"})
+                  </summary>
+                  <div className="mt-3">{single(once)}</div>
+                </details>
+              ) : (
+                single(once)
+              )}
+              <p className="text-xs text-muted">
+                Baseline {baseline.data_entry_date ? fmtDate(baseline.data_entry_date) : `#${baseline.number}`}
+                {(() => {
+                  // Bloods/DEXA-only rounds aren't fitness retests: name them separately
+                  const later = assessments.slice(1);
+                  const when = (a: AssessmentRow) => (a.data_entry_date ? fmtDate(a.data_entry_date) : `#${a.number}`);
+                  const fitness = later.filter((a) => a.is_full_fitness).at(-1);
+                  const labs = later.filter((a) => !a.is_full_fitness).at(-1);
+                  return `${fitness ? `; latest retest ${when(fitness)}` : ""}${labs ? `; latest blood tests or scan ${when(labs)}` : ""}`;
+                })()}
+                .
+              </p>
+            </Card>
+          );
+        })()}
 
       {coachExtras}
     </div>
