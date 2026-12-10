@@ -37,7 +37,7 @@ export async function calendarMonth(from: string, to: string, today: string, cal
   };
   const inRange = (d: string) => d >= from && d <= to;
 
-  const [plans, { data: weeks }, { data: bookings }, { data: clients }] = await Promise.all([
+  const [plans, { data: weeks }, { data: bookings }, { data: clients }, movesRes] = await Promise.all([
     planStatus(today),
     sb
       .from("weeks")
@@ -53,7 +53,10 @@ export async function calendarMonth(from: string, to: string, today: string, cal
       .lte("starts_at", `${to}T18:30:00Z`)
       .order("starts_at"),
     sb.from("clients").select("id, name").not("status", "in", "(completed,cancelled)"),
+    // Moved start days (migration 0049): later weeks follow the new day
+    sb.from("week_start_moves").select("client_id, week_number, starts_on").gte("starts_on", from),
   ]);
+  const moves = new Map(((movesRes.error ? [] : movesRes.data ?? []) as { client_id: string; week_number: number; starts_on: string }[]).map((m) => [`${m.client_id}:${m.week_number}`, m.starts_on]));
 
   // Plans
   const active = new Map(plans.map((p) => [p.client.id, p]));
@@ -77,7 +80,9 @@ export async function calendarMonth(from: string, to: string, today: string, cal
       next = addDays(next, 7);
       week++;
     }
-    for (; next <= to; next = addDays(next, 7), week++) {
+    for (; ; next = addDays(next, 7), week++) {
+      next = moves.get(`${p.client.id}:${week}`) ?? next;
+      if (next > to) break;
       if (next >= from && next > today && !day(next).plans.some((x) => x.clientId === p.client.id)) day(next).plans.push({ clientId: p.client.id, name: p.client.name, week, state: "expected" });
     }
   }
