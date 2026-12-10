@@ -16,7 +16,7 @@ export default async function ProfilePage() {
       <PageHeader title={client.name} eyebrow="Your profile" />
       <ProgressTabs active="profile" />
       <RetestBanner due={retestDue(p.assessments)} today={todayIn(client.timezone)} />
-      <ProfileView client={p.client} data={p.data} assessments={p.assessments} goals={p.goals} blockTargets={p.blockTargets.filter((t) => t.status)} />
+      <ProfileView client={p.client} data={p.data} assessments={p.assessments} goals={p.goals} blockTargets={p.blockTargets.filter((t) => t.status)} pins={p.pins} />
     </>
   );
 }

@@ -14,6 +14,8 @@ import { KIND_NAME, type LifeEvent } from "@/lib/life-events";
 
 export type TimelineKind = "phase" | "scan" | "bloods" | "retest" | "milestone" | "event";
 export type TimelineItem = { date: string; kind: TimelineKind; title: string; detail?: string; week?: number };
+/** A milestone the coach pinned by hand */
+export type Pin = { id: string; title: string; detail: string | null; happened_on: string };
 export type TimelineMonth = { month: string; weight: number | null; weightChange: number | null; items: TimelineItem[] };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -26,8 +28,8 @@ const BODY: [RegExp, string, string][] = [
 
 type Reading = { date: string; value: number; text: string; unit: string | null };
 
-export function timeline(input: { data: ProgressData; assessments: AssessmentRow[]; goals: Goal[]; panels: Panel[]; events?: LifeEvent[]; today: string }): TimelineMonth[] {
-  const { data: d, assessments, goals, panels, events = [], today } = input;
+export function timeline(input: { data: ProgressData; assessments: AssessmentRow[]; goals: Goal[]; panels: Panel[]; events?: LifeEvent[]; pins?: Pin[]; today: string }): TimelineMonth[] {
+  const { data: d, assessments, goals, panels, events = [], pins = [], today } = input;
   const items: TimelineItem[] = [];
   const weeks = [...d.weeks].filter((w) => w.start_date).sort((a, b) => a.week_number - b.week_number);
   const startOf = new Map(weeks.map((w) => [w.week_number, w.start_date!]));
@@ -79,6 +81,8 @@ export function timeline(input: { data: ProgressData; assessments: AssessmentRow
     const date = startOf.get(best.week);
     if (date && best.week !== p.points[0].week) items.push({ date, kind: "milestone", week: best.week, title: `Best ever ${p.label.toLowerCase()}: ${best.best}`, detail: `${best.exercise}, Week ${best.week}` });
   }
+
+  for (const p of pins) items.push({ date: p.happened_on, kind: "milestone", title: p.title, detail: p.detail ?? undefined });
 
   // Life events: coach only (the caller passes none for the client)
   for (const e of events.filter((x) => x.status === "confirmed"))

@@ -8,7 +8,7 @@ import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
 import { goalSummary, goalViews, VERDICT_LABEL, type Goal, type GoalView } from "@/lib/goals";
 import { GoalList } from "@/components/progress/goal-bars";
 import Timeline from "@/components/progress/timeline";
-import { timeline } from "@/lib/timeline";
+import { timeline, type Pin } from "@/lib/timeline";
 
 type Result = AssessmentRow["assessment_results"][number];
 type Target = { id: string; from_week: number; description: string; status: string };
@@ -70,6 +70,7 @@ export default function ProfileView({
   coachExtras,
   goalsSlot,
   events = [],
+  pins = [],
 }: {
   client: ClientMeta;
   data: ProgressData;
@@ -82,6 +83,8 @@ export default function ProfileView({
   goalsSlot?: React.ReactNode;
   /** Coach only: life events marked on the charts */
   events?: LifeEvent[];
+  /** Milestones the coach pinned by hand */
+  pins?: Pin[];
 }) {
   const marks = coach ? eventMarkers(events, data.weeks) : [];
   const markers = marks.map(({ from, to, tag }) => ({ from, to, tag }));
@@ -181,7 +184,7 @@ export default function ProfileView({
           </Card>
         ))}
 
-      <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], today })} unit={unit} coach={coach} />
+      <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], pins, today })} unit={unit} coach={coach} />
 
       {weekly.length > 1 && (
         <Card>

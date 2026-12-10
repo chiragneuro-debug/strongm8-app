@@ -19,6 +19,7 @@ import ChallengesCard from "@/components/coach/challenges";
 import { goalOptions, goalViews, liveWeightGoal, VERDICT_LABEL } from "@/lib/goals";
 import { CHALLENGE_COLS, checkinTrend, type Challenge } from "@/lib/challenges";
 import PhaseTable from "@/components/coach/phase-table";
+import PinnedMilestonesCard from "@/components/coach/pinned-milestones";
 import { asZoom } from "@/lib/phase-table";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -149,6 +150,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           blockTargets={p.blockTargets}
           coach
           events={lifeEvents}
+          pins={p.pins}
           goalsSlot={
             ready ? (
               <>
@@ -207,6 +209,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           </div>
           <p className="mt-2 text-xs text-muted">Health register and notes are under Notes &amp; details.</p>
         </Card>
+        {p.pinsReady && <PinnedMilestonesCard clientId={clientId} pins={p.pins} />}
         <LifeEventsCard clientId={clientId} events={lifeEvents} />
         <Card>
           <SectionTitle>Data checks</SectionTitle>

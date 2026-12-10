@@ -1,3 +1,4 @@
+import type { Pin } from "@/lib/timeline";
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
@@ -79,7 +80,7 @@ export const loadProgress = cache(async (clientId: string) => {
       .order("week_number"),
   ]);
 
-  const [sets, weights, nutrition, cardioLogs, feedback, mobilityLogs, targets, assessments, goals, blockTargets] = await Promise.all([
+  const [sets, weights, nutrition, cardioLogs, feedback, mobilityLogs, targets, assessments, goals, blockTargets, pins] = await Promise.all([
     paged<PSet>((a, b) =>
       sb.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds, session_date").eq("client_id", clientId).order("id").range(a, b)
     ),
@@ -98,6 +99,8 @@ export const loadProgress = cache(async (clientId: string) => {
       .order("number"),
     loadGoals(sb, clientId),
     sb.from("block_targets").select("id, from_week, description, status, order_index").eq("client_id", clientId).order("from_week", { ascending: false }).order("order_index"),
+    // Hand-pinned milestones (0051): an error here means the table isn't there yet
+    sb.from("pinned_milestones").select("id, title, detail, happened_on").eq("client_id", clientId).order("happened_on"),
   ]);
 
   const meta = client as ClientMeta;
@@ -122,6 +125,8 @@ export const loadProgress = cache(async (clientId: string) => {
     assessments: (assessments.data ?? []) as AssessmentRow[],
     goals,
     blockTargets: (blockTargets.data ?? []) as { id: string; from_week: number; description: string; status: string; order_index: number }[],
+    pins: (pins.error ? [] : pins.data ?? []) as Pin[],
+    pinsReady: !pins.error,
   };
 });
 
