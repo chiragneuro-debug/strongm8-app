@@ -16,7 +16,7 @@ import type { ProfileReview, WeeklyNote } from "@/lib/ai/tasks";
 import ProfileReviewCard from "@/components/coach/profile-review";
 import GoalsEditor from "@/components/coach/goals-editor";
 import ChallengesCard from "@/components/coach/challenges";
-import { goalOptions, goalViews } from "@/lib/goals";
+import { goalOptions, goalViews, liveWeightGoal } from "@/lib/goals";
 import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -104,7 +104,7 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
   const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? d + "T12:00:00Z" : d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–");
 
   const myPush = push.find((f) => f.clientId === clientId);
-  const wins = milestones(data, strengthPanels(data))
+  const wins = milestones(data, strengthPanels(data), liveWeightGoal(p.goals))
     .filter((m) => !/training days logged|Highest weekly weight/.test(m.title))
     .map((m) => m.title);
   const eng = engagement({

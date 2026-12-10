@@ -5,7 +5,7 @@ import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
 import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
-import { goalViews, type Goal } from "@/lib/goals";
+import { goalViews, liveWeightGoal, type Goal } from "@/lib/goals";
 import { GoalList } from "@/components/progress/goal-bars";
 
 type Target = { id: string; from_week: number; description: string; status: string };
@@ -69,7 +69,7 @@ export default function ProfileView({
   const phases = phaseJourney(data.weeks);
   const adh = adherence(data);
   const wb = wellbeing(data);
-  const ms = milestones(data, panels);
+  const ms = milestones(data, panels, liveWeightGoal(goals));
   const sex: Sex = client.sex === "male" || client.sex === "female" ? client.sex : (client.sex ?? "").toLowerCase().startsWith("m") ? "male" : (client.sex ?? "").toLowerCase().startsWith("f") ? "female" : null;
   const today = new Date().toISOString().slice(0, 10);
   const age = ageOn(client.date_of_birth, today);

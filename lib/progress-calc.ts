@@ -416,7 +416,11 @@ export function wellbeing(d: ProgressData): Wellbeing[] {
     .filter(Boolean) as Wellbeing[];
 }
 
-export function milestones(d: ProgressData, panels: Panel[]) {
+export function milestones(
+  d: ProgressData,
+  panels: Panel[],
+  weightGoal?: { start_value: number | null; target_num: number | null; start_date: string | null } | null,
+) {
   const out: { title: string; detail: string }[] = [];
   const weekly = weeklyWeights(d);
   const start = startWeight(d);
@@ -425,7 +429,13 @@ export function milestones(d: ProgressData, panels: Panel[]) {
     const high = weekly.reduce((a, b) => (b.avg > a.avg ? b : a));
     if (start - low.avg >= 1) out.push({ title: `Lowest weekly weight: ${low.avg} ${d.unit}`, detail: `Week ${low.week}, ${round1(start - low.avg)} ${d.unit} below where you started` });
     else if (high.avg - start >= 1) out.push({ title: `Highest weekly weight: ${high.avg} ${d.unit}`, detail: `Week ${high.week}, ${round1(high.avg - start)} ${d.unit} above where you started` });
-    if (d.targetWeight != null) {
+    if (weightGoal && weightGoal.start_value != null && weightGoal.target_num != null) {
+      // A live weight goal: only weeks since it was set count, in the direction it was set
+      const { start_value: from, target_num: to, start_date: since } = weightGoal;
+      const startOf = new Map(d.weeks.map((w) => [w.week_number, w.start_date]));
+      const hit = weekly.find((x) => (!since || (startOf.get(x.week) ?? "") >= since) && (from > to ? x.avg <= to : x.avg >= to));
+      if (hit) out.push({ title: "Goal weight reached", detail: `Week ${hit.week}: ${hit.avg} ${d.unit}` });
+    } else if (d.targetWeight != null) {
       const hit = weekly.find((x) => (start > d.targetWeight! ? x.avg <= d.targetWeight! : x.avg >= d.targetWeight!));
       if (hit) out.push({ title: "Goal weight reached", detail: `Week ${hit.week}: ${hit.avg} ${d.unit}` });
     }

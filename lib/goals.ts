@@ -2,7 +2,7 @@
 // Pure: no database access. A goal with no measure (metric null) is an old,
 // unmeasured goal and only carries its typed status.
 
-import { adherence, epley, exerciseKey, outlierSets, toUnit, weeklyWeights, type ProgressData } from "@/lib/progress-calc";
+import { addDays, adherence, epley, exerciseKey, outlierSets, toUnit, weeklyWeights, type ProgressData } from "@/lib/progress-calc";
 import type { AssessmentRow } from "@/lib/progress-data";
 
 export type GoalMetric = "weight" | "body_fat" | "lean_mass" | "lift" | "test" | "workouts" | "manual";
@@ -131,7 +131,9 @@ export function goalViews(goals: Goal[], d: ProgressData, assessments: Assessmen
       current = ww[ww.length - 1]?.avg ?? null;
       missing = "No weigh-ins yet";
     } else if (g.metric === "workouts") {
-      current = adherence(d, 4).sessions.pct;
+      // Finished weeks only: a week in progress would count its sessions still to come as missed
+      const finished = d.weeks.filter((w) => w.start_date && addDays(w.start_date, 6) < today);
+      current = adherence(finished.length ? { ...d, weeks: finished } : d, 4).sessions.pct;
       missing = "No live weeks yet";
     } else if (g.metric === "lift") {
       const l = lifts.find((x) => exerciseKey(x.name) === exerciseKey(g.metric_ref ?? ""));
@@ -163,9 +165,17 @@ export function goalViews(goals: Goal[], d: ProgressData, assessments: Assessmen
     if (!g.start_date || !g.due_date || g.due_date <= g.start_date) return { ...base, current, progress, verdict: progress > 0 ? "on_track" : "behind", note };
     // Where a steady pace would have them today; on track within 20% of that
     const expected = Math.max(0, Math.min(1, days(g.start_date, today) / days(g.start_date, g.due_date)));
-    return { ...base, current, progress, verdict: progress >= expected * 0.8 ? "on_track" : "behind", note };
+    // Moving away from the target is never on track, however early it is
+    const away = (current - g.start_value) / span < 0;
+    if (!away && progress >= expected * 0.8) return { ...base, current, progress, verdict: "on_track", note };
+    // A goal set in the last two weeks hasn't had time to show anything
+    if (days(g.start_date, today) < 14) return { ...base, current, progress, verdict: "cant_tell", note: `${note} · too early to say` };
+    return { ...base, current, progress, verdict: "behind", note };
   });
 }
+
+/** The live measured weight goal, if there is one: the "Goal weight reached" milestone follows it. */
+export const liveWeightGoal = (goals: Goal[]) => goals.find((g) => g.metric === "weight" && !g.closed_on) ?? null;
 
 /** "1 of 3 goals on track" for the strip at the top; null when nothing is measured. */
 export function goalSummary(views: GoalView[]) {
