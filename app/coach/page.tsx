@@ -15,6 +15,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hasPush, settingsFor } from "@/lib/notify";
 import { waNumber } from "@/lib/wa";
 import ActionItems, { type ActionItem } from "@/components/coach/action-items";
+import ScheduleTasks, { type ScheduleTask } from "@/components/coach/schedule-tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +63,7 @@ export default async function TodayPage() {
   // Fetch calls up to 3 hours past their booked end (feeds the progress count)
   const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
-  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes, handledRes] = await Promise.all([
+  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes, handledRes, scheduleRes] = await Promise.all([
     planStatus(today),
     needsAPush(today),
     sb
@@ -97,9 +98,18 @@ export default async function TodayPage() {
       .limit(100),
     // Needs-a-push rows marked handled; fails quietly until migration 0041 is run
     sb.from("flag_handled").select("client_id, handled_at, signal_count"),
+    // Moving plan start days (schedule tasks, with drafted messages); fails quietly until migration 0048 is run
+    sb
+      .from("coach_action_items")
+      .select("id, client_id, text, why, message, due_on, clients ( name )")
+      .eq("source", "schedule")
+      .neq("status", "done")
+      .order("due_on")
+      .order("created_at")
+      .limit(100),
   ]);
   type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; source: "call" | "chat"; created_at: string; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
-  const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).map((a) => ({
+  const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).filter((a) => (a.source as string) !== "schedule").map((a) => ({
     id: a.id,
     clientId: a.client_id,
     name: a.clients?.name ?? "",
@@ -109,6 +119,18 @@ export default async function TodayPage() {
     source: a.source ?? "call",
     status: a.status,
     chatId: a.ai_chat_id,
+  }));
+
+  type ST = { id: string; client_id: string; text: string; why: string | null; message: string | null; due_on: string | null; clients: { name: string } | null };
+  const scheduleTasks: ScheduleTask[] = ((scheduleRes.error ? [] : scheduleRes.data ?? []) as unknown as ST[]).map((t) => ({
+    id: t.id,
+    clientId: t.client_id,
+    name: t.clients?.name ?? "",
+    text: t.text,
+    why: t.why,
+    due: t.due_on ? dayLabel(t.due_on, today) : null,
+    overdue: !!t.due_on && t.due_on < today,
+    message: t.message,
   }));
 
   // Calls: today's, or the next one if today is free
@@ -230,7 +252,7 @@ export default async function TodayPage() {
     { label: "Call & chat actions", done: actionsDone ?? 0, left: actionItems.length },
   ];
 
-  const nothing = !upcoming.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length;
+  const nothing = !upcoming.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length && !scheduleTasks.length;
 
   return (
     <>
@@ -294,6 +316,14 @@ export default async function TodayPage() {
                 text={`Week ${(p.live?.week_number ?? p.client.current_week ?? 0) + 1} to build${p.due ? ` · due ${relDay(p.due, today)}` : ""}${p.client.signedIn ? "" : " · no AI draft (not signed in)"}`}
               />
             ))}
+          </Section>
+        )}
+
+        {scheduleTasks.length > 0 && (
+          <Section title="Moving plan days" count={scheduleTasks.length}>
+            <li className="list-none">
+              <ScheduleTasks tasks={scheduleTasks} />
+            </li>
           </Section>
         )}
 
