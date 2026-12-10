@@ -56,7 +56,7 @@ export function timeline(input: { data: ProgressData; assessments: AssessmentRow
       rs.forEach((r, i) => {
         const prev = rs[i - 1];
         const diff = prev ? round1(r.value - prev.value) : null;
-        items.push({ date: r.date, kind: "scan", title: `${body[1]}: ${round1(r.value)}${body[2] === "%" ? "%" : body[2] ? ` ${body[2]}` : ""}`, detail: prev ? `${diff! > 0 ? "+" : ""}${diff} since ${monthDay(prev.date)} (${round1(prev.value)})` : "First reading" });
+        items.push({ date: r.date, kind: "scan", title: `${body[1]}: ${round1(r.value)}${unitOf(body, r.unit)}`, detail: prev ? `${diff! > 0 ? "+" : ""}${diff} since ${monthDay(prev.date)} (${round1(prev.value)})` : "First reading" });
       });
     } else if (/blood/i.test(s.section) && rs.length >= 2) {
       // bloods only once there is something to compare
@@ -102,6 +102,14 @@ export function timeline(input: { data: ProgressData; assessments: AssessmentRow
       return { month: m, weight: now, weightChange: now != null && prev ? round1(now - avg(prev)!) : null, items: shown.filter((i) => i.date.slice(0, 7) === m) };
     })
     .filter((m) => m.items.length || m.weight != null);
+}
+
+/** Lean mass follows the unit it was stored in when that is pounds; visceral fat shows its own unit (g or cm2), which differs between scanners. */
+function unitOf(body: [RegExp, string, string], unit: string | null) {
+  if (body[2] === "%") return "%";
+  if (body[1] === "Lean mass") return /lb|pound/i.test(unit ?? "") ? " lb" : " kg";
+  if (body[1] === "Visceral fat" && unit && unit.trim().length <= 4) return ` ${unit.trim()}`;
+  return "";
 }
 
 function monthDay(d: string) {
