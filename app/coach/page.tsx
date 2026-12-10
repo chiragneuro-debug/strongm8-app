@@ -92,7 +92,7 @@ export default async function TodayPage() {
     // From call notes (lib/call-actions.ts) and chats (lib/chat-actions.ts); fails quietly until migrations 0039 / 0047 are run
     sb
       .from("coach_action_items")
-      .select("id, client_id, text, why, status, source, created_at, ai_chat_id, clients ( name ), call_notes ( call_at )")
+      .select("id, client_id, text, why, status, source, created_at, ai_chat_id, ask_kind, ask_text, answered_at, answer, clients ( name ), call_notes ( call_at )")
       .neq("status", "done")
       .order("created_at")
       .limit(100),
@@ -108,7 +108,7 @@ export default async function TodayPage() {
       .order("created_at")
       .limit(100),
   ]);
-  type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; source: "call" | "chat"; created_at: string; ai_chat_id: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
+  type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; source: "call" | "chat"; created_at: string; ai_chat_id: string | null; ask_kind: "reply" | "upload" | null; ask_text: string | null; answered_at: string | null; answer: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
   const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).filter((a) => (a.source as string) !== "schedule").map((a) => ({
     id: a.id,
     clientId: a.client_id,
@@ -119,6 +119,9 @@ export default async function TodayPage() {
     source: a.source ?? "call",
     status: a.status,
     chatId: a.ai_chat_id,
+    askKind: a.ask_kind ?? null,
+    askText: a.ask_text ?? null,
+    answered: a.answered_at ? (a.answer ?? "Answered") : null,
   }));
 
   type ST = { id: string; client_id: string; text: string; why: string | null; message: string | null; due_on: string | null; clients: { name: string } | null };

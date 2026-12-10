@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { markActionItemsDone } from "@/app/actions/action-items";
+import { askClient, cancelAsk } from "@/app/actions/client-asks";
 
 // Today: Chirag's action items from call notes and chats (one list each). Tick any, then "Done" or
 // "Ask AI to do them" (one Ask AI chat per client).
 
-export type ActionItem = { id: string; clientId: string; name: string; text: string; why: string | null; callDay: string | null; source: "call" | "chat"; status: "open" | "with_ai"; chatId: string | null };
+export type ActionItem = { id: string; clientId: string; name: string; text: string; why: string | null; callDay: string | null; source: "call" | "chat"; status: "open" | "with_ai"; chatId: string | null; askKind: "reply" | "upload" | null; askText: string | null; answered: string | null };
 
 type AiResult = { clientId: string; name: string; chatId: string | null; answer: string | null; error: string | null };
 
@@ -19,6 +20,34 @@ export default function ActionItems({ items }: { items: ActionItem[] }) {
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<AiResult[] | null>(null);
+  // Turn an item into a tile on the client's home page: which row is being drafted
+  const [asking, setAsking] = useState<{ id: string; kind: "reply" | "upload"; text: string } | null>(null);
+  const [askBusy, setAskBusy] = useState(false);
+
+  async function sendAsk() {
+    if (!asking) return;
+    setAskBusy(true);
+    setError(null);
+    try {
+      await askClient(asking.id, asking.kind, asking.text);
+      setAsking(null);
+      startTransition(() => router.refresh());
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAskBusy(false);
+    }
+  }
+
+  async function withdraw(id: string) {
+    setError(null);
+    try {
+      await cancelAsk(id);
+      startTransition(() => router.refresh());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   const toggle = (id: string) =>
     setPicked((cur) => {
@@ -93,6 +122,38 @@ export default function ActionItems({ items }: { items: ActionItem[] }) {
                   </>
                 )}
               </p>
+              {i.answered ? (
+                <p className="mt-1 text-xs font-medium text-green-700">Client answered: <span className="font-normal text-ink">{i.answered}</span> (in chat). Tick it done when handled.</p>
+              ) : i.askKind ? (
+                <p className="mt-1 text-xs text-muted">
+                  Asked {i.askKind === "upload" ? "for an upload" : "for a reply"}: &ldquo;{i.askText}&rdquo; ·{" "}
+                  <button type="button" onClick={() => withdraw(i.id)} className="font-medium text-navy">Withdraw</button>
+                </p>
+              ) : asking?.id === i.id ? (
+                <div className="mt-2 rounded-lg border border-line p-2">
+                  <textarea
+                    value={asking.text}
+                    onChange={(e) => setAsking({ ...asking, text: e.target.value })}
+                    rows={2}
+                    className="w-full rounded-md border border-line px-2 py-1.5 text-sm text-ink"
+                    aria-label="What the client will see"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <select value={asking.kind} onChange={(e) => setAsking({ ...asking, kind: e.target.value as "reply" | "upload" })} className="rounded-md border border-line px-2 py-1">
+                      <option value="reply">They type a reply</option>
+                      <option value="upload">They upload a file</option>
+                    </select>
+                    <button type="button" disabled={askBusy || !asking.text.trim()} onClick={sendAsk} className="rounded-md bg-navy px-3 py-1 font-medium text-white disabled:opacity-40">
+                      {askBusy ? "Sending…" : "Show on their home page"}
+                    </button>
+                    <button type="button" onClick={() => setAsking(null)} className="text-muted">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setAsking({ id: i.id, kind: "reply", text: "" })} className="mt-1 text-xs font-medium text-navy">
+                  Ask the client
+                </button>
+              )}
             </div>
           </li>
         ))}

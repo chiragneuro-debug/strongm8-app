@@ -12,6 +12,7 @@ import NextCall from "@/components/next-call";
 import { BillingBanner } from "@/components/billing/client-billing";
 import CycleCard from "@/components/cycle-card";
 import AppFeedbackCard from "@/components/app-feedback-card";
+import AskTiles, { type Ask } from "@/components/ask-tiles";
 import { feedbackDue as appFeedbackDue } from "@/lib/app-feedback";
 import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
@@ -48,6 +49,18 @@ export default async function TodayPage() {
     }
   };
   const greeting = `Hey ${firstName(client.name)}`;
+  // Questions Chirag has asked this client (migration 0052; none until it is run)
+  const asks: Ask[] = admin
+    ? (((await admin
+        .from("coach_action_items")
+        .select("id, ask_kind, ask_text")
+        .eq("client_id", client.id)
+        .not("ask_kind", "is", null)
+        .is("answered_at", null)
+        .neq("status", "done")
+        .order("asked_at")
+        .limit(5)).data ?? []) as { id: string; ask_kind: "reply" | "upload"; ask_text: string }[]).map((a) => ({ id: a.id, kind: a.ask_kind, text: a.ask_text }))
+    : [];
 
   // Everything at once, rather than one lookup after another
   const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes, restRes] = await Promise.all([
@@ -255,6 +268,7 @@ export default async function TodayPage() {
         {billing}
         {retest}
         <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />
+        <AskTiles clientId={client.id} asks={asks} />
         {askFeedback && <AppFeedbackCard />}
 
         {gap && <BonusDays gap={gap} />}
