@@ -8,6 +8,7 @@ import { decideDraft } from "@/app/actions/ai";
 import { saveBlockTargets } from "@/app/actions/progress";
 import type { ProfileReview } from "@/lib/ai/tasks";
 import AutoTextarea from "@/components/auto-textarea";
+import ReviewChecklist, { type ReviewChallenge, type ReviewGoal } from "@/components/coach/review-checklist";
 
 type Item = { id: string; description: string; status: string };
 const VERDICT: Record<string, string> = { met: "Met", partly: "Partly", not_met: "Not met" };
@@ -19,12 +20,17 @@ export default function ProfileReviewCard({
   currentBlock,
   nextFromWeek,
   due,
+  goals = [],
+  challenges = [],
 }: {
   clientId: string;
   draft: AiDraft<ProfileReview> | null;
   currentBlock: { fromWeek: number; items: Item[] } | null;
   nextFromWeek: number;
   due: boolean;
+  /** Live measured goals and open challenges: each must be decided before the next block is saved */
+  goals?: ReviewGoal[];
+  challenges?: ReviewChallenge[];
 }) {
   const router = useRouter();
   const p = draft?.status === "proposed" ? draft.payload : null;
@@ -52,6 +58,9 @@ export default function ProfileReviewCard({
     }
   }
 
+  const undecided = goals.filter((g) => !g.done).length + challenges.filter((c) => !c.done).length;
+  const checklist = (due || p || undecided === 0) && <ReviewChecklist goals={goals} challenges={challenges} />;
+
   // Match AI verdicts to the current block's targets by wording
   const scored = currentBlock
     ? currentBlock.items.map((it) => {
@@ -67,6 +76,7 @@ export default function ProfileReviewCard({
       </SectionTitle>
       {!p ? (
         <div className="flex flex-col gap-2">
+          {checklist}
           {draft?.status === "failed" && <p className="text-sm text-red-700">Last try failed: {draft.error}</p>}
           {draft?.status === "running" && !isStuck(draft) ? (
             <p className="text-sm text-muted">{isQueued(draft) ? `${QUEUED_NOTE} You\u2019ll get a notification.` : "Claude is reviewing the block. Refresh in a minute."}</p>
@@ -79,6 +89,7 @@ export default function ProfileReviewCard({
         </div>
       ) : (
         <div className="flex flex-col gap-3 text-sm">
+          {checklist}
           <p className="whitespace-pre-line text-ink">{p.summary}</p>
           {p.flags.length > 0 && (
             <div className="rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2">
@@ -126,7 +137,7 @@ export default function ProfileReviewCard({
                 <input type="number" className="w-16 rounded-md border border-line px-1.5 py-0.5 text-sm" value={fromWeek} onChange={(e) => setFromWeek(Number(e.target.value))} />
               </label>
               <button
-                disabled={busy || !targets.some((t) => t.trim())}
+                disabled={busy || undecided > 0 || !targets.some((t) => t.trim())}
                 onClick={() =>
                   confirm(`Save these as the targets from week ${fromWeek}? ${"The client sees them on their profile."}`) &&
                   act(async () => {
@@ -142,6 +153,7 @@ export default function ProfileReviewCard({
                 Discard
               </button>
             </div>
+            {undecided > 0 && <p className="mt-1 text-xs text-[#9A5419]">Decide the {undecided} goal{undecided === 1 ? "" : "s"} and challenge{undecided === 1 ? "" : "s"} above first.</p>}
           </div>
           {msg && <p className="text-sm text-muted">{msg}</p>}
           <AiButton body={{ kind: "profile", clientId }} label="Review again" variant="link" />

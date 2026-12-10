@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { loadProgress, retestDue } from "@/lib/progress-data";
-import { addDays, adherence, defaultReportWeek, milestones, outlierSets, strengthPanels, toUnit, weekReport } from "@/lib/progress-calc";
+import { addDays, adherence, defaultReportWeek, milestones, outlierSets, strengthPanels, toUnit, weekReport, wellbeing } from "@/lib/progress-calc";
 import { engagement } from "@/lib/engagement";
 import { needsAPush } from "@/lib/flags";
 import type { LifeEvent } from "@/lib/life-events";
@@ -16,8 +16,8 @@ import type { ProfileReview, WeeklyNote } from "@/lib/ai/tasks";
 import ProfileReviewCard from "@/components/coach/profile-review";
 import GoalsEditor from "@/components/coach/goals-editor";
 import ChallengesCard from "@/components/coach/challenges";
-import { goalOptions, goalViews, liveWeightGoal } from "@/lib/goals";
-import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
+import { goalOptions, goalViews, liveWeightGoal, VERDICT_LABEL } from "@/lib/goals";
+import { CHALLENGE_COLS, checkinTrend, type Challenge } from "@/lib/challenges";
 import PhaseTable from "@/components/coach/phase-table";
 import { asZoom } from "@/lib/phase-table";
 
@@ -125,6 +125,19 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
   const nextBlockStart = (client.current_week ?? weeks[weeks.length - 1]?.week_number ?? 1);
   const latestBlock = p.blockTargets.length ? Math.max(...p.blockTargets.map((t) => t.from_week)) : null;
 
+  // The forced part of the 4-week review: each live measured goal and open challenge,
+  // counted as done once it has been looked at in the last week
+  const views = goalViews(p.goals, data, assessments, today());
+  const recent = (on: string | null) => !!on && on >= addDays(today(), -7);
+  const scores = wellbeing(data);
+  const openChallenges = ((challenges.data ?? []) as Challenge[]).filter((c) => !c.resolved_on);
+  const trends = new Map(openChallenges.map((c) => [c.id, checkinTrend(c, scores)]));
+  const reviewGoals = views
+    .filter((v) => v.goal.metric && !v.goal.closed_on && !v.goal.outcome)
+    .map((v) => ({ id: v.goal.id, description: v.goal.description, verdict: VERDICT_LABEL[v.verdict], note: v.note, done: recent(v.goal.reviewed_on) }));
+  const reviewChallenges = openChallenges.map((c) => ({ id: c.id, title: c.title, trend: c.trend, hint: trends.get(c.id)?.text ?? null, suggested: trends.get(c.id)?.trend ?? null, done: recent(c.reviewed_on) }));
+  const hints = Object.fromEntries(openChallenges.flatMap((c) => (trends.get(c.id) ? [[c.id, trends.get(c.id)!.text]] : [])));
+
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <div className="min-w-0">
@@ -139,8 +152,8 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           goalsSlot={
             ready ? (
               <>
-                <GoalsEditor clientId={clientId} views={goalViews(p.goals, data, assessments, today())} options={goalOptions(data, assessments)} />
-                <ChallengesCard clientId={clientId} items={(challenges.data ?? []) as Challenge[]} />
+                <GoalsEditor clientId={clientId} views={views} options={goalOptions(data, assessments)} />
+                <ChallengesCard clientId={clientId} items={(challenges.data ?? []) as Challenge[]} hints={hints} />
               </>
             ) : undefined
           }
@@ -156,6 +169,8 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           currentBlock={latestBlock != null ? { fromWeek: latestBlock, items: p.blockTargets.filter((t) => t.from_week === latestBlock).map((t) => ({ id: t.id, description: t.description, status: t.status })) } : null}
           nextFromWeek={latestBlock != null ? Math.max(latestBlock + 4, nextBlockStart) : nextBlockStart}
           due={latestBlock == null || nextBlockStart >= latestBlock + 4}
+          goals={ready ? reviewGoals : []}
+          challenges={ready ? reviewChallenges : []}
         />
         <BlockTargetsEditor
           clientId={clientId}

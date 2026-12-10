@@ -10,7 +10,7 @@ const TONE: Record<Challenge["trend"], string> = { improving: "text-done", no_ch
 const MAX_OPEN = 3;
 
 /** What the coach and client are working through right now. Coach only. */
-export default function ChallengesCard({ clientId, items }: { clientId: string; items: Challenge[] }) {
+export default function ChallengesCard({ clientId, items, hints = {} }: { clientId: string; items: Challenge[]; hints?: Record<string, string> }) {
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const { busy, error, run } = useSave();
   const open = items.filter((c) => !c.resolved_on);
@@ -37,6 +37,7 @@ export default function ChallengesCard({ clientId, items }: { clientId: string; 
               </div>
               {c.detail && <p className="text-ink/80">{c.detail}</p>}
               {c.next_step && <p className="text-xs text-muted">Next: {c.next_step}</p>}
+              {hints[c.id] && <p className="text-xs text-muted">{hints[c.id]}</p>}
               <div className="mt-1 flex gap-4 text-xs font-medium">
                 <button onClick={() => setEditing(c.id)} className="text-navy">Update</button>
                 <button

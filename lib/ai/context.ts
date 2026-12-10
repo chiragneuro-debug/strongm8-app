@@ -94,7 +94,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   const [restr, goals, blocks, targets, sets, completions, cardioLogs, mobLogs, feedback, weights, food, msgs, notes, retest, bookings, lib, tpl, events, callNotes, verdicts, replies, breaks] = await Promise.all([
     admin.from("health_restrictions").select("id, condition, status, programming_notes, last_confirmed").eq("client_id", clientId).neq("status", "Resolved"),
-    admin.from("goal_entries").select("id, description, evidence, target_value, status, horizon, category, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
+    admin.from("goal_entries").select("id, description, evidence, target_value, status, horizon, category, created_at, metric, metric_ref, start_value, target_num, unit, start_date, due_date, closed_on, outcome").eq("client_id", clientId).is("closed_on", null).is("outcome", null).order("created_at", { ascending: false }).limit(20),
     admin.from("block_targets").select("id, from_week, description, status").eq("client_id", clientId).order("from_week", { ascending: false }).limit(16),
     admin.from("nutrition_targets").select("effective_from, goal, calories_min, calories_max, protein_g, protein_max, fat_min, fat_max, fiber_g, fiber_max, carbs_g, carbs_max, notes").eq("client_id", clientId).order("effective_from", { ascending: false }).limit(1),
     exIds.length
@@ -143,8 +143,14 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   else push("- None recorded.");
 
   push("\n## Goals");
-  const gs = (goals.data ?? []) as { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null }[];
-  for (const g of gs) push(`- [${g.status}${g.horizon ? `, ${g.horizon}-term` : ""}; goal id ${g.id}] ${clean(g.description)}${g.target_value ? ` (target ${g.target_value})` : ""}${g.evidence ? `. Evidence: ${clean(g.evidence)}` : ""}`);
+  type G = { id: string; description: string; target_value: string | null; status: string; horizon: string | null; category: string | null; evidence: string | null; metric: string | null; metric_ref: string | null; start_value: number | null; target_num: number | null; unit: string | null; start_date: string | null; due_date: string | null };
+  // Closed goals (met, dropped, replaced) are left out. Once a client has measured goals, the old unmeasured ones are too.
+  const liveGoals = (goals.data ?? []) as G[];
+  const gs = liveGoals.some((g) => g.metric) ? liveGoals.filter((g) => g.metric) : liveGoals;
+  for (const g of gs) {
+    const measure = g.metric && g.metric !== "manual" ? `; measured by ${g.metric_ref ?? g.metric.replace("_", " ")}${g.start_value != null ? `, from ${g.start_value}` : ""}${g.target_num != null ? ` to ${g.target_num}` : ""}${g.unit ? ` ${g.unit}` : ""}${g.start_date ? `, set ${g.start_date}` : ""}${g.due_date ? `, due ${g.due_date}` : ""}` : g.due_date ? `; due ${g.due_date}` : "";
+    push(`- [${g.status}${g.horizon ? `, ${g.horizon}-term` : ""}${measure}; goal id ${g.id}] ${clean(g.description)}${g.target_value ? ` (target ${g.target_value})` : ""}${g.evidence ? `. Evidence: ${clean(g.evidence)}` : ""}`);
+  }
   if (!gs.length) push("- None recorded.");
   const bt = (blocks.data ?? []) as { id: string; from_week: number; description: string; status: string }[];
   if (bt.length) {
