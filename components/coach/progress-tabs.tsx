@@ -18,6 +18,8 @@ import GoalsEditor from "@/components/coach/goals-editor";
 import ChallengesCard from "@/components/coach/challenges";
 import { goalOptions, goalViews, liveWeightGoal } from "@/lib/goals";
 import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
+import PhaseTable from "@/components/coach/phase-table";
+import { asZoom } from "@/lib/phase-table";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -52,7 +54,7 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 }
 
 /** The client's profile, plus coach-only engagement and data checks. */
-export async function CoachProfileTab({ clientId }: { clientId: string }) {
+export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zoom?: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
   const [{ data: lastMsg }, { data: bookings }, { data: review }, { data: msgs }, { data: events }, push, challenges] = await Promise.all([
@@ -143,6 +145,9 @@ export async function CoachProfileTab({ clientId }: { clientId: string }) {
             ) : undefined
           }
         />
+        <div className="mt-4">
+          <PhaseTable data={data} zoom={asZoom(zoom)} href={(z) => `/coach/clients/${clientId}?tab=profile&view=review&zoom=${z}#phases`} />
+        </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         <ProfileReviewCard

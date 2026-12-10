@@ -45,7 +45,7 @@ const OLD: Record<string, [string, string]> = {
 
 const STATUS = STATUS_LABEL;
 
-export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string; view?: string } }) {
+export default async function CoachClientPage({ params, searchParams }: { params: { id: string }; searchParams: { tab?: string; week?: string; view?: string; zoom?: string } }) {
   const sb = createClient();
   // Client, program and the rest at once, not one after another
   const [client, { program, weeks }, { data: retest }, { data: consents }, { data: subs }] = await Promise.all([
@@ -153,7 +153,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
       {tab === "progress" && view === "notes" && <CoachProgressTab clientId={client.id} week={searchParams.week} />}
       {tab === "progress" && view === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
       {tab === "progress" && view === "media" && <MediaTab clientId={client.id} />}
-      {tab === "profile" && view === "review" && <CoachProfileTab clientId={client.id} />}
+      {tab === "profile" && view === "review" && <CoachProfileTab clientId={client.id} zoom={searchParams.zoom} />}
       {tab === "profile" && view === "notes" && <ProfileTab client={client} part="notes" />}
       {tab === "profile" && view === "details" && <ProfileTab client={client} part="details" />}
       {tab === "profile" && view === "onboarding" && <OnboardingTab clientId={client.id} status={client.status} level={client.training_status} />}

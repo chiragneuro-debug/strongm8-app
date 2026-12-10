@@ -14,6 +14,7 @@ export type PWeek = {
   id: string;
   week_number: number;
   phase_label: string | null;
+  nutrition_phase?: string | null;
   start_date: string | null;
   client_note: string | null;
   sessions: PSession[];
