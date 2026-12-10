@@ -7,6 +7,8 @@ import type { ProgressData } from "@/lib/progress-calc";
 import { eventMarkers, KIND_NAME, type LifeEvent } from "@/lib/life-events";
 import { goalViews, liveWeightGoal, type Goal } from "@/lib/goals";
 import { GoalList } from "@/components/progress/goal-bars";
+import Timeline from "@/components/progress/timeline";
+import { timeline } from "@/lib/timeline";
 
 type Target = { id: string; from_week: number; description: string; status: string };
 
@@ -138,6 +140,8 @@ export default function ProfileView({
             <GoalList views={goalViews(goals, data, assessments, today)} />
           </Card>
         ))}
+
+      <Timeline months={timeline({ data, assessments, goals, panels, events: coach ? events : [], today })} unit={unit} coach={coach} />
 
       {phases.length > 0 && (
         <Card>
