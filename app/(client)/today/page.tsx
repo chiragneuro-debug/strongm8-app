@@ -12,7 +12,6 @@ import NextCall from "@/components/next-call";
 import { BillingBanner } from "@/components/billing/client-billing";
 import CycleCard from "@/components/cycle-card";
 import AppFeedbackCard from "@/components/app-feedback-card";
-import WhatsNewCard from "@/components/whats-new-card";
 import { feedbackDue as appFeedbackDue } from "@/lib/app-feedback";
 import { cycleState, type CycleState } from "@/lib/cycle";
 import { billingState } from "@/lib/billing";
@@ -256,7 +255,6 @@ export default async function TodayPage() {
         {billing}
         {retest}
         <CycleCard st={cycle} tz={client.timezone} payPurpose={payPurpose} />
-        <WhatsNewCard />
         {askFeedback && <AppFeedbackCard />}
 
         {gap && <BonusDays gap={gap} />}
