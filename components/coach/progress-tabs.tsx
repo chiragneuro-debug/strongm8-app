@@ -158,6 +158,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           assessments={assessments}
           goals={p.goals}
           blockTargets={p.blockTargets}
+          phaseNotes={p.phaseNotes}
           coach
           events={lifeEvents}
           pins={p.pins}

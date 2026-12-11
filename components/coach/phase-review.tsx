@@ -41,6 +41,7 @@ import ReviewChecklist from "@/components/coach/review-checklist";
 import ReviewHealth, { type HealthItem } from "@/components/coach/review-health";
 import ProfileReviewCard from "@/components/coach/profile-review";
 import BlockTargetsEditor from "@/components/coach/block-targets";
+import PhaseNoteEditor from "@/components/coach/phase-note";
 import { TestsCard } from "@/components/progress/profile";
 import type { AiDraft } from "@/components/coach/ai";
 import type { ProfileReview } from "@/lib/ai/tasks";
@@ -58,7 +59,7 @@ const sign = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 const s = (n: number) => (n === 1 ? "" : "s");
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 
-function Step({ n, title, aside, warn = false, children }: { n: number; title: string; aside?: ReactNode; warn?: boolean; children: ReactNode }) {
+function Step({ n, title, aside, warn = false, ai = null, children }: { n: number; title: string; aside?: ReactNode; warn?: boolean; /** what the AI draft suggests for this step */ ai?: string | null; children: ReactNode }) {
   return (
     <details open id={`step-${n}`} className="group scroll-mt-24 rounded-2xl border border-line bg-white">
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
@@ -67,7 +68,15 @@ function Step({ n, title, aside, warn = false, children }: { n: number; title: s
         {aside && <span className={`ml-auto shrink-0 text-right text-xs ${warn ? `font-semibold ${AMBER}` : "text-muted"}`}>{aside}</span>}
         <span aria-hidden className={`${aside ? "" : "ml-auto"} text-xs text-muted transition-transform group-open:rotate-180`}>▼</span>
       </summary>
-      <div className="flex flex-col gap-3 border-t border-line px-4 py-3">{children}</div>
+      <div className="flex flex-col gap-3 border-t border-line px-4 py-3">
+        {ai && (
+          <p className="rounded-lg bg-paper px-3 py-2 text-sm text-ink">
+            <span className="text-xs font-semibold text-muted">AI draft </span>
+            {ai}
+          </p>
+        )}
+        {children}
+      </div>
     </details>
   );
 }
@@ -165,6 +174,13 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
     sb.from("phase_plans").select("id, from_week, length_weeks, load_base, level, template_id, updated_at, plan_phases ( position, phase_type, from_week, to_week, sessions, cardio, mobility, retest )").eq("client_id", clientId).eq("status", "active").order("from_week", { ascending: false }),
     sb.from("templates").select("id, name, level, phase, days_per_week, structure, source_file").order("level").order("phase").order("days_per_week"),
   ]);
+
+  // What the AI draft says for each step (drafts made before stage 5 have none)
+  const ai = (review as AiDraft<ProfileReview> | null)?.status === "proposed" ? (review as AiDraft<ProfileReview>).payload : null;
+  const aiStep = (k: NonNullable<ProfileReview["steps"]>[number]["step"]) => ai?.steps?.find((x) => x.step === k)?.note?.trim() || null;
+  const aiNext = ai?.next_phase
+    ? `${ai.next_phase.choice === "switch" ? `Switch to ${ai.next_phase.phase}` : `Continue ${ai.next_phase.phase}`}: ${ai.next_phase.reason}${ai.maintain?.length ? ` Maintain: ${ai.maintain.map((m) => `${m.exercise} (${m.reason.replace(/\.$/, "")})`).join("; ")}.` : " Nothing to hold on Maintain."}`
+    : null;
 
   const due = phase?.due ?? null;
   const now = phase?.clock.now ?? null;
@@ -315,6 +331,10 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
   const latestBlock = p.blockTargets.length ? Math.max(...p.blockTargets.map((t) => t.from_week)) : null;
   const nextTargetsFrom = due?.nextFromWeek ?? now?.nextFromWeek ?? (latestBlock != null ? Math.max(latestBlock + 4, nextBlockStart) : nextBlockStart);
 
+  // The phase note for the client (migration 0055; the page works without it)
+  const noteRes = await sb.from("phase_notes").select("note").eq("client_id", clientId).eq("from_week", nextTargetsFrom).maybeSingle();
+  const savedNote = (noteRes.data as { note: string | null } | null)?.note ?? null;
+
   // Health and profile
   const health = (restr ?? []) as HealthItem[];
   const stale = health.filter((r) => !r.last_confirmed || r.last_confirmed < addDays(today, -7)).length;
@@ -344,7 +364,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
     [8, "Tests", null],
     [9, "Health and profile", stale ? `${stale} to confirm` : null],
     [10, "Next phase", null],
-    [11, "Targets", null],
+    [11, "Targets and note", null],
   ];
 
   // Weight: one line on the change, one on the goal
@@ -453,7 +473,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         <p className="text-xs text-muted">Consistent is 85% or more of what was planned; partly is 60% or more. A week still running is shown but not counted.</p>
       </Step>
 
-      <Step n={2} title="Training" aside={tr.of ? `${tr.done} of ${tr.of} sessions` : undefined} warn={tr.of > 0 && tr.done / tr.of < 0.75}>
+      <Step n={2} ai={aiStep("training")} title="Training" aside={tr.of ? `${tr.done} of ${tr.of} sessions` : undefined} warn={tr.of > 0 && tr.done / tr.of < 0.75}>
         <Weeks
           head={["Week", "Sessions", "Workouts felt", "Sleep", "Energy"]}
           rows={tr.weeks.map((w) => ({
@@ -477,7 +497,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         <More href={`${base}&view=overview#phases`}>Earlier phases, and other zooms</More>
       </Step>
 
-      <Step n={3} title="Weight and nutrition" aside={wt.change != null ? `${sign(wt.change)} ${unit}` : undefined}>
+      <Step n={3} ai={aiStep("weight_nutrition")} title="Weight and nutrition" aside={wt.change != null ? `${sign(wt.change)} ${unit}` : undefined}>
         <div className="flex flex-col gap-1">
           <Label>Weight (weekly average)</Label>
           {wt.weeks.some((w) => w.avg != null) || wt.before ? (
@@ -536,7 +556,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         <More href={`${base}&view=overview`}>Add or edit challenges</More>
       </Step>
 
-      <Step n={6} title="Cardio" aside={ca.of ? `${ca.done} of ${ca.of} sessions` : undefined} warn={ca.of > 0 && ca.done / ca.of < 0.6}>
+      <Step n={6} ai={aiStep("cardio")} title="Cardio" aside={ca.of ? `${ca.done} of ${ca.of} sessions` : undefined} warn={ca.of > 0 && ca.done / ca.of < 0.6}>
         {ca.rows.length ? (
           ca.rows.map((r) => (
             <div key={r.key} className="flex flex-col gap-1.5">
@@ -584,7 +604,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
       </Step>
 
       <Step
-        n={7}
+        n={7} ai={aiStep("mobility")}
         title="Mobility"
         aside={(mo.unchanged ?? 0) >= PHASE_LENGTH ? `Unchanged ${mo.atLeast ? `${mo.unchanged}+` : mo.unchanged} weeks` : mo.rating !== "unknown" ? RATING_LABEL[mo.rating] : undefined}
         warn={(mo.unchanged ?? 0) >= PHASE_LENGTH || mo.rating === "not"}
@@ -663,14 +683,14 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         {mo.routine.length > 0 && <Suggestion call={mo.call} why={mo.why} />}
       </Step>
 
-      <Step n={8} title="Tests" aside={rt.aside} warn={rt.warn}>
+      <Step n={8} ai={aiStep("tests")} title="Tests" aside={rt.aside} warn={rt.warn}>
         <p className={`text-sm ${rt.warn ? AMBER : "text-ink"}`}>{rt.text}</p>
         <p className="text-xs text-muted">Retests fall in Week 4 of every third phase, about every 12 weeks.</p>
         {assessments.length > 0 && <TestsCard client={client} assessments={assessments} coach skip={["Bloods"]} bare />}
         <More href={`${base}&view=overview`}>Blood tests, scans and the timeline</More>
       </Step>
 
-      <Step n={9} title="Health and profile" aside={!health.length ? undefined : stale ? `${stale} to confirm` : "Confirmed"} warn={stale > 0}>
+      <Step n={9} ai={aiStep("health")} title="Health and profile" aside={!health.length ? undefined : stale ? `${stale} to confirm` : "Confirmed"} warn={stale > 0}>
         <div>
           <Label>Health register</Label>
           <ReviewHealth items={health} />
@@ -710,7 +730,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         </div>
       </Step>
 
-      <Step n={10} title={`Next phase: the plan from week ${planFromWeek}`} aside={planAside}>
+      <Step n={10} ai={aiNext} title={`Next phase: the plan from week ${planFromWeek}`} aside={planAside}>
         {structure.length || savedPlan ? (
           <PhasePlan
             key={savedPlan ? `${savedPlan.id}-${savedPlan.position}` : `new-${planFromWeek}`}
@@ -740,7 +760,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
       <section id="step-11" className="scroll-mt-24">
         <div className="flex items-center gap-3 px-4 py-2">
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold text-white">11</span>
-          <h2 className="text-sm font-semibold text-ink">Targets for the next phase</h2>
+          <h2 className="text-sm font-semibold text-ink">Targets and note for the next phase</h2>
         </div>
         <div className="grid gap-3 lg:grid-cols-2">
           <ProfileReviewCard
@@ -755,6 +775,8 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
             checklist={false}
             title="AI draft"
           />
+          <div className="flex flex-col gap-3">
+          <PhaseNoteEditor clientId={clientId} fromWeek={nextTargetsFrom} saved={savedNote} drafted={ai?.phase_note?.trim() || null} live={weeks.some((w) => w.week_number === nextTargetsFrom)} ready={!noteRes.error} />
           <BlockTargetsEditor
             clientId={clientId}
             defaultFromWeek={latestBlock ?? nextBlockStart}
@@ -762,6 +784,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
             suggestedNewBlock={due ? due.nextFromWeek : null}
             undecided={goalsLeft + challengesLeft}
           />
+          </div>
         </div>
       </section>
     </div>

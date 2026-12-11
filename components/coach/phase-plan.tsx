@@ -13,7 +13,7 @@ import { rebuildDraftFromPlan, removePlanTemplate, renamePlanTemplate, savePhase
 import { exerciseKey, type Unit } from "@/lib/progress-calc";
 import { LEVELS, asLevel, toolsFor, type Level, type Tools } from "@/lib/programming-tools";
 import {
-  GOAL_LABEL, PHASE_TYPES, WEEKS, baseOf, blankRow, fromTemplate, goalCheck, goalKind, figuresFor, isMain, jump, newId, outsideRange, pctFromWeight, refill, reload, reworded, sameWeek, slotsFor,
+  GOAL_LABEL, PHASE_TYPES, WEEKS, baseOf, blankRow, fromTemplate, goalCheck, goalKind, figuresFor, isMain, jump, ladderKnown, newId, outsideRange, pctFromWeight, refill, reload, reworded, sameWeek, slotsFor,
   swapped, templateFor, toTemplate, weekParts, weightFromPct, withAim,
   type Aim, type CardioWeek, type FigMachine, type Figures, type LoadBase, type PlanBlock, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession, type PlanWeek, type Tpl,
 } from "@/lib/phase-plan";
@@ -118,6 +118,8 @@ function Row({
   const allSame = row.weeks.every((w) => sameWeek(w, row.weeks[0]));
   const verdict = check ? goalCheck(row, kind, loadBase) : null;
   const far = check ? jump(row, machine) : null;
+  // Loads worked out from a %, with fewer than two logged weights to land on
+  const noSteps = row.aim === "progress" && !ladderKnown(row) && row.weeks.some((w) => w.pct != null && w.weight != null);
 
   const setWeek = (wi: number, patch: Partial<PlanWeek>) => onChange({ ...row, weeks: row.weeks.map((w, i) => (i === wi ? { ...w, ...patch } : w)) });
   const setPct = (wi: number, v: string) => {
@@ -222,6 +224,7 @@ function Row({
         </ol>
       )}
       {far && <p className={`mt-1.5 text-xs ${AMBER}`}>{far}</p>}
+      {noSteps && <p className={`mt-1.5 text-xs ${AMBER}`}>Step not known: fewer than two weights are logged for this exercise, so these loads move in steps of {row.step} {unit}. Check them against the equipment.</p>}
       {verdict && <p className={`mt-1.5 text-xs ${verdict.met === true ? "text-done" : verdict.met === false ? AMBER : "text-muted"}`}>{verdict.text}{verdict.met === false ? " The plan falls short of it." : ""}</p>}
 
       {open && (
@@ -307,7 +310,10 @@ export default function PhasePlan(p: Props) {
 
   const [d, setD] = useState<Draft>(() => {
     const level = asLevel(p.saved?.level ?? p.level);
-    if (p.saved) return { planId: p.saved.id, position: p.saved.position, endPlanId: null, loadBase: p.saved.loadBase, level, start: p.saved.templateId ?? "current", blocks: p.saved.blocks };
+    if (p.saved) return { planId: p.saved.id, position: p.saved.position, endPlanId: null, loadBase: p.saved.loadBase, level, start: p.saved.templateId ?? "current",
+      // A plan saved before loads followed the logged weights: its rows take their ladders now. No load moves until a row is changed.
+      blocks: p.saved.blocks.map((b) => ({ ...b, sessions: b.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => (r.ladder ? r : { ...r, ladder: figuresFor(p.figures[exerciseKey(r.exercise)], r.wording, r.unit).ladder ?? [] })) })) })),
+    };
     return { planId: null, position: 1, endPlanId: null, loadBase: "last", level, start: "current", blocks: [freshBlock(p.phaseType, p.current, 0, "current", level, "last")] };
   });
   const change = (next: Draft) => {
@@ -386,7 +392,7 @@ export default function PhasePlan(p: Props) {
             const now = ref.get(`${si}|${exerciseKey(r.exercise)}`);
             if (!f || (r.last == null && r.best == null)) return r;
             const fig = figuresFor(f, r.wording, r.unit);
-            return reload({ ...r, last: fig.last, best: fig.best, ...(bi === 0 && now ? { refVolume: now.refVolume, refWeek: now.refWeek } : {}) }, d.loadBase);
+            return reload({ ...r, last: fig.last, best: fig.best, ladder: fig.ladder ?? [], ...(bi === 0 && now ? { refVolume: now.refVolume, refWeek: now.refWeek } : {}) }, d.loadBase);
           }),
         })),
       })),
@@ -772,7 +778,7 @@ export default function PhasePlan(p: Props) {
           </ul>
         )}
         <p className="text-xs text-muted">
-          Amber is outside the Programming Tools range for the phase and level; it is never blocked. Only progressed main movements are checked. The goal check counts every set of Week 4 at the top of its rep range. Est. 1RM is in the terms the weight is written in (one dumbbell, one side of the bar) and comes from the weeks written that way; a client's log of the pair is halved. An exercise logged on different machines (its usual weight 2.5 times apart or more) takes its figures from the machine used last. Pull-ups and chin-ups count the client&apos;s body weight: plus the weight added, less the support.
+          Amber is outside the Programming Tools range for the phase and level; it is never blocked. Only progressed main movements are checked. The goal check counts every set of Week 4 at the top of its rep range. Est. 1RM is in the terms the weight is written in (one dumbbell, one side of the bar) and comes from the weeks written that way; a client's log of the pair is halved. An exercise logged on different machines (its usual weight 2.5 times apart or more) takes its figures from the machine used last. Loads land on weights the client has logged (on two sets or more); past the heaviest or lightest they carry on by the gap at that end. Pull-ups and chin-ups count the client&apos;s body weight: plus the weight added, less the support.
         </p>
       </div>
     </div>

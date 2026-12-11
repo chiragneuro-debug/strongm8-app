@@ -1,3 +1,4 @@
+import { currentPhaseNote, standings, standingText, type PhaseNote } from "@/lib/phase-card";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import { LineChart, ScoreStrips, COLORS } from "@/components/charts";
 import { adherence, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
@@ -66,6 +67,7 @@ export default function ProfileView({
   assessments,
   goals,
   blockTargets,
+  phaseNotes = [],
   coach = false,
   coachExtras,
   goalsSlot,
@@ -77,6 +79,8 @@ export default function ProfileView({
   assessments: AssessmentRow[];
   goals: Goal[];
   blockTargets: Target[];
+  /** the phase notes and plan goals saved at phase reviews (migration 0055) */
+  phaseNotes?: PhaseNote[];
   coach?: boolean;
   coachExtras?: React.ReactNode;
   /** Coach only: the goals editor and "Working through", in place of the read-only goals card */
@@ -107,8 +111,18 @@ export default function ProfileView({
   const lean = firstLast(assessments, (t) => t.includes("lean body mass") || t.includes("lean mass"));
   const visceral = firstLast(assessments, (t) => t.includes("visceral"));
   const weeksDone = data.weeks.length;
-  const activeBlock = blockTargets.length ? Math.max(...blockTargets.map((t) => t.from_week)) : null;
+  // This phase: the newest targets, note and goals whose first week is live. What Chirag has
+  // saved for a phase that has not started stays out of sight until its Week 1 is published.
+  const liveNos = data.weeks.map((w) => w.week_number);
+  const latestLive = liveNos.length ? Math.max(...liveNos) : 0;
+  const started = blockTargets.filter((t) => t.from_week <= latestLive);
+  const activeBlock = started.length ? Math.max(...started.map((t) => t.from_week)) : null;
   const nextTargets = blockTargets.filter((t) => t.from_week === activeBlock);
+  const phaseNote = currentPhaseNote(phaseNotes, liveNos);
+  // the note and goals belong to the phase running now: not shown once a later block of targets has started
+  const thisPhase = phaseNote && latestLive <= phaseNote.from_week + 3 && (activeBlock == null || activeBlock <= phaseNote.from_week) ? phaseNote : null;
+  const stand = thisPhase ? standings(thisPhase.goals ?? [], data, thisPhase.from_week) : [];
+  const phaseTitle = data.weeks.find((w) => w.week_number === latestLive)?.phase_label?.trim() || null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -149,18 +163,37 @@ export default function ProfileView({
         </div>
       </Card>
 
-      {nextTargets.length > 0 && (
+      {(nextTargets.length > 0 || thisPhase?.note || stand.length > 0) && (
         <Card>
-          <SectionTitle>Next 4 weeks</SectionTitle>
-          <ul className="flex flex-col gap-1.5 text-sm text-ink">
-            {nextTargets.map((t) => (
-              <li key={t.id} className="flex items-start justify-between gap-2">
-                <span>{t.description}</span>
-                {t.status !== "active" && <Pill tone={t.status === "met" ? "navy" : "muted"}>{t.status === "met" ? "Met" : t.status === "partly" ? "Partly" : "Not yet"}</Pill>}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted">From Week {activeBlock}.</p>
+          <SectionTitle aside={phaseTitle ? <span className="text-xs text-muted">{phaseTitle}</span> : undefined}>This phase</SectionTitle>
+          {thisPhase?.note && <p className="mb-3 whitespace-pre-line text-sm text-ink">{thisPhase.note}</p>}
+          {nextTargets.length > 0 && (
+            <>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Targets</p>
+              <ul className="flex flex-col gap-1.5 text-sm text-ink">
+                {nextTargets.map((t) => (
+                  <li key={t.id} className="flex items-start justify-between gap-2">
+                    <span>{t.description}</span>
+                    {t.status !== "active" && <Pill tone={t.status === "met" ? "navy" : "muted"}>{t.status === "met" ? "Met" : t.status === "partly" ? "Partly" : "Not yet"}</Pill>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {stand.length > 0 && (
+            <>
+              <p className={`mb-1 text-xs font-semibold uppercase tracking-wide text-muted ${nextTargets.length ? "mt-3" : ""}`}>Lifts to progress</p>
+              <ul className="flex flex-col gap-1 text-sm text-ink">
+                {stand.map((x, i) => (
+                  <li key={i} className="break-words">
+                    <span className="font-medium">{x.goal.exercise}:</span> {standingText(x)}
+                  </li>
+                ))}
+              </ul>
+              {stand.some((x) => x.goal.kind !== "note") && <p className="mt-1 text-xs text-muted">The goal is for the end of the phase. Where you are is from your latest logged week.</p>}
+            </>
+          )}
+          {(activeBlock != null || thisPhase) && <p className="mt-2 text-xs text-muted">From Week {thisPhase?.from_week ?? activeBlock}.</p>}
         </Card>
       )}
 

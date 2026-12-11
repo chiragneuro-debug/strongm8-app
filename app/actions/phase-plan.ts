@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { toTemplate, type PlanBlock } from "@/lib/phase-plan";
 import { redraftFromPlan, waitsForPlan } from "@/lib/week-draft";
 import { reviewAndNotify } from "@/lib/cycle";
+import { syncPhaseGoals } from "@/lib/phase-note-server";
 
 /** A draft week the saved plan covers, and what saving did with it. */
 export type PlanDraftState = {
@@ -86,6 +87,9 @@ export async function savePhasePlan(input: {
   // Blocks past the plan's new length are dropped; earlier blocks of a longer plan stay as they were
   const { error: e4 } = await sb.from("plan_phases").delete().eq("plan_id", planId).gt("position", position - 1 + blocks.length);
   if (e4) fail(e4);
+
+  // The client's "This phase" card reads the goals from its own table (0055): keep its copy in step
+  for (const r of rows) await syncPhaseGoals(sb, clientId, r.from_week).catch(() => {});
 
   // The plan writes the weeks (lib/plan-week.ts). A draft it covers that was only a copy,
   // waiting for this plan, is rebuilt from it now, then reviewed by the AI and announced.

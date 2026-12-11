@@ -29,9 +29,16 @@
 //     the support to set ("35 kg support"). A plain figure ("40 kg") can mean the pair or one
 //     dumbbell and nothing says which, so a row's figures come only from the
 //     weeks written the way it is written now: per side or hand, or plain.
-//   - Loads stay on the client's own ladder: steps of their usual size,
-//     counted from the weight prescribed now, and written in the words the
-//     plan already uses ("17.5 kg dumbbell in each hand").
+//   - Loads stay on the client's own ladder: the weights they have logged
+//     (each on two of the last 60 sets or more, on the machine used last,
+//     written the way the row is). A load lands on the nearest of them; past
+//     either end the ladder carries on by the gap at that end (24 and 28 kg
+//     logged: 32 next). A weight the plan asked for and the client did not
+//     use (110 written, 105 logged) is left off until they log it. With
+//     fewer than two logged weights the real steps are not known: the usual
+//     step is counted from the weight prescribed now, and the row says so.
+//     Loads are written in the words the plan already uses ("17.5 kg dumbbell
+//     in each hand").
 //   - The range check and the default goal apply to the main movements.
 //     Accessory and core rows are left alone: the templates themselves
 //     program those outside the phase's range (10 to 12 reps in Strength).
@@ -66,9 +73,11 @@ export type PlanRow = {
   refWeek: number | null;
   /** how the weight is written, with {n} for the figure: "{n} kg dumbbell in each hand", "Bodyweight" */
   wording: string;
-  /** the client's usual step, counted from this weight */
+  /** the client's usual step, counted from this weight: used only when the ladder is not known */
   step: number;
   anchor: number | null;
+  /** the weights the client has logged for this exercise, lightest first: loads land on these */
+  ladder?: number[];
   /**
    * Pull-ups: the client's body weight, which the est. 1RM counts in. A % of
    * the est. 1RM is the whole load; the weight written is what is added to
@@ -92,7 +101,7 @@ export type Tpl = { id: string; name: string; level: string; phase: string; days
 export type SavedSlot = TemplateSlot & { pct?: number | null; aim?: Aim };
 /** Set when the exercise was logged on more than one machine: the figures are from machine `n`, the one used last. */
 export type FigMachine = { n: number; /** its usual weight */ level: number; /** the other machines used in the phase under review */ others: number[]; /** free weights: logged in different ways, no machine */ free: boolean };
-export type Fig = { last: number | null; best: number | null; step: number; anchor: number | null; machine?: FigMachine | null; /** body weight counted into the est. 1RM (pull-ups) */ body?: number | null; /** the weight written is support taken off it */ support?: boolean };
+export type Fig = { last: number | null; best: number | null; step: number; anchor: number | null; ladder?: number[]; machine?: FigMachine | null; /** body weight counted into the est. 1RM (pull-ups) */ body?: number | null; /** the weight written is support taken off it */ support?: boolean };
 /** An exercise's figures, apart for the weeks written per side or hand and the weeks written as a plain figure. */
 export type Figures = { name: string; unit: Unit; /** how its weight was last written */ wording: string | null; per: Fig | null; plain: Fig | null };
 
@@ -126,15 +135,31 @@ export function baseOf(row: Pick<PlanRow, "last" | "best" | "pick">, loadBase: L
   return want === "best" ? row.best ?? row.last : row.last ?? row.best;
 }
 
-/** A load on the client's ladder: their usual step, counted from the weight they last logged. */
-export function onLadder(load: number, row: Pick<PlanRow, "step" | "anchor">) {
+/** The real steps are known: the client has logged two weights or more. */
+export const ladderKnown = (row: Pick<PlanRow, "ladder">) => (row.ladder?.length ?? 0) >= 2;
+
+/**
+ * A load on the client's ladder: the nearest weight they have logged, and past
+ * either end the gap at that end carried on. With no ladder, their usual step
+ * counted from the weight prescribed now.
+ */
+export function onLadder(load: number, row: Pick<PlanRow, "step" | "anchor" | "ladder">) {
+  const L = row.ladder;
+  // between two weights of the ladder: the nearer one, the lighter on a tie. Past its ends, the gap at that end.
+  if (L && L.length >= 2) {
+    const r2 = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+    const lo = L[0], hi = L[L.length - 1];
+    if (load > hi) { const gap = hi - L[L.length - 2]; return r2(hi + Math.round((load - hi) / gap) * gap); }
+    if (load < lo) { const gap = L[1] - lo; return r2(lo - Math.round((lo - load) / gap) * gap); }
+    return L.reduce((near, w) => (Math.abs(w - load) < Math.abs(near - load) - 0.001 ? w : near), lo);
+  }
   const step = row.step > 0 ? row.step : 2.5;
   const from = row.anchor ?? 0;
   return Math.max(0, Math.round((from + Math.round((load - from) / step) * step) * 100) / 100);
 }
 
 type Body = Pick<PlanRow, "body" | "support">;
-type Loaded = Pick<PlanRow, "step" | "anchor"> & Body;
+type Loaded = Pick<PlanRow, "step" | "anchor" | "ladder"> & Body;
 /** The whole load a written weight stands for: on a pull-up, the client's body weight plus the weight added, or less the support. */
 export const wholeLoad = (weight: number, row: Body) => (row.body == null ? weight : row.support ? Math.max(0, row.body - weight) : row.body + weight);
 /** The weight to write for a whole load: itself, the weight to add to the body weight, or the support to take off it. */
@@ -176,10 +201,10 @@ export function wordingOf(text: string | null | undefined, unit: Unit): { wordin
 /** An exercise's figures for a row: the weeks written the way the row is, in the row's unit. */
 export function figuresFor(f: Figures | undefined, wording: string, unit: Unit): Fig {
   const g = f ? (perOne(wording) ? f.per : f.plain) : null;
-  if (!f || !g) return { last: null, best: null, step: usualStep(unit), anchor: null, body: null, support: false };
+  if (!f || !g) return { last: null, best: null, step: usualStep(unit), anchor: null, ladder: [], body: null, support: false };
   if (f.unit === unit) return g;
   const to = (n: number | null) => (n == null ? null : round1(toUnit(n, f.unit, unit)));
-  return { last: to(g.last), best: to(g.best), step: usualStep(unit), anchor: to(g.anchor), machine: g.machine ? { ...g.machine, level: to(g.machine.level)!, others: g.machine.others.map((x) => to(x)!) } : null, body: to(g.body ?? null), support: g.support };
+  return { last: to(g.last), best: to(g.best), step: usualStep(unit), anchor: to(g.anchor), ladder: (g.ladder ?? []).map((x) => Math.round(toUnit(x, f.unit, unit) * 100) / 100), machine: g.machine ? { ...g.machine, level: to(g.machine.level)!, others: g.machine.others.map((x) => to(x)!) } : null, body: to(g.body ?? null), support: g.support };
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +442,9 @@ export function outsideRange(row: PlanRow, w: PlanWeek, tools: Tools | null) {
 // From the client's data (server)
 // ---------------------------------------------------------------------------
 
+/** The equipment a weight is written for, when it says: a ladder is of one kind of equipment. */
+const kitOf = (text: string | null | undefined) => /kettlebell|\bkb\b|dumbbell|\bdb\b|barbell|\bplates?\b|\bband|\bvest\b|\bbelt\b/i.exec(text ?? "")?.[0].toLowerCase().replace(/^kb$/, "kettlebell").replace(/^db$/, "dumbbell").replace(/s$/, "") ?? "";
+
 const KG_STEP = { min: 0.5, max: 5, usual: 2.5 };
 const LB_STEP = { min: 1, max: 10, usual: 5 };
 
@@ -456,7 +484,7 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
       const usual = (m: number) => round1(toUnit(mach.levels.get(k)?.[m] ?? 0, "kg", unit));
       const machine: FigMachine | null = every.some((x) => x.m !== used) ? { n: used, level: usual(used), others: others.map(usual), free: freeWeight(a.name, latest.text) } : null;
       let last: number | null = null, best: number | null = null;
-      const weights: { w: number; date: string }[] = [];
+      const weights: { w: number; date: string; kit: string }[] = [];
       // on a pull-up: what the set had on top of the body weight, below zero for support taken off it
       const onTop = (s: PSet) => (s.bodyweight == null ? null : Math.round(toUnit(Number(s.weight_logged) - s.bodyweight, s.weight_unit, unit) * 100) / 100);
       const latestOn = onTop(latest.s);
@@ -467,8 +495,8 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
         const wt = Math.round(toUnit(Number(s.weight_logged), s.weight_unit, unit) * 100) / 100;
         // the ladder is of the weight as it is written: on a pull-up the weight added, or the support
         const on = onTop(s);
-        if (on == null) weights.push({ w: wt, date: s.session_date });
-        else if (latestOn != null && (support ? on <= 0.01 : on >= -0.01)) weights.push({ w: Math.abs(on), date: s.session_date });
+        if (on == null) weights.push({ w: wt, date: s.session_date, kit: kitOf(text) || kitOf(a.name) });
+        else if (latestOn != null && (support ? on <= 0.01 : on >= -0.01)) weights.push({ w: Math.abs(on), date: s.session_date, kit: kitOf(text) || kitOf(a.name) });
         if (helpOnly(a.name, text, s) || !s.reps_logged || s.reps_logged < 1 || s.reps_logged > 12) continue;
         const est = epley(wt, s.reps_logged);
         if (best == null || est > best) best = est;
@@ -480,7 +508,47 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
       let gap: number | null = null;
       for (let i = 1; i < distinct.length; i++) if (distinct[i] - distinct[i - 1] > 0.01 && (gap == null || distinct[i] - distinct[i - 1] < gap)) gap = distinct[i] - distinct[i - 1];
       const step = gap == null ? lim.usual : Math.min(lim.max, Math.max(lim.min, Math.round(gap * 4) / 4));
-      return { last: last != null ? round1(last) : null, best: best != null ? round1(best) : null, step, anchor: recent[0]?.w ?? null, machine, body: latestOn != null ? bodyNow(unit) : null, support };
+      // The ladder: every weight logged on two of the last 60 sets or more (one set alone may be a slip in typing)
+      const count = new Map<number, { n: number; date: string }>();
+      // only of the equipment written now: dumbbells to 22.5 kg and then a 24 kg kettlebell are two ladders, not a 1.5 kg step
+      // (the exercise's name says the kind when the weight doesn't; with neither, every set counts)
+      const kit = kitOf(latest.text) || kitOf(a.name);
+      for (const x of recent.filter((y) => !kit || y.kit === kit).slice(0, 60)) if (x.w > 0) count.set(x.w, { n: (count.get(x.w)?.n ?? 0) + 1, date: count.get(x.w)?.date ?? x.date });
+      // A weight the plan asked for and the client did not use (110 kg written, 105 logged on every set) is
+      // taken as not on the equipment, until they log it again
+      const refused = new Map<number, string>();
+      if (latestOn == null) {
+        const byRx = new Map<string, { text: string | null; date: string; ws: number[] }>();
+        for (const { s, text } of sets) {
+          if (kit && (kitOf(text) || kitOf(a.name)) !== kit) continue;
+          const g = byRx.get(s.exercise_prescription_id) ?? { text, date: s.session_date, ws: [] };
+          byRx.set(s.exercise_prescription_id, g);
+          g.ws.push(Math.round(toUnit(Number(s.weight_logged), s.weight_unit, unit) * 100) / 100);
+          if (s.session_date > g.date) g.date = s.session_date;
+        }
+        byRx.forEach((g) => {
+          if (g.ws.length < 2 || !g.text || /^\s*next\b/i.test(g.text)) return;
+          const wu = unitIn(g.text) ?? unit;
+          const asked = wordingOf(g.text, wu).written;
+          if (asked == null) return;
+          const w = Math.round(toUnit(asked, wu, unit) * 100) / 100;
+          if (g.ws.some((x) => Math.abs(x - w) < 0.02)) return;
+          if (!refused.has(w) || refused.get(w)! < g.date) refused.set(w, g.date);
+        });
+      }
+      const off = (w: number) => { const r = refused.get(w); return r != null && r > (count.get(w)?.date ?? ""); };
+      const logged = Array.from(count).filter(([w, c]) => c.n >= 2 && !off(w)).map(([w]) => w).sort((x, y) => x - y);
+      // Past either end the ladder carries on by the gap at that end, six steps, without the weights that were not used
+      const ladder = [...logged];
+      if (logged.length >= 2) {
+        const r2 = (n: number) => Math.round(n * 100) / 100;
+        const top = logged[logged.length - 1], up = top - logged[logged.length - 2];
+        for (let i = 1; i <= 6; i++) if (!off(r2(top + i * up))) ladder.push(r2(top + i * up));
+        const low = logged[0], down = logged[1] - low;
+        for (let i = 1; i <= 6 && low - i * down > 0; i++) if (!off(r2(low - i * down))) ladder.unshift(r2(low - i * down));
+      } else ladder.length = 0;
+      // With no ladder the smallest gap can't be trusted either (it may be between two kinds of equipment): the usual step
+      return { last: last != null ? round1(last) : null, best: best != null ? round1(best) : null, step: ladder.length ? step : lim.usual, anchor: recent[0]?.w ?? null, ladder, machine, body: latestOn != null ? bodyNow(unit) : null, support };
     };
     const latest = a.sets.reduce((m, x) => (x.week > m.week ? x : m), a.sets[0]);
     out[k] = {
@@ -535,7 +603,7 @@ export function currentStructure(d: ProgressData, source: SourceSession[], ref: 
       const row: PlanRow = {
         id: `s${si}r${xi}`, exercise: e.exercise_name.trim(), pattern: (e.pattern ?? "").trim() || null, aim: "progress", goal: null, goalNote: "", unit,
         last: assisted ? null : fig.last, best: assisted ? null : fig.best, pick: null, refVolume, refWeek,
-        wording, step: fig.step, anchor: current.weight ?? fig.anchor, body: fig.body ?? null, support: !!fig.support, current, weeks: WEEKS.map(() => copy(current)),
+        wording, step: fig.step, anchor: current.weight ?? fig.anchor, ladder: fig.ladder ?? [], body: fig.body ?? null, support: !!fig.support, current, weeks: WEEKS.map(() => copy(current)),
       };
       return row;
     }),

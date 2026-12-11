@@ -5,8 +5,8 @@ back), 3 (the next-phase plan) and 4 (the plan writes the weeks) are built
 and went live on 11 December. Database update 0053 was run the same day, and
 the whole chain, with the AI week review, was tried on the made-up client
 "Plan Test" (see stage 4). A plan only affects a client once one is saved for
-them. The check-in's mobility question becomes a number of days once database
-update 0054 is run. Stages 5 and 6 are not built.
+them. Database update 0054 was run on 11 December too, so the check-in now
+asks mobility as a number of days. Stages 5 and 6 are not built.
 
 ## In short
 
@@ -390,22 +390,63 @@ Added 11 Dec. The plan can run 4, 8 or 12 weeks; you choose in step 10.
      that the client's equipment does not have (see the open point below),
      one planned load against an active pain entry, and block targets that
      no longer match the plan.
-   - **Open: planned loads that are off the equipment's real steps.** The
-     grid moves a load in the client's "usual step": the smallest gap
-     between the weights of their last 60 sets, kept between 0.5 and 5 kg.
-     On Plan Test that gave a calf raise at 110 kg (the machine goes 105,
-     115, 125), a 25.5 kg kettlebell (24, then 28) and a cable twist at
-     14.5 kg (the stack goes 11.25, 13.75, 16.25). The AI week review flags
-     them, and the coach can type over them in the grid, but the grid
-     should not suggest them. Not decided yet.
+   - **Loads land on logged weights. Built 11 Dec, not pushed yet**
+     (`lib/phase-plan.ts`). The "usual step" gave a calf raise at 110 kg, a
+     25.5 kg kettlebell and a cable twist at 14.5 kg, none on the equipment.
+     Now each exercise has a ladder: the weights logged on two or more of
+     its last 60 sets, on the machine used last. A suggested load lands on
+     the nearest one (the lighter on a tie); past either end the ladder
+     carries on by the gap at that end.
+     - A weight the plan asked for that the client did not use (110 kg
+       written, 105 logged on every set) is left off until they log it.
+     - A ladder is of one kind of equipment, as the weight is written:
+       dumbbells up to 22.5 kg and then a 24 kg kettlebell are not a 1.5 kg
+       step.
+     - With fewer than two logged weights the row says "Step not known" and
+       moves in the usual 2.5 kg (5 lb).
+     - A typed weight is kept as typed. A plan saved before this keeps its
+       loads until a row is changed.
+     - On logs shaped like Plan Test's: calf raise 110 becomes 105 (then
+       115), cable twist 14.5 becomes 13.75, the kettlebell is "Step not
+       known". Not yet clicked through in the grid.
    - Still not tried: the review-week hold (it runs in the hourly job, for
      clients on the app) and "Save as a template" (it would add to the real
      template list).
    - Before the live test, checked with made-up weeks (33 checks of the
      rules, 36 of whole drafts against an in-memory copy of the tables).
 
-5. **AI draft, targets, note, client card (step 11).** One "phase review"
-   draft replaces today's 4-week review draft, on the same 4-week rhythm.
+5. **AI draft, targets, note, client card (step 11). Built 11 Dec, not
+   pushed.** Needs database update `0055_phase_notes.sql` (one table:
+   the phase note and the client's copy of the plan's goals). Until it is
+   run the note can't be saved and the client's card shows targets only;
+   everything else works.
+   - **The AI draft** (`lib/ai/tasks.ts`) now also gives: a suggestion for
+     each step (training, weight and nutrition, cardio, mobility, tests,
+     health), shown at the top of that step; continue or switch, and which
+     exercises it would hold on Maintain, shown on step 10; and a draft of
+     the phase note. Words only: it never sets the grid (your choice,
+     11 Dec). Drafts made before this show as before.
+   - **The phase note** (`components/coach/phase-note.tsx`): step 11 has
+     a box that starts from the AI's draft, 4 to 6 sentences in your
+     voice, with its own Save. The client sees it once Week 1 of that
+     phase is live.
+   - **The client's "This phase" card** (Profile, in place of "Next 4
+     weeks"; `lib/phase-card.ts`): the note, the targets, and "Lifts to
+     progress": each progressed exercise that has a goal, with where it
+     stands ("volume +10%, at +6%"). Volume is the latest logged week
+     against the last week of the phase before; est. 1RM is the best of
+     the phase so far against the base. Rehab shows the goal in words.
+     The goals are copied from the plan when the plan or the note is saved.
+   - **Changed for every client:** targets saved for a phase that has not
+     started no longer show to the client until that phase's Week 1 is
+     live.
+   - **Publishing Week 1 of a phase that has a note** tells the client once
+     ("Your new phase") and no weekly note is drafted for the week before:
+     the phase note replaces it (your choice, 11 Dec). With no phase note
+     the weekly note is drafted as before.
+   - Checked: 10 checks of the goal rules; the review page, the note box
+     and the card opened on Plan Test in the preview. Not tried: the AI
+     draft itself (needs the live app), saving a note (needs 0055).
 6. **Roll-out.** Test client first, then the clients whose Week 4 comes first.
    Each client's first phase review falls at the end of their current Week 4;
    the old 4-week review is switched off for a client at that point.

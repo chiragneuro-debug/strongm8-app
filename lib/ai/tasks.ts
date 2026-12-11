@@ -126,14 +126,45 @@ const CALL_SCHEMA: JsonSchema = obj({
   life_events: LIFE_EVENTS,
 });
 
-export type ProfileReview = { summary: string; block_review: { target: string; verdict: "met" | "partly" | "not_met"; evidence: string }[]; next_targets: string[]; flags: string[] };
+/** What the AI suggests for one step of the phase review page. */
+export type StepNote = { step: "training" | "weight_nutrition" | "cardio" | "mobility" | "tests" | "health"; note: string };
+export type ProfileReview = {
+  summary: string;
+  block_review: { target: string; verdict: "met" | "partly" | "not_met"; evidence: string }[];
+  next_targets: string[];
+  flags: string[];
+  // Since stage 5 of the phase review; drafts made before it don't have these
+  steps?: StepNote[];
+  next_phase?: { choice: "continue" | "switch"; phase: string; reason: string };
+  maintain?: { exercise: string; reason: string }[];
+  phase_note?: string;
+};
 const PROFILE_SCHEMA: JsonSchema = obj({
-  summary: str("4-8 short lines for Chirag: the last 4 weeks of training, cardio, body weight, nutrition and adherence, and where the client stands against their goals."),
+  summary: str("4-8 short lines for Chirag: the phase's training, cardio, body weight, nutrition and adherence, and where the client stands against their goals."),
   block_review: arr(
     obj({ target: str("The block target, as written."), verdict: oneOf(["met", "partly", "not_met"]), evidence: str("The data behind the verdict.") }),
     "One entry per current block target. Empty if there are none."
   ),
+  steps: arr(
+    obj({
+      step: oneOf(["training", "weight_nutrition", "cardio", "mobility", "tests", "health"]),
+      note: str("1-2 short lines for Chirag: what the data of this phase says for this step and what you would decide (for cardio and mobility: maintain or progress, and how). Name the data."),
+    }),
+    "One entry for each of the six steps of the review, in this order. Say 'Nothing to go on' when the data is missing."
+  ),
+  next_phase: obj({
+    choice: oneOf(["continue", "switch"]),
+    phase: str("The training phase for the next 4 weeks: Muscular Endurance, Hypertrophy, Strength, Power, Rehab or Maintenance."),
+    reason: str("1-2 lines: why continue this phase type or switch, from the client's goals, level, the phase's results and how long they have been in this phase type."),
+  }),
+  maintain: arr(
+    obj({ exercise: str("The exercise name, as written in the plan."), reason: str("One line: why hold it for the next phase (pain, a health entry, technique, a stall, or a deliberate focus elsewhere).") }),
+    "Exercises you would set to Maintain (same sets, reps, load and rest all phase) in the next phase's plan. Every other exercise is progressed. Empty if none."
+  ),
   next_targets: arr(str(), "3-5 specific, measurable targets for the next 4 weeks, written for the client to read."),
+  phase_note: str(
+    "The phase note the client reads with Week 1 of the next phase, in Chirag's voice, first person: 4-6 short sentences. What went well in the phase just finished (one or two concrete results from their logs), what the next phase is for, and the one or two things to focus on. No targets list (they are shown beside it), no percentages of 1RM, no 'maintain' or 'progress' labels."
+  ),
   flags: arr(str(), "Anything Chirag should look at: retest due, restriction changes, adherence, phase change. Empty if none."),
 });
 
@@ -391,7 +422,7 @@ export async function draftProfileReview(
     // The phase's last week is saved with the draft, so each phase gets one automatic review
     { client_id: clientId, kind: "profile", week_id: phase?.lastWeekId ?? null },
     { weeksBack: 4, focusWeekId: phase?.lastWeekId },
-    `${what} Score each current block target against the data, summarise the phase for Chirag, and propose the targets for the next 4 weeks.`,
+    `${what} Chirag does this review on his own, step by step: consistency, training, weight and nutrition, goals, challenges, cardio, mobility, tests, health, then the plan for the next phase, then the targets and a short note for the client. Score each current block target against the data, summarise the phase for Chirag, give your suggestion for each step, say whether to continue this phase type or switch and which exercises you would hold on Maintain, propose the targets for the next 4 weeks, and draft the phase note. You only suggest: Chirag sets the plan himself.`,
     PROFILE_SCHEMA,
     { model: AI_MODEL_LIGHT, ...run }
   );

@@ -109,6 +109,12 @@ export default function ProfileReviewCard({
               <Bullets items={p.flags} />
             </div>
           )}
+          {p.next_phase && (
+            <p>
+              <b>Next phase: {p.next_phase.choice === "switch" ? `switch to ${p.next_phase.phase}` : `continue ${p.next_phase.phase}`}.</b> {p.next_phase.reason}
+              {p.maintain && p.maintain.length > 0 && <span className="block text-xs text-muted">Would hold on Maintain: {p.maintain.map((m) => m.exercise).join(", ")}. The reasons are under step 10.</span>}
+            </p>
+          )}
           {scored.length > 0 && (
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Targets from week {currentBlock!.fromWeek}</p>

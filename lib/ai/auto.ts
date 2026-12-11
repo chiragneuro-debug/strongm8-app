@@ -3,9 +3,12 @@ import type { Admin } from "@/lib/supabase/admin";
 import { draftProfileReview, draftWeeklyNote, lastWeekEmpty, notifyCoach, reviewWeek, weekBasis, type Notify, type WeekReview } from "./tasks";
 import { aiConfigured } from "./claude";
 import { allPhases, phaseSpan } from "@/lib/phase-reviews";
+import { notifyUser } from "@/lib/notify";
 
 // What happens automatically once a new week is published:
-//  - the weekly progress note for the week that just ended is drafted
+//  - the weekly progress note for the week that just ended is drafted, unless
+//    the new week starts a phase with a phase note: then the client is told
+//    about that note instead
 // And when a phase's last week closes (lib/phase-clock.ts):
 //  - the phase review is drafted
 // Chirag gets a notification for each draft to review. Nothing reaches the
@@ -52,8 +55,26 @@ export async function afterWeekPublished(admin: Admin, weekId: string, opts: { p
 
   const tasks: Promise<void>[] = [];
 
+
+  // A phase note saved for the phase this week starts (migration 0055; none before it). The client is told
+  // once, and it stands in for the weekly note of the week before: Week 4's news is in the phase note.
+  const { data: pn } = await admin.from("phase_notes").select("note").eq("client_id", clientId).eq("from_week", week.week_number).maybeSingle();
+  const phaseNote = ((pn as { note: string | null } | null)?.note ?? "").trim();
+  if (phaseNote) {
+    const { data: c } = await admin.from("clients").select("auth_user_id, app_access").eq("id", clientId).maybeSingle();
+    const who = c as { auth_user_id: string | null; app_access: boolean | null } | null;
+    if (who?.auth_user_id && who.app_access !== false)
+      tasks.push(
+        notifyUser(admin, who.auth_user_id, "messages", { title: "Your new phase", body: "Chirag's note and your targets for the next 4 weeks are on your profile.", url: "/progress/profile", tag: `phase-note-${week.id}` }, { once: `phase-note:${week.id}` })
+          .then(() => {
+            done.push(`phase note W${week.week_number}: client told`);
+          })
+          .catch(() => {})
+      );
+  }
+
   // 1. Weekly note for the week that just ended
-  if (prev) {
+  if (prev && !phaseNote) {
     const [noteRes, draftsRes] = await Promise.all([
       admin.from("weekly_notes").select("id").eq("client_id", clientId).eq("week_id", prev.id).maybeSingle(),
       admin.from("ai_drafts").select(DRAFT_COLS).eq("client_id", clientId).eq("week_id", prev.id).eq("kind", "weekly_summary"),
