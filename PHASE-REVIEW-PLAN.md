@@ -1,13 +1,12 @@
 # Phase reviews: one review at the end of every phase, and a plan for the next
 
 Plan written 11 December 2026. Stages 1 (one clock), 2 (the review, looking
-back), 3 (the next-phase plan) and 4 (the plan writes the weeks) are built,
-not yet pushed. Database update 0053 was run on 11 December, and saving a plan
-and drafting from it were tried the same day on the made-up client "Plan
-Test" (see stage 4). The live app still runs the old code, so no real client
-is affected until this is pushed. The check-in's mobility question becomes a
-number of days once database update 0054 is run. Stages 5 and 6 are not
-built.
+back), 3 (the next-phase plan) and 4 (the plan writes the weeks) are built
+and went live on 11 December. Database update 0053 was run the same day, and
+the whole chain, with the AI week review, was tried on the made-up client
+"Plan Test" (see stage 4). A plan only affects a client once one is saved for
+them. The check-in's mobility question becomes a number of days once database
+update 0054 is run. Stages 5 and 6 are not built.
 
 ## In short
 
@@ -382,11 +381,26 @@ Added 11 Dec. The plan can run 4, 8 or 12 weeks; you choose in step 10.
      logged in Week N. This draft takes week 2 of the plan anyway: hold it,
      or repeat last week"; the "Build the next week" card says when the
      draft will come from the plan.
-   - **Not tried: the AI week review itself.** The local preview has no AI
-     key, and the live app has not got this code yet. Try it on Plan Test's
-     Week 30 draft once this is pushed. Also not tried: the review-week
-     hold (it runs in the hourly job, for clients on the app) and "Save as
-     a template" (it would add to the real template list).
+   - **The AI week review, tried on the live app on 11 Dec** (Plan Test's
+     Week 30 draft, with nothing logged in Week 29). It read the plan and
+     said so on each exercise ("Plan steps to 4 x 8-10 at 95 kg ...
+     suggest repeating Week 29"). It held every exercise the plan stepped
+     up, left the two maintained ones alone, and said the easier steps
+     could follow the plan as written. It also caught three planned loads
+     that the client's equipment does not have (see the open point below),
+     one planned load against an active pain entry, and block targets that
+     no longer match the plan.
+   - **Open: planned loads that are off the equipment's real steps.** The
+     grid moves a load in the client's "usual step": the smallest gap
+     between the weights of their last 60 sets, kept between 0.5 and 5 kg.
+     On Plan Test that gave a calf raise at 110 kg (the machine goes 105,
+     115, 125), a 25.5 kg kettlebell (24, then 28) and a cable twist at
+     14.5 kg (the stack goes 11.25, 13.75, 16.25). The AI week review flags
+     them, and the coach can type over them in the grid, but the grid
+     should not suggest them. Not decided yet.
+   - Still not tried: the review-week hold (it runs in the hourly job, for
+     clients on the app) and "Save as a template" (it would add to the real
+     template list).
    - Before the live test, checked with made-up weeks (33 checks of the
      rules, 36 of whole drafts against an in-memory copy of the tables).
 
