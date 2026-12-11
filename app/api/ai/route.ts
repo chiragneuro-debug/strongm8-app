@@ -5,6 +5,7 @@ import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep, draftProfileReview, draftWeeklyNote, reviewWeek } from "@/lib/ai/tasks";
 import { afterWeekPublished } from "@/lib/ai/auto";
 import { cycleState, makeDraft } from "@/lib/cycle";
+import { allPhases } from "@/lib/phase-reviews";
 
 // Coach-only: asks Claude for a draft. Runs as a route (not a server action)
 // so it can take a few minutes. The draft is saved in ai_drafts either way.
@@ -42,7 +43,8 @@ export async function POST(req: Request) {
       b.kind === "week_plan" ? await reviewWeek(admin, b.weekId)
       : b.kind === "weekly_summary" ? await draftWeeklyNote(admin, b.clientId, b.weekId)
       : b.kind === "call_prep" ? await draftCallPrep(admin, b.bookingId)
-      : b.kind === "profile" ? await draftProfileReview(admin, b.clientId)
+      // The phase review: tied to the phase that has just closed, if one is waiting
+      : b.kind === "profile" ? await draftProfileReview(admin, b.clientId, { phase: (await allPhases(admin, { clientId: b.clientId }))[0]?.due ?? null })
       : null;
     if (!r) return NextResponse.json({ error: "Unknown draft type." }, { status: 400 });
     return NextResponse.json({ id: r.id });

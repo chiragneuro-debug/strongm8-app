@@ -2,9 +2,46 @@ import Link from "next/link";
 import { Card, SectionTitle } from "@/components/ui";
 import { ZOOMS, ZOOM_LABEL, phaseTable, type Period, type Zoom } from "@/lib/phase-table";
 import PhaseRows from "@/components/coach/phase-rows";
+import { MACHINE_FROM, isBodyLabel } from "@/lib/logged-weight";
 import type { ProgressData } from "@/lib/progress-calc";
 
 const day = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
+
+/** One period's exercises: first logged week against the last. */
+export function PeriodRows({ p, unit }: { p: Period; unit: string }) {
+  const labels = p.rows.flatMap((r) => [r.machine, ...(r.parts ?? []).map((x) => x.machine)]).filter(Boolean) as string[];
+  const machines = labels.some((x) => !isBodyLabel(x));
+  const body = labels.some(isBodyLabel);
+  return (
+    <>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[36rem] text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted">
+            <th className="px-3 py-2 font-medium">{p.grouped ? "Movement" : "Exercise"}</th>
+            <th className="px-3 py-2 font-medium">Est. 1RM ({unit})</th>
+            <th className="px-3 py-2 font-medium">Volume</th>
+            <th className="px-3 py-2 font-medium">Best set</th>
+            <th className="px-3 py-2 text-right font-medium">Weeks</th>
+          </tr>
+        </thead>
+        <PhaseRows rows={p.rows} grouped={p.grouped} weeks={p.weeks} />
+      </table>
+    </div>
+    {machines && (
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        An exercise whose usual weight is {MACHINE_FROM} times apart or more between sessions is taken as logged on different machines. Each machine has its own row and is compared only with itself.
+      </p>
+    )}
+    {body && (
+      <p className="border-t border-line px-3 py-2 text-xs text-muted">
+        Pull-ups and chin-ups count the client&apos;s body weight that week: plus the weight added, less the support of an assisted machine. Est. 1RM and volume are of that whole load. The best set shows what was added or taken off (BW + 5 {unit}, BW − 35 {unit}).
+      </p>
+    )}
+    </>
+  );
+}
+
 function PeriodBlock({ p, unit, open }: { p: Period; unit: string; open: boolean }) {
   const w = p.weight;
   const dw = w && w.firstWeek !== w.lastWeek ? Math.round((w.last - w.first) * 10) / 10 : null;
@@ -30,19 +67,8 @@ function PeriodBlock({ p, unit, open }: { p: Period; unit: string; open: boolean
       {p.rows.length === 0 ? (
         <p className="border-t border-line px-3 py-2.5 text-sm text-muted">No sets logged.</p>
       ) : (
-        <div className="overflow-x-auto border-t border-line">
-          <table className="w-full min-w-[36rem] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="px-3 py-2 font-medium">{p.grouped ? "Movement" : "Exercise"}</th>
-                <th className="px-3 py-2 font-medium">Est. 1RM ({unit})</th>
-                <th className="px-3 py-2 font-medium">Volume</th>
-                <th className="px-3 py-2 font-medium">Best set</th>
-                <th className="px-3 py-2 text-right font-medium">Weeks</th>
-              </tr>
-            </thead>
-            <PhaseRows rows={p.rows} grouped={p.grouped} weeks={p.weeks} />
-          </table>
+        <div className="border-t border-line">
+          <PeriodRows p={p} unit={unit} />
         </div>
       )}
     </details>

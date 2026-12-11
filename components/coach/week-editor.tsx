@@ -25,6 +25,9 @@ import { REASON_LABEL, openComments, videoRequest, type FormComment, type FormSt
 import SetPlan, { linkedFlags, relabel, resizePlan } from "@/components/coach/set-plan";
 import AiChat from "@/components/coach/ai-chat";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
+import Link from "next/link";
+import { followsPlan, planGap, plannedText, type PlanView } from "@/lib/plan-week";
+import { rebuildDraftFromPlan } from "@/app/actions/phase-plan";
 
 type LibItem = { id: string; name: string; pattern: string | null; movement?: string | null; video_url: string | null; library_tab: string | null };
 type Exercise = EditableWeek["sessions"][number]["exercises"][number];
@@ -87,7 +90,10 @@ export default function WeekEditor({
   doneBefore = [],
   reviewChat = null,
   askToBook = false,
+  plan = null,
 }: {
+  /** The saved phase plan's column for this week, set against its exercises (lib/plan-week.ts) */
+  plan?: PlanView | null;
   /** Ticked: publishing also asks the client to book a follow-up call */
   askToBook?: boolean;
   /** The "Discuss with AI" conversation about this draft, if there is one */
@@ -372,6 +378,52 @@ export default function WeekEditor({
         </div>
       </header>
 
+      {plan && (() => {
+        const gap = planGap(plan, w.sessions.map((x) => ({ id: x.id, exercise_prescriptions: x.exercises.filter((e) => e.exercise_name.trim()) })));
+        const off = gap.changed + gap.outside + gap.swapped + gap.missing;
+        const parts = [
+          gap.changed > 0 && `${gap.changed} changed from the plan`,
+          gap.swapped > 0 && `${gap.swapped} in another exercise's place`,
+          gap.outside > 0 && `${gap.outside} not in the plan`,
+          gap.missing > 0 && `${gap.missing} in the plan but not here (${plan.missing.join(", ")})`,
+        ].filter(Boolean);
+        return (
+          <div className={`mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-r-xl border-l-4 px-4 py-2 text-sm text-ink ${off ? "border-amber bg-amber-tint" : "border-navy bg-white"}`}>
+            <span>
+              <b>Phase plan: {plan.phaseType}, Week {plan.week} of 4</b> (weeks {plan.fromWeek} to {plan.toWeek}{plan.blocks > 1 ? `, block ${plan.position} of ${plan.blocks}` : ""}).{" "}
+              {off ? `${gap.total - gap.changed - gap.outside - gap.swapped} of ${gap.total} exercises are as planned: ${parts.join(", ")}.` : live ? "Every exercise is as the plan had it." : "Sets, reps, rest and loads are the plan's. Change any of them here; the plan stays as it is."}
+            </span>
+            {!live && off > 0 && (
+              <button
+                disabled={!!busy}
+                onClick={async () => {
+                  if (!window.confirm(`Rebuild Week ${w.week_number} from the plan? Its sessions and exercises are replaced by the plan's, and any change made here is lost. The week's days, check-in questions and mobility stay.`)) return;
+                  setBusy("rebuild");
+                  setError(null);
+                  try {
+                    // Let a save that is under way finish, and drop edits still waiting: the rebuild replaces them
+                    await chain.current;
+                    savedVersion.current = version.current;
+                    setDirty(false);
+                    await rebuildDraftFromPlan(clientId, w.id);
+                    window.location.reload();
+                  } catch (e) {
+                    setError((e as Error).message);
+                    setBusy(null);
+                  }
+                }}
+                className="font-semibold text-navy disabled:opacity-50"
+              >
+                {busy === "rebuild" ? "Rebuilding…" : "Rebuild from the plan"}
+              </button>
+            )}
+            <Link href={`/coach/clients/${clientId}?tab=profile&view=review#step-10`} className="font-medium text-navy">
+              Open the plan →
+            </Link>
+          </div>
+        );
+      })()}
+
       {notes.length > 0 && (
         <div className="mb-4 flex flex-col gap-2">
           {notes.map((n) => (
@@ -394,7 +446,7 @@ export default function WeekEditor({
       {!live && (
         <Card className="mb-4">
           <SectionTitle aside={aiReview && !isStuck(aiReview) && aiReview.status !== "running" ? <span className="text-xs text-muted">{when(aiReview.created_at)}</span> : undefined}>AI review</SectionTitle>
-          {!aiReview || isStuck(aiReview) || aiReview.status === "failed" ? (
+          {!aiReview || isStuck(aiReview) || aiReview.status === "failed" || aiReview.status === "rejected" ? (
             <div className="flex flex-col gap-2">
               {aiReview?.status === "failed" && <p className="text-sm text-red-700">Last try failed: {aiReview.error}</p>}
               {aiReview && isStuck(aiReview) && <p className="text-sm text-red-700">The last review didn&apos;t finish.</p>}
@@ -770,6 +822,32 @@ export default function WeekEditor({
                       <Field label="Rest"><StepInput label="rest" className={inp} value={e.prescribed_rest ?? ""} bump={bumpRest} onValue={(v) => editExercise(si, xi, { prescribed_rest: v || null })} /></Field>
                       <Field label="Weight"><StepInput label="weight" className={g("weight")} value={e.prescribed_weight ?? ""} placeholder="12 kg dumbbell" bump={bumpWeight} onValue={(v) => editExercise(si, xi, { prescribed_weight: v || null })} /></Field>
                     </div>
+                    {plan && e.exercise_name.trim() && (() => {
+                      const l = plan.lines[e.id];
+                      if (!l) return live ? null : <p className="text-xs text-muted">Not in the phase plan.</p>;
+                      // In another exercise's place: the plan's sets, reps and rest apply, its load does not
+                      const p = l.planExercise ? { ...l.planned, weight: null, pct: null } : l.planned;
+                      const same = followsPlan(e, p);
+                      return (
+                        <p className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${same ? "text-muted" : "text-[#9A5419]"}`}>
+                          <span>
+                            <b>Plan, week {plan.week}:</b> {l.planExercise ? `${l.planExercise} here · ` : ""}{plannedText(p)} · {l.aim === "maintain" ? "Maintain" : "Progress"}
+                            {same ? "" : " · changed here"}{e.set_plan?.length ? " · set by set here" : ""}
+                          </span>
+                          {!live && !same && (
+                            <button
+                              onClick={() => editExercise(si, xi, {
+                                prescribed_sets: p.sets ?? e.prescribed_sets, prescribed_reps: p.reps ?? e.prescribed_reps, prescribed_rest: p.rest ?? e.prescribed_rest,
+                                prescribed_weight: p.weight ?? e.prescribed_weight, set_plan: null,
+                              })}
+                              className="font-semibold text-navy"
+                            >
+                              Use the plan
+                            </button>
+                          )}
+                        </p>
+                      );
+                    })()}
                     <SetPlan ex={e} onChange={(patch) => editExercise(si, xi, patch)} />
                     <div className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto] md:items-center">
                       <AutoTextarea aria-label="Instructions" className={inp} value={e.instructions ?? ""} placeholder="Instructions for the client (optional)" onChange={(ev) => editExercise(si, xi, { instructions: ev.target.value || null })} />
@@ -1076,7 +1154,7 @@ export default function WeekEditor({
                   await save();
                   await approveWeek(w.id, clientId, w.week_number);
                   if (aiReview?.status === "proposed") await decideDraft(aiReview.id, "approved", aiDone).catch(() => {});
-                  // Start the weekly note (and 4-week review if due) in the background; Chirag is notified when ready
+                  // Start the weekly note (and the phase review if one is due) in the background; Chirag is notified when ready
                   fetch("/api/ai", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "after_publish", weekId: w.id }) }).catch(() => {});
                   // Push (or email) the client that their week is ready
                   await notifyWeekLive(w.id).catch(() => {});

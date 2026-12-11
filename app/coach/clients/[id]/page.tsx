@@ -12,11 +12,17 @@ import { daysPerWeek } from "@/lib/registration";
 import WeeksList from "@/components/coach/weeks-list";
 import MediaTab from "@/components/coach/media-tab";
 import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-tabs";
+import PhaseReview from "@/components/coach/phase-review";
+import { clockDay, phaseClock } from "@/lib/phase-clock";
+import { loadPlanPhase, weekOfPhase } from "@/lib/plan-week";
+import { retestState, retestWhen } from "@/lib/retest";
 import CallPrepCard from "@/components/coach/call-prep";
 import WeekPicker from "@/components/progress/week-picker";
 import { niceDate, relDay } from "@/lib/dates";
 import { ClientDetailsForm, CoachNotes, HealthRegister, TargetsForm, type Note, type Restriction } from "@/components/coach/client-forms";
 import { fillBlankWeights } from "@/lib/blank-weight";
+import { countedSets, machines } from "@/lib/logged-weight";
+import type { PWeight } from "@/lib/progress-calc";
 import CallNotesCard, { type CallNote } from "@/components/coach/call-notes";
 import { termsCurrent } from "@/lib/terms";
 import { isMinor } from "@/lib/guardian";
@@ -36,11 +42,11 @@ const TABS = [
 ] as const;
 const VIEWS: Record<string, [string, string][]> = {
   progress: [["notes", "Weekly notes"], ["analysis", "Analysis"], ["media", "Videos & photos"]],
-  profile: [["review", "4-week review"], ["notes", "Health & notes"], ["details", "Details"], ["onboarding", "Onboarding"]],
+  profile: [["overview", "Overview"], ["review", "Phase review"], ["notes", "Health & notes"], ["details", "Details"], ["onboarding", "Onboarding"]],
 };
 // Older links (notifications already sent) still land in the right place
 const OLD: Record<string, [string, string]> = {
-  athlete: ["profile", "review"], analysis: ["progress", "analysis"], media: ["progress", "media"],
+  athlete: ["profile", "overview"], analysis: ["progress", "analysis"], media: ["progress", "media"],
 };
 
 const STATUS = STATUS_LABEL;
@@ -51,7 +57,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const [client, { program, weeks }, { data: retest }, { data: consents }, { data: subs }] = await Promise.all([
     getCoachClient(params.id),
     getProgram(params.id),
-    sb.from("assessment_retest_due").select("retest_due_on").eq("client_id", params.id).maybeSingle(),
+    sb.from("assessment_retest_due").select("last_fitness_test").eq("client_id", params.id).maybeSingle(),
     sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", params.id).order("consented_at", { ascending: false }).limit(5),
     sb.from("subscriptions").select(SUB_COLS).eq("client_id", params.id),
   ]);
@@ -70,7 +76,11 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const drafts = weeks.filter((w) => w.status !== "live");
   const today = new Date().toISOString().slice(0, 10);
   const overdue = !!client.paid_till && client.paid_till < today;
-  const retestDue = (retest as { retest_due_on: string | null } | null)?.retest_due_on ?? null;
+  // Fitness retest: Week 4 of every third phase (lib/retest.ts). Flagged from its week until results are in.
+  const clockToday = clockDay(client.timezone);
+  const retestOn = retestWhen(phaseClock(weeks, clockToday), (retest as { last_fitness_test: string | null } | null)?.last_fitness_test ?? null, clockToday);
+  const retestAt = retestOn && client.status === "active" ? retestState(retestOn, clockToday) : null;
+  const retestFlag = retestAt === "overdue" || retestAt === "this_week";
 
   return (
     <>
@@ -99,7 +109,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
         <EndCoachingControl clientId={client.id} name={client.name} status={client.status} sub={mainSub ? { status: mainSub.status } : null} />
       </div>
       <BreakInfo clientId={client.id} name={client.name} status={client.status} />
-      {(drafts.length > 0 || minor || (retestDue && retestDue < today)) && (
+      {(drafts.length > 0 || minor || retestFlag) && (
         <div className="mb-4 flex flex-col gap-2">
           {drafts.length > 0 && (
             <Link href={`/coach/clients/${client.id}/weeks/${drafts[drafts.length - 1].id}`} className="flex items-center justify-between rounded-xl bg-amber-tint px-4 py-2.5 text-sm">
@@ -111,8 +121,12 @@ export default async function CoachClientPage({ params, searchParams }: { params
             </Link>
           )}
           {minor && <GuardianCard clientId={client.id} current={termsCurrent(client.guardian_consent_version)} consents={(consents ?? []) as Consent[]} />}
-          {retestDue && retestDue < today && (
-            <p className="rounded-xl bg-paper px-4 py-2 text-sm text-muted">Fitness retest due since {niceDate(retestDue, { weekday: false })} (every 3 months). Ask on your next call.</p>
+          {retestFlag && (
+            <p className="rounded-xl bg-paper px-4 py-2 text-sm text-muted">
+              {retestAt === "overdue"
+                ? `Fitness retest overdue: it was due by ${niceDate(retestOn!.by, { weekday: false })}. Ask on your next call.`
+                : `Fitness retest this week: results due by ${niceDate(retestOn!.by, { weekday: false })}.`}
+            </p>
           )}
         </div>
       )}
@@ -153,7 +167,8 @@ export default async function CoachClientPage({ params, searchParams }: { params
       {tab === "progress" && view === "notes" && <CoachProgressTab clientId={client.id} week={searchParams.week} />}
       {tab === "progress" && view === "analysis" && <AnalysisTab clientId={client.id} weeks={weeks} />}
       {tab === "progress" && view === "media" && <MediaTab clientId={client.id} />}
-      {tab === "profile" && view === "review" && <CoachProfileTab clientId={client.id} zoom={searchParams.zoom} />}
+      {tab === "profile" && view === "overview" && <CoachProfileTab clientId={client.id} zoom={searchParams.zoom} />}
+      {tab === "profile" && view === "review" && <PhaseReview clientId={client.id} />}
       {tab === "profile" && view === "notes" && <ProfileTab client={client} part="notes" />}
       {tab === "profile" && view === "details" && <ProfileTab client={client} part="details" />}
       {tab === "profile" && view === "onboarding" && <OnboardingTab clientId={client.id} status={client.status} level={client.training_status} />}
@@ -197,13 +212,23 @@ async function ProgramTab({
   level: string | null;
 }) {
   const supabase = createClient();
-  const [{ data: templates }, { data: onb }] = await Promise.all([
+  const latest = weeks[weeks.length - 1];
+  const [{ data: templates }, { data: onb }, planNext, planNow] = await Promise.all([
     supabase.from("templates").select("id, name, level, phase, days_per_week").order("level").order("phase"),
     supabase.from("onboarding").select("registration").eq("client_id", clientId).maybeSingle(),
+    // The saved phase plan, if it covers the week the next draft is for, or ended with the latest week
+    latest ? loadPlanPhase(supabase, clientId, latest.week_number + 1) : null,
+    latest ? loadPlanPhase(supabase, clientId, latest.week_number) : null,
   ]);
   // A brand-new client: their days from About you pick the template's days a week
   const suggestedDays = weeks.length ? null : daysPerWeek((onb?.registration as Record<string, string> | null)?.days);
-  const latest = weeks[weeks.length - 1];
+  const nextPlan = !latest
+    ? null
+    : planNext
+      ? { phaseType: planNext.phaseType, week: weekOfPhase(planNext, latest.week_number + 1), ended: false }
+      : planNow
+        ? { phaseType: planNow.phaseType, week: 0, ended: true }
+        : null;
   // Unpaid for 2+ weeks (with a subscription on file): the automatic draft is on hold
   const { count: subs } = await supabase.from("subscriptions").select("id", { count: "exact", head: true }).eq("client_id", clientId);
   const twoWeeksAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
@@ -218,6 +243,7 @@ async function ProgramTab({
         suggestedLevel={level?.toLowerCase() ?? null}
         suggestedDays={suggestedDays}
         unpaidSince={unpaidSince}
+        plan={nextPlan}
       />
     </div>
   );
@@ -228,8 +254,17 @@ async function AnalysisTab({ clientId, weeks }: { clientId: string; weeks: { id:
   if (!weeks.length) return <Card className="text-sm text-muted">No program weeks yet.</Card>;
   // A blank weight with reps logged = the prescribed weight
   const prescribed = new Map(sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, (e as { prescribed_weight?: string | null }).prescribed_weight ?? null] as const)));
-  const { data: c } = await createClient().from("clients").select("weight_unit").eq("id", clientId).maybeSingle();
-  return <Analysis weeks={weeks} sessions={sessions} sets={fillBlankWeights(sets, prescribed, (c?.weight_unit as "kg" | "lb") ?? "kg")} />;
+  const sb = createClient();
+  const [{ data: c }, { data: weighIns }] = await Promise.all([
+    sb.from("clients").select("weight_unit").eq("id", clientId).maybeSingle(),
+    sb.from("weight_logs").select("log_date, weight, unit").eq("client_id", clientId).order("log_date", { ascending: false }).limit(1000),
+  ]);
+  // Then each set as it counts, as on the profile: a logged pair halved, body weight on weighted pull-ups,
+  // and each exercise's machine, so a week is only compared with one on the same machine (lib/logged-weight.ts)
+  const live = weeks.filter((w) => w.status === "live").map((w) => ({ week_number: w.week_number, sessions: sessions.filter((s) => s.week_id === w.id) }));
+  const counted = countedSets(fillBlankWeights(sets, prescribed, (c?.weight_unit as "kg" | "lb") ?? "kg"), live, (weighIns ?? []) as PWeight[]);
+  const mach = machines({ weeks: live, sets: counted });
+  return <Analysis weeks={weeks} sessions={sessions} sets={counted} machineOf={Object.fromEntries(mach.at)} />;
 }
 
 async function ProfileTab({ client, part }: { client: NonNullable<Awaited<ReturnType<typeof getCoachClient>>>; part: "notes" | "details" }) {

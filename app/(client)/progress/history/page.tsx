@@ -56,7 +56,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: { we
         <>
           <p className="mb-3 text-sm text-muted">
             Each session&apos;s exercises, week by week: the plan in grey, then each set you logged (reps × {unit}).
-            <span className="ml-1 rounded bg-done-tint px-1 font-semibold text-done">▲</span> = heavier than the week before.
+            <span className="ml-1 rounded bg-done-tint px-1 font-semibold text-done">▲</span> = heavier than the week before (with less support, on an assisted machine).
           </p>
           <div className="flex flex-col gap-4">
             {history.sessions.map((s) => (

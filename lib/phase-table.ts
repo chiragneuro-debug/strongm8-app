@@ -13,7 +13,14 @@
 // week while the period has a finished one.
 // From 8 weeks up, exercises change too often to compare one by one, so rows
 // are grouped by movement.
+// The sets come as they count (lib/logged-weight.ts): a weight written per
+// side or per hand and logged as the pair is halved, and weighted pull-ups
+// carry the client's body weight, as on every other screen.
+// An exercise logged on different machines in a period (its usual weight 2.5
+// times apart or more, lib/logged-weight.ts) has a row for each machine, so
+// each is compared only with itself.
 
+import { bodyLabel, loadText, machineLabel, machines } from "@/lib/logged-weight";
 import { phaseName } from "@/lib/phase-week";
 import { addDays, epley, exerciseKey, outlierSets, toUnit, type ProgressData, type PSet, type PWeek } from "@/lib/progress-calc";
 
@@ -32,7 +39,18 @@ export type Stat = {
   e1rmFrom?: string;
   best: string;
 };
-export type Row = { name: string; pattern: string | null; first: Stat; last: Stat | null; weeksLogged: number; exercises?: number; /** Movement rows: the exercises inside, to open up */ parts?: Row[] };
+export type Row = {
+  name: string;
+  pattern: string | null;
+  first: Stat;
+  last: Stat | null;
+  weeksLogged: number;
+  exercises?: number;
+  /** Movement rows: the exercises inside, to open up */
+  parts?: Row[];
+  /** set when the exercise was logged on more than one machine in the period: "Machine around 65 kg" */
+  machine?: string;
+};
 export type Period = {
   title: string;
   from: number;
@@ -79,18 +97,22 @@ function chunks<W>(ws: W[], n: number) {
   return out;
 }
 
-export function phaseTable(d: ProgressData, zoom: Zoom, today: string): Period[] {
+/** `only`: one period for exactly these weeks, exercise by exercise (the phase review's own phase). */
+export function phaseTable(d: ProgressData, zoom: Zoom, today: string, only?: { title: string; from: number; to: number }): Period[] {
   const ws = [...d.weeks].filter((w) => w.start_date).sort((a, b) => a.week_number - b.week_number);
   if (!ws.length) return [];
   const names = new Map<string, string>();
   for (const w of ws) for (const s of w.sessions) for (const e of s.exercise_prescriptions) names.set(e.id, e.exercise_name);
+  const mach = machines(d);
+  // an odd set is one far above the usual weight on its own machine
   const bad = new Set(outlierSets(d, (id) => names.get(id)));
   const setsByEx = new Map<string, PSet[]>();
   for (const s of d.sets) if (!bad.has(s)) setsByEx.set(s.exercise_prescription_id, [...(setsByEx.get(s.exercise_prescription_id) ?? []), s]);
 
-  const n = zoom === "weekly" ? 1 : zoom === "biweekly" ? 2 : zoom === "phase" ? 0 : Number(zoom);
-  const groups: { title: string; weeks: PWeek[]; shortOf: number | null }[] =
-    zoom === "phase"
+  const n = only || zoom === "phase" ? 0 : zoom === "weekly" ? 1 : zoom === "biweekly" ? 2 : Number(zoom);
+  const groups: { title: string; weeks: PWeek[]; shortOf: number | null }[] = only
+    ? [{ title: only.title, weeks: ws.filter((w) => w.week_number >= only.from && w.week_number <= only.to), shortOf: null }].filter((g) => g.weeks.length)
+    : zoom === "phase"
       ? coachPhases(ws).map((p) => ({ ...p, shortOf: null }))
       : chunks(ws, n).map((c) => ({ title: "", weeks: c, shortOf: n > 2 && c.length < n ? n : null }));
   const grouped = n >= 8;
@@ -116,7 +138,7 @@ export function phaseTable(d: ProgressData, zoom: Zoom, today: string): Period[]
         }
         const score = (wt ?? 0) * 1000 + amount;
         if (!best || score > best.score)
-          best = { score, text: wt ? `${round1(wt)} ${d.unit} × ${s.reps_logged ?? `${s.duration_seconds}s`}` : s.duration_seconds ? `${s.duration_seconds}s` : `${s.reps_logged ?? 0} reps` };
+          best = { score, text: wt ? `${loadText(s, d.unit)} × ${s.reps_logged ?? `${s.duration_seconds}s`}` : s.duration_seconds ? `${s.duration_seconds}s` : `${s.reps_logged ?? 0} reps` };
       }
     return any ? { week, volume: Math.round(volume), e1rm: e1rm != null ? round1(e1rm) : null, e1rmFrom, best: best!.text } : null;
   };
@@ -124,21 +146,43 @@ export function phaseTable(d: ProgressData, zoom: Zoom, today: string): Period[]
   return groups.map((g) => {
     const first = g.weeks[0];
     const last = g.weeks[g.weeks.length - 1];
-    // rows: one per exercise, or one per movement on the long zooms
-    type Bucket = { name: string; pattern: string | null; order: number; byWeek: Map<number, Map<string, PSet[]>> };
+    // an exercise logged on more than one machine in this period is split, one row for each
+    const onMachines = new Map<string, Set<number>>();
+    for (const w of g.weeks)
+      for (const s of w.sessions)
+        for (const e of s.exercise_prescriptions)
+          if (setsByEx.get(e.id)?.length) onMachines.set(exerciseKey(e.exercise_name), (onMachines.get(exerciseKey(e.exercise_name)) ?? new Set<number>()).add(mach.at.get(e.id) ?? 0));
+    // rows: one per exercise (and machine), or one per movement on the long zooms
+    type Bucket = { name: string; pattern: string | null; order: number; byWeek: Map<number, Map<string, PSet[]>>; /** rows of one exercise sit together */ ex: string };
+    type Part = { name: string; machine?: string };
     const buckets = new Map<string, Bucket>();
+    // an exercise inside a bucket, by name and machine
+    const partOf = new Map<string, Part>();
+    const partSets = new Map<string, PSet[]>();
     g.weeks.forEach((w, wi) => {
       for (const s of [...w.sessions].sort((a, b) => a.order_index - b.order_index))
         for (const e of [...s.exercise_prescriptions].sort((a, b) => a.order_index - b.order_index)) {
           const sets = setsByEx.get(e.id);
           if (!sets?.length) continue;
           const pattern = (e.pattern ?? "").trim() || null;
-          const k = grouped ? (pattern ?? "Other").toLowerCase() : exerciseKey(e.exercise_name);
-          const b = buckets.get(k) ?? { name: grouped ? pattern ?? "Other" : e.exercise_name.trim(), pattern, order: wi * 10000 + s.order_index * 100 + e.order_index, byWeek: new Map() };
+          const ex = exerciseKey(e.exercise_name);
+          const m = (onMachines.get(ex)?.size ?? 0) > 1 ? mach.at.get(e.id) ?? 0 : null;
+          const k = grouped ? (pattern ?? "Other").toLowerCase() : m == null ? ex : `${ex} #${m}`;
+          const b = buckets.get(k) ?? { name: grouped ? pattern ?? "Other" : e.exercise_name.trim(), pattern, order: wi * 10000 + s.order_index * 100 + e.order_index, byWeek: new Map(), ex: grouped ? k : ex };
           // keep the position from the latest week it appears in
           b.order = wi * 10000 + s.order_index * 100 + e.order_index;
           const wk = b.byWeek.get(w.week_number) ?? new Map<string, PSet[]>();
-          const ek = e.exercise_name.trim();
+          const ek = m == null ? e.exercise_name.trim() : `${e.exercise_name.trim()} #${m}`;
+          const part: Part = partOf.get(ek) ?? { name: e.exercise_name.trim() };
+          // the machine's usual weight in this period: its latest session here
+          const level = m == null ? null : mach.level.get(e.id) ?? mach.levels.get(ex)?.[m];
+          // est. 1RM and volume with the client's own weight in them: said under the name, from every week of the period
+          const every = [...(partSets.get(ek) ?? []), ...sets];
+          partSets.set(ek, every);
+          const body = bodyLabel(every);
+          if (body) part.machine = body;
+          else if (level != null) part.machine = machineLabel({ name: e.exercise_name, text: e.prescribed_weight, level: toUnit(level, "kg", d.unit), unit: d.unit });
+          partOf.set(ek, part);
           wk.set(ek, [...(wk.get(ek) ?? []), ...sets]);
           b.byWeek.set(w.week_number, wk);
           buckets.set(k, b);
@@ -146,31 +190,43 @@ export function phaseTable(d: ProgressData, zoom: Zoom, today: string): Period[]
     });
     const lastWeekNo = last.week_number;
     const open = new Set(g.weeks.filter((w) => addDays(w.start_date!, 6) >= today).map((w) => w.week_number));
-    const rows: Row[] = Array.from(buckets.values())
-      // exercises from the latest week first, in program order; dropped ones after
-      .sort((a, b) => {
-        const al = a.byWeek.has(lastWeekNo) ? 0 : 1;
-        const bl = b.byWeek.has(lastWeekNo) ? 0 : 1;
-        return al - bl || (al ? b.order - a.order : a.order % 10000 - (b.order % 10000));
-      })
-      .map((b) => {
+    // exercises from the latest week first, in program order; dropped ones after
+    const inOrder = Array.from(buckets.values()).sort((a, b) => {
+      const al = a.byWeek.has(lastWeekNo) ? 0 : 1;
+      const bl = b.byWeek.has(lastWeekNo) ? 0 : 1;
+      return al - bl || (al ? b.order - a.order : a.order % 10000 - (b.order % 10000));
+    });
+    // the machines of one exercise sit together, under the one that comes first
+    const lead = new Map<string, number>();
+    inOrder.forEach((b, i) => lead.set(b.ex, lead.get(b.ex) ?? i));
+    const rows: Row[] = inOrder
+      .map((b, i) => ({ b, i }))
+      .sort((x, y) => lead.get(x.b.ex)! - lead.get(y.b.ex)! || x.i - y.i)
+      .map(({ b }) => {
         // a week still in progress has only part of its volume, so it's left out when a finished week is there
         const all = Array.from(b.byWeek.keys()).sort((x, y) => x - y);
         const done = all.filter((x) => !open.has(x));
         const wk = done.length ? done : all;
-        const at = (w: number) => stat(w, Array.from(b.byWeek.get(w)!.entries()).map(([name, sets]) => ({ name, sets })))!;
-        const exercises = new Set(Array.from(b.byWeek.values()).flatMap((m) => Array.from(m.keys()).map(exerciseKey))).size;
+        const at = (w: number) => stat(w, Array.from(b.byWeek.get(w)!.entries()).map(([ek, sets]) => ({ name: partOf.get(ek)!.name, sets })))!;
+        const exercises = new Set(Array.from(b.byWeek.values()).flatMap((m) => Array.from(m.keys()).map((ek) => exerciseKey(partOf.get(ek)!.name)))).size;
         // on the long zooms, each movement opens up to its exercises (latest logged first)
         const parts: Row[] | undefined = grouped
           ? Array.from(new Set(wk.flatMap((w) => Array.from(b.byWeek.get(w)!.keys()))))
-              .map((name) => {
-                const mine = wk.filter((w) => b.byWeek.get(w)!.has(name));
-                const one = (w: number) => stat(w, [{ name, sets: b.byWeek.get(w)!.get(name)! }])!;
-                return { name, pattern: b.pattern, first: one(mine[0]), last: mine.length > 1 ? one(mine[mine.length - 1]) : null, weeksLogged: mine.length };
+              .map((ek) => {
+                const { name, machine } = partOf.get(ek)!;
+                const mine = wk.filter((w) => b.byWeek.get(w)!.has(ek));
+                const one = (w: number) => stat(w, [{ name, sets: b.byWeek.get(w)!.get(ek)! }])!;
+                return { name, pattern: b.pattern, first: one(mine[0]), last: mine.length > 1 ? one(mine[mine.length - 1]) : null, weeksLogged: mine.length, machine };
               })
+              // latest logged first; the machines of one exercise stay together
               .sort((x, y) => (y.last ?? y.first).week - (x.last ?? x.first).week || y.weeksLogged - x.weeksLogged)
+              .map((r, i, all) => ({ r, i, lead: all.findIndex((o) => exerciseKey(o.name) === exerciseKey(r.name)) }))
+              .sort((x, y) => x.lead - y.lead || x.i - y.i)
+              .map((x) => x.r)
           : undefined;
-        return { name: b.name, pattern: b.pattern, first: at(wk[0]), last: wk.length > 1 ? at(wk[wk.length - 1]) : null, weeksLogged: wk.length, exercises: grouped ? exercises : undefined, parts };
+        // an exercise row split by machine has one part: itself
+        const machine = grouped ? undefined : partOf.get(Array.from(b.byWeek.get(wk[wk.length - 1])!.keys())[0])?.machine;
+        return { name: b.name, pattern: b.pattern, first: at(wk[0]), last: wk.length > 1 ? at(wk[wk.length - 1]) : null, weeksLogged: wk.length, exercises: grouped ? exercises : undefined, parts, machine };
       });
 
     const wts = g.weeks

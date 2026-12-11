@@ -1,10 +1,13 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { draftProfileReview, draftWeeklyNote, lastWeekEmpty, reviewWeek, weekBasis, type WeekReview } from "./tasks";
+import { draftProfileReview, draftWeeklyNote, lastWeekEmpty, notifyCoach, reviewWeek, weekBasis, type Notify, type WeekReview } from "./tasks";
+import { aiConfigured } from "./claude";
+import { allPhases, phaseSpan } from "@/lib/phase-reviews";
 
 // What happens automatically once a new week is published:
 //  - the weekly progress note for the week that just ended is drafted
-//  - if the client has finished a 4-week block, the 4-week review is drafted
+// And when a phase's last week closes (lib/phase-clock.ts):
+//  - the phase review is drafted
 // Chirag gets a notification for each draft to review. Nothing reaches the
 // client until he publishes it. Safe to call twice: it skips work already done.
 // These drafts are queued at half price (lib/ai/batch.ts); the notification
@@ -28,7 +31,7 @@ function alreadyHandled(drafts: DraftRow[]) {
   return live || fails >= MAX_FAILS;
 }
 
-export async function afterWeekPublished(admin: Admin, weekId: string) {
+export async function afterWeekPublished(admin: Admin, weekId: string, opts: { phaseReview?: boolean } = {}) {
   const done: string[] = [];
   const { data: w } = await admin
     .from("weeks")
@@ -69,36 +72,62 @@ export async function afterWeekPublished(admin: Admin, weekId: string) {
     }
   }
 
-  // 2. 4-week review, once every 4 weeks (Chirag, 7 Dec): when the block that
-  // the saved targets started has run 4 weeks; with no targets saved yet, 4
-  // weeks after the last review (any decision). Never twice in 25 days.
-  const [blocksRes, reviewsRes] = await Promise.all([
-    admin.from("block_targets").select("from_week").eq("client_id", clientId).order("from_week", { ascending: false }).limit(1),
-    admin.from("ai_drafts").select(DRAFT_COLS).eq("client_id", clientId).eq("kind", "profile").order("created_at", { ascending: false }).limit(10),
-  ]);
-  const latestBlock = (must(blocksRes, "block targets") ?? [])[0]?.from_week as number | undefined;
-  const reviews = must(reviewsRes, "earlier reviews") as DraftRow[];
-  const lastReview = reviews.find((r) => r.status !== "failed");
-  const daysSince = lastReview ? (Date.now() - Date.parse(lastReview.created_at)) / 86400000 : Infinity;
-  const blockDone =
-    latestBlock != null
-      ? week.week_number >= latestBlock + 4 && daysSince >= 25
-      : liveWeeks.length > 4 && daysSince >= 28;
-  const recent = reviews.filter((r) => Date.now() - Date.parse(r.created_at) < 25 * 86400000);
-  if (blockDone && !alreadyHandled(recent)) {
+  // 2. The phase review, if this client's phase has closed and it hasn't been
+  // drafted yet (normally it was, the moment the phase's last week closed)
+  if (opts.phaseReview !== false)
     tasks.push(
-      draftProfileReview(admin, clientId, {
-        batch: true,
-        notify: { key: `ai-review:${clientId}:${latestBlock ?? 0}:${week.week_number}`, title: `${first}'s 4-week review is ready`, body: "Check the block scores and next targets before saving.", url: `/coach/clients/${clientId}?tab=athlete` },
-      }).then(() => {
-        done.push("4-week review queued");
+      draftDuePhaseReviews(admin, { clientId }).then((r) => {
+        done.push(...r);
       })
     );
-  }
 
   const results = await Promise.allSettled(tasks);
   const errors = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
   if (errors.length && !done.length) throw new Error(errors.join("; "));
+  return done;
+}
+
+/**
+ * The phase review for every client whose phase has closed and isn't reviewed
+ * yet: the AI draft (once per phase) and a note to Chirag. Called when a week
+ * closes, when one is published, and hourly. With no AI key the note still goes.
+ */
+export async function draftDuePhaseReviews(admin: Admin, only?: { clientId: string }) {
+  const done: string[] = [];
+  const due = (await allPhases(admin, only)).filter((p) => p.due);
+  await Promise.all(
+    due.map(async (p) => {
+      const phase = p.due!;
+      const first = p.name.trim().split(/\s+/)[0];
+      const finished = `${phase.title} (${phaseSpan(phase)}) has finished.`;
+      const n: Notify = {
+        key: `phase-review:${p.clientId}:${phase.lastWeekId}`,
+        title: `${first}'s phase review is due`,
+        body: `${finished} The AI draft is ready: check it, then set the targets for the next phase.`,
+        bodyIfFailed: `${finished} Review it and set the targets for the next phase.`,
+        url: `/coach/clients/${p.clientId}?tab=profile&view=review`,
+      };
+      try {
+        // One automatic draft per phase: any review made for this phase, or made by hand since it closed, counts
+        const since = new Date(Date.parse(phase.closedOn + "T00:00:00Z") - 86400000).toISOString();
+        const drafts = must(
+          await admin.from("ai_drafts").select(`${DRAFT_COLS}, week_id`).eq("client_id", p.clientId).eq("kind", "profile").order("created_at", { ascending: false }).limit(20),
+          "earlier reviews"
+        ) as unknown as (DraftRow & { week_id: string | null })[];
+        if (alreadyHandled(drafts.filter((d) => d.week_id === phase.lastWeekId || d.created_at >= since))) return;
+        if (!aiConfigured()) {
+          await notifyCoach(admin, n, true);
+          return;
+        }
+        await draftProfileReview(admin, p.clientId, { batch: true, notify: n, phase });
+        done.push(`phase review queued: ${first}, ${phase.title}`);
+      } catch (e) {
+        // The review is still due on Today; the draft is tried again next hour (twice at most)
+        await notifyCoach(admin, n, true).catch(() => {});
+        done.push(`error: ${first}: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`);
+      }
+    })
+  );
   return done;
 }
 
@@ -121,7 +150,8 @@ export async function catchUpPublished(admin: Admin) {
   ) as { client_id: string; week_id: string }[];
   const newest = new Map<string, string>();
   for (const n of notes) if (!newest.has(n.client_id)) newest.set(n.client_id, n.week_id);
-  const results = await Promise.allSettled(Array.from(newest.values()).map((id) => afterWeekPublished(admin, id)));
+  // Phase reviews are left to the hourly pass over every client (draftDuePhaseReviews), so none is drafted twice
+  const results = await Promise.allSettled(Array.from(newest.values()).map((id) => afterWeekPublished(admin, id, { phaseReview: false })));
   return results.flatMap((r) => (r.status === "fulfilled" ? r.value : [`error: ${String(r.reason).slice(0, 200)}`]));
 }
 

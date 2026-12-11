@@ -1,8 +1,11 @@
 import "server-only";
+import { clockDay, phaseClock } from "@/lib/phase-clock";
+import { retestWhen } from "@/lib/retest";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import type { Admin } from "@/lib/supabase/admin";
 import { formComments, videoExercise } from "@/lib/form-checks";
 import { phaseWeeks } from "@/lib/phase-week";
+import { cardioFromPlan, followsPlan, inOrder, loadPlanPhase, plannedText, planView } from "@/lib/plan-week";
 
 // Gathers one client's data into plain text for Claude: who they are, their
 // restrictions and goals, the last few weeks of plan vs what they logged,
@@ -235,7 +238,8 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
       const pairs: [string, string, string][] = [
         ["Resistance done", "resistance_done", "resistance_comment"],
         ["Cardio done", "cardio_done", "cardio_comment"],
-        ["Mobility done", "mobility_done", "mobility_comment"],
+        // Since 0054 the check-in gives the days mobility was done; older ones said yes, partly or no
+        f.mobility_days != null ? ["Mobility: days done this week (0-7)", "mobility_days", "mobility_comment"] : ["Mobility done", "mobility_done", "mobility_comment"],
         ["Problems with exercises", "exercise_problems", "exercise_problems_comment"],
         ["Weight goal progress", "weight_goal_progress", "weight_goal_comment"],
         ["Performance (1-5)", "performance", "performance_comment"],
@@ -253,16 +257,32 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   // --- Draft week (the one being reviewed), with ids
   if (draft) {
     push(`\n## DRAFT Week ${draft.week_number} (not live; this is what you are reviewing)${phases.get(draft.id) ? `: ${phases.get(draft.id)!.title} of the phase (phases run in 4-week blocks; a longer phase is split into I, II, III ...)` : ""}`);
-    if (tpl.data) {
+    // The phase plan's column for this week, when a saved plan covers it (lib/plan-week.ts; none before migration 0053)
+    const planPhase = await loadPlanPhase(admin, clientId, draft.week_number).catch(() => null);
+    const pv = planPhase ? planView(planPhase, draft.week_number, inOrder(draft.sessions)) : null;
+    const planCardio = planPhase ? cardioFromPlan(planPhase, draft.week_number, draft.cardio_prescriptions) : null;
+    if (pv) {
+      push(`PHASE PLAN: this draft is Week ${pv.week} of 4 of the phase plan Chirag set at the phase review (${pv.phaseType}, weeks ${pv.fromWeek} to ${pv.toWeek}). Its sets, reps, rest and loads were taken from the plan's column for this week, not copied from last week. Each exercise line ends with "plan:": the planned sets x reps, the load with its % of est. 1RM, the rest, and the aim (progress or maintain). "plan: none" means the exercise is not in the plan and was copied from last week.`);
+      if (pv.missing.length) push(`In the plan but not in this draft: ${pv.missing.join(", ")}.`);
+      push(`Mobility in the plan: ${pv.mobility.aim === "progress" ? `progress it this phase${pv.mobility.note.trim() ? ` (${clean(pv.mobility.note)})` : ""}` : "keep the routine as it is this phase"}.`);
+    } else if (tpl.data) {
       const t = tpl.data as { name: string; level: string; phase: string; days_per_week: number | null };
       push(`Template: ${t.name} (${t.level}, ${t.phase}${t.days_per_week ? `, ${t.days_per_week}-day` : ""}), template week ${draft.template_week ?? "–"} of 4. Sets/reps/rest already follow that template week.`);
     } else push("No template attached: sets/reps were copied from last week.");
+    const planOf = (e: Ex) => {
+      if (!pv) return "";
+      const l = pv.lines[e.id];
+      if (!l) return " | plan: none";
+      // In another exercise's place the plan's load is for that other exercise
+      const p = l.planExercise ? { ...l.planned, weight: null, pct: null } : l.planned;
+      return ` | plan: ${l.planExercise ? `${l.planExercise} is planned in this place; ` : ""}${plannedText(p)}; ${l.aim}${followsPlan(e, p) ? "" : " (the draft differs here)"}`;
+    };
     push("SET BY SET means Chirag planned each working set separately (S1, S2 ...); those per-set targets are what the client sees, and they override the plain reps/weight. Supersets (same letter) are done back to back. Warm-up sets never count as working sets.");
     push(`Schedule: ${draft.schedule_days.length ? draft.schedule_days.map((x) => `D${x.day_number}: ${draft.sessions.find((y) => y.id === x.session_id)?.label ?? "rest"}${x.mobility_set ? ` + mobility ${x.mobility_set}` : ""}`).join("; ") : "not set"}`);
     for (const s of draft.sessions) {
       push(`### ${s.label} (id ${s.id})`);
       for (const e of s.exercise_prescriptions.filter((x) => !x.added_by_client))
-        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${extras(e) ? ` | ${extras(e)}` : ""}${e.rep_test ? " | rep test on last set" : ""}${e.record_video ? ` | video asked${e.video_reason ? ` (${e.video_reason})` : ""}` : ""}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}`);
+        push(`- id ${e.id} | ${e.pattern ?? "–"} | ${e.exercise_name} | sets ${e.prescribed_sets ?? "–"} | reps ${e.prescribed_reps ?? "–"} | weight ${e.prescribed_weight ?? "–"} | rest ${e.prescribed_rest ?? "–"}${extras(e) ? ` | ${extras(e)}` : ""}${e.rep_test ? " | rep test on last set" : ""}${e.record_video ? ` | video asked${e.video_reason ? ` (${e.video_reason})` : ""}` : ""}${e.coach_suggestion ? ` | rule check: ${e.coach_suggestion}` : ""}${planOf(e)}`);
     }
     const dq = asQuestions(draft.checkin_questions);
     push("### Personal check-in questions (YOUR CHECK-IN THIS WEEK)");
@@ -270,7 +290,10 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     else push("- None yet.");
     if (draft.cardio_prescriptions.length) {
       push("### Cardio");
-      for (const cp of draft.cardio_prescriptions) push(`- id ${cp.id} | day ${cp.day_number ?? "–"} | ${cp.mode} | ${[cp.type, cp.duration, cp.work_rest, cp.intensity].filter(Boolean).join(", ")}`);
+      draft.cardio_prescriptions.forEach((cp, i) => {
+        const pl = planCardio?.get(i);
+        push(`- id ${cp.id} | day ${cp.day_number ?? "–"} | ${cp.mode} | ${[cp.type, cp.duration, cp.work_rest, cp.intensity].filter(Boolean).join(", ")}${pl ? ` | plan: ${[pl.duration, pl.intensity].filter(Boolean).join(", ") || "as it is"}; ${pl.aim}` : planCardio ? " | plan: none" : ""}`);
+      });
     }
     if (draft.mobility_prescriptions.length) {
       push("### Mobility");
@@ -311,8 +334,16 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   if (br.length) for (const b of br) push(`- ${b.started_on} to ${b.ended_on ?? `now (must restart by ${b.last_day ?? "Chirag's call"})`}: ${b.by_client ? "client's own break" : "paused by Chirag"}${b.outcome ? `, ${b.outcome.replace("_", " ")}` : ""}${b.restart_on ? `, next week from ${b.restart_on}` : ""}${b.reason ? `. Reason: ${clean(b.reason)}` : ""}`);
   else push("- None.");
 
-  push("\n## Fitness retest (every 3 months)");
-  push(rt?.last_fitness_test ? `Last full fitness test ${rt.last_fitness_test}; retest due ${rt.retest_due_on}.` : "No fitness tests recorded.");
+  push("\n## Fitness retest (Week 4 of every third phase, about every 12 weeks)");
+  const clockToday = clockDay(c.timezone);
+  const next = rt?.last_fitness_test ? retestWhen(phaseClock(weeks, clockToday), rt.last_fitness_test, clockToday) : null;
+  push(
+    !next
+      ? "No fitness tests recorded."
+      : next.overdue
+        ? `Last full fitness test ${next.last}. The retest is overdue: it was due by ${next.by} and no new results are in.`
+        : `Last full fitness test ${next.last}. The retest is ${next.week ? `in week ${next.week}, ` : ""}the week starting ${next.weekStart} (results due by ${next.by}).`
+  );
   const bk = (bookings.data ?? []) as { call_type: string; starts_at: string; status: string }[];
   push("\n## Calls (last 5 weeks and upcoming)");
   push(bk.length ? bk.map((b) => `${istWhen(b.starts_at)} ${b.call_type} (${b.status})`).join("\n") : "None.");

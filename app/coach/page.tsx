@@ -16,6 +16,7 @@ import { hasPush, settingsFor } from "@/lib/notify";
 import { waNumber } from "@/lib/wa";
 import ActionItems, { type ActionItem } from "@/components/coach/action-items";
 import ScheduleTasks, { type ScheduleTask } from "@/components/coach/schedule-tasks";
+import { allPhases, phaseSpan, type PhaseStatus } from "@/lib/phase-reviews";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +64,7 @@ export default async function TodayPage() {
   // Fetch calls up to 3 hours past their booked end (feeds the progress count)
   const sinceIso = new Date(Date.now() - 3 * 3600000).toISOString();
 
-  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes, handledRes, scheduleRes] = await Promise.all([
+  const [plans, push, { data: notes }, { data: bookings }, { data: joining }, { data: leads }, { data: threads }, { count: videos }, { data: counts }, actionsRes, handledRes, scheduleRes, phases] = await Promise.all([
     planStatus(today),
     needsAPush(today),
     sb
@@ -107,6 +108,8 @@ export default async function TodayPage() {
       .order("due_on")
       .order("created_at")
       .limit(100),
+    // Phases whose last week has closed with the review still to do (lib/phase-clock.ts)
+    allPhases(sb).catch(() => [] as PhaseStatus[]),
   ]);
   type AI = { id: string; client_id: string; text: string; why: string | null; status: "open" | "with_ai"; source: "call" | "chat"; created_at: string; ai_chat_id: string | null; ask_kind: "reply" | "upload" | null; ask_text: string | null; answered_at: string | null; answer: string | null; clients: { name: string } | null; call_notes: { call_at: string } | null };
   const actionItems: ActionItem[] = ((actionsRes.error ? [] : actionsRes.data ?? []) as unknown as AI[]).filter((a) => (a.source as string) !== "schedule").map((a) => ({
@@ -156,7 +159,13 @@ export default async function TodayPage() {
   const toBuild = plans.filter((p) => p.state === "build" && actionable(p));
 
   type N = { id: string; kind: string; client_id: string; clients: { name: string } | null; weeks: { week_number: number } | null };
-  const noteList = (notes ?? []) as unknown as N[];
+  // Phase reviews due: the phase's last week has closed and the next phase's targets aren't saved.
+  // Their AI drafts show here, not under "Notes to send".
+  const phaseDue = phases.filter((p) => p.due).sort((a, b) => a.due!.closedOn.localeCompare(b.due!.closedOn));
+  const phaseDueIds = new Set(phaseDue.map((p) => p.clientId));
+  const allNotes = (notes ?? []) as unknown as N[];
+  const reviewDrafted = new Set(allNotes.filter((d) => d.kind === "profile").map((d) => d.client_id));
+  const noteList = allNotes.filter((d) => !(d.kind === "profile" && phaseDueIds.has(d.client_id)));
 
   // Onboarding: the steps waiting on Chirag
   type J = { id: string; name: string; status: string; timezone: string; onboarding: Record<string, unknown> | Record<string, unknown>[] | null };
@@ -236,16 +245,20 @@ export default async function TodayPage() {
   const newLeads = (leads ?? []) as { id: string; name: string; created_at: string }[];
   // Done today (India time), for the progress bar
   const dayStart = new Date(`${today}T00:00:00+05:30`).toISOString();
-  const [{ count: published }, { count: notesSent }, { count: reviewed }, { data: replied }, { count: actionsDone }] = await Promise.all([
+  const [{ count: published }, { count: notesSent }, { count: reviewed }, { data: replied }, { count: actionsDone }, { data: targetsToday }] = await Promise.all([
     sb.from("weeks").select("id", { count: "exact", head: true }).eq("status", "live").gte("published_at", dayStart),
     sb.from("ai_drafts").select("id", { count: "exact", head: true }).in("kind", ["weekly_summary", "profile"]).eq("status", "approved").gte("decided_at", dayStart),
     sb.from("media_uploads").select("id", { count: "exact", head: true }).eq("kind", "form_video").gte("reviewed_at", dayStart),
     sb.from("messages").select("client_id").eq("sender", "coach").gte("created_at", dayStart).limit(1000),
     sb.from("coach_action_items").select("id", { count: "exact", head: true }).eq("status", "done").gte("done_at", dayStart),
+    // A phase review is finished by saving the next phase's targets
+    sb.from("block_targets").select("client_id").gte("created_at", dayStart).limit(1000),
   ]);
+  const reviewsDone = new Set(((targetsToday ?? []) as { client_id: string }[]).map((t) => t.client_id).filter((id) => !phaseDueIds.has(id))).size;
   const unreadIds = new Set(unread.map((t) => t.client_id));
   const repliedTo = new Set(((replied ?? []) as { client_id: string }[]).map((m) => m.client_id).filter((id) => !unreadIds.has(id)));
   const work: WorkPart[] = [
+    { label: "Phase reviews", done: reviewsDone, left: phaseDue.length },
     { label: "Plans", done: published ?? 0, left: toApprove.length + toBuild.length },
     { label: "Calls", done: todays.filter((b) => b.ends_at <= nowIso).length, left: todays.filter((b) => b.ends_at > nowIso).length },
     { label: "Progress notes", done: notesSent ?? 0, left: noteList.length },
@@ -255,7 +268,7 @@ export default async function TodayPage() {
     { label: "Call & chat actions", done: actionsDone ?? 0, left: actionItems.length },
   ];
 
-  const nothing = !upcoming.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length && !scheduleTasks.length;
+  const nothing = !upcoming.length && !phaseDue.length && !toApprove.length && !toBuild.length && !noteList.length && !yourMove.some((y) => y.you) && !unread.length && !videos && !urgent.length && !actionItems.length && !scheduleTasks.length;
 
   return (
     <>
@@ -292,6 +305,20 @@ export default async function TodayPage() {
                   </a>
                 )}
               </li>
+            ))}
+          </Section>
+        )}
+
+        {phaseDue.length > 0 && (
+          <Section title="Phase reviews due" count={phaseDue.length}>
+            {phaseDue.map((p) => (
+              <Item
+                key={p.clientId}
+                href={`/coach/clients/${p.clientId}?tab=profile&view=review`}
+                name={p.name}
+                tone="amber"
+                text={<>{p.due!.title} · {phaseSpan(p.due!)} · finished {relDay(p.due!.closedOn, today)}{reviewDrafted.has(p.clientId) ? " · AI draft ready" : ""}</>}
+              />
             ))}
           </Section>
         )}
@@ -350,7 +377,7 @@ export default async function TodayPage() {
                 key={d.id}
                 href={d.kind === "weekly_summary" ? `/coach/clients/${d.client_id}?tab=progress&week=${d.weeks?.week_number ?? ""}` : `/coach/clients/${d.client_id}?tab=profile&view=review`}
                 name={d.clients?.name ?? ""}
-                text={d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note, drafted by AI` : "4-week review, drafted by AI"}
+                text={d.kind === "weekly_summary" ? `Week ${d.weeks?.week_number} progress note, drafted by AI` : "Phase review, drafted by AI"}
               />
             ))}
           </Section>

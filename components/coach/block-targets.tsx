@@ -8,8 +8,9 @@ import { Card, SectionTitle } from "@/components/ui";
 type Item = { id?: string; description: string; status: string };
 const STATUSES = [["active", "In progress"], ["met", "Met"], ["partly", "Partly"], ["not_met", "Not met"]] as const;
 
-// The coach's 2–3 targets for each 4-week block. Clients see the latest block
-// on their profile, so only write what you've decided.
+// The coach's 2–3 targets for each 4-week phase. Clients see the latest set
+// on their profile, so only write what you've decided. Saving the targets for
+// the next phase is what finishes a phase review (lib/phase-clock.ts).
 export default function BlockTargetsEditor({
   clientId,
   blocks,
@@ -50,7 +51,7 @@ export default function BlockTargetsEditor({
         ))}
         {(suggestedNewBlock != null || !blocks.length) && !blocks.some((b) => b.fromWeek === (suggestedNewBlock ?? defaultFromWeek)) && (
           <button onClick={() => switchTo(suggestedNewBlock ?? defaultFromWeek)} className="rounded-full border border-dashed border-navy px-3 py-1 text-navy">
-            + New block from W{suggestedNewBlock ?? defaultFromWeek}
+            + Next phase from W{suggestedNewBlock ?? defaultFromWeek}
           </button>
         )}
       </div>
@@ -97,7 +98,7 @@ export default function BlockTargetsEditor({
         </button>
         {status && <span className="text-xs text-muted">{status}</span>}
       </div>
-      {locked && <p className="mt-2 text-xs text-[#9A5419]">Decide the {undecided} goal{undecided === 1 ? "" : "s"} and challenge{undecided === 1 ? "" : "s"} in the 4-week review first. Then a new block can be saved.</p>}
+      {locked && <p className="mt-2 text-xs text-[#9A5419]">Decide the {undecided} goal{undecided === 1 ? "" : "s"} and challenge{undecided === 1 ? "" : "s"} in the phase review first. Then the next phase&apos;s targets can be saved.</p>}
     </Card>
   );
 }

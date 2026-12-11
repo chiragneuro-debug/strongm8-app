@@ -19,6 +19,7 @@ import { billingState } from "@/lib/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { niceDate } from "@/lib/dates";
 import { RestToday } from "@/components/rest-day";
+import { clientRetest } from "@/lib/phase-reviews";
 import RetestBanner from "@/components/progress/retest-banner";
 
 export default async function TodayPage() {
@@ -82,8 +83,8 @@ export default async function TodayPage() {
       .order("effective_from", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    // Fitness retest (every 3 months): flagged here until they've entered results
-    supabase.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", client.id).maybeSingle(),
+    // Fitness retest (Week 4 of every third phase): flagged here until they've entered results
+    clientRetest(supabase, client.id, client.timezone).catch(() => null),
     // Rest days they chose: a weekday every week, or just one date
     supabase.from("rest_days").select("weekday, rest_date").eq("client_id", client.id),
   ]);
@@ -91,10 +92,7 @@ export default async function TodayPage() {
   const isoWeekday = new Date(today + "T12:00:00Z").getUTCDay() || 7;
   const restOnlyToday = restRows.some((r) => r.rest_date === today);
   const restToday = restOnlyToday || restRows.some((r) => r.weekday === isoWeekday);
-  const rt = retestRes.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
-  const retest = rt?.retest_due_on && client.status === "active" ? (
-    <RetestBanner due={{ last: rt.last_fitness_test ?? "", due: rt.retest_due_on }} today={today} className="" />
-  ) : null;
+  const retest = retestRes?.retest && client.status === "active" ? <RetestBanner retest={retestRes.retest} today={retestRes.day} className="" /> : null;
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
   // Paused (by Chirag, or on a break they took): say so, so last week's plan isn't mistaken for this week's
   const paused = client.status === "paused" && <PausedCallout clientId={client.id} />;

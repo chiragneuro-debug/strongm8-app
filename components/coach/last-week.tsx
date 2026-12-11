@@ -112,7 +112,9 @@ function Spark({ vals }: { vals: (number | null)[] }) {
 const pct = (a: number, b: number) => (a > 0 ? Math.round(((b - a) / a) * 100) : null);
 
 /** Tiny trends over the last few weeks: top set and volume (reps × weight), or total reps/time without weight. */
-export function Trend({ points, unit }: { points: HistPoint[] | undefined; unit: string }) {
+export function Trend({ points: every, unit }: { points: HistPoint[] | undefined; unit: string }) {
+  // a week on another machine is not compared with the rest
+  const points = every?.filter((p) => !p.other);
   if (!points || points.length < 2) return null;
   const weighted = points.some((p) => p.topWeight != null);
   const first = points[0], last = points[points.length - 1];

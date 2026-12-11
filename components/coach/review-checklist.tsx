@@ -11,11 +11,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const select = "w-full rounded-md border border-line bg-white px-2 py-1 text-base md:text-sm";
 
 /**
- * The forced part of the 4-week review: every live goal is kept or closed and
+ * The forced part of the phase review: every live goal is kept or closed and
  * every open challenge gets a trend or is resolved. The next block can't be
  * saved until this has been done in the last week.
  */
-export default function ReviewChecklist({ goals, challenges }: { goals: ReviewGoal[]; challenges: ReviewChallenge[] }) {
+export default function ReviewChecklist({ goals, challenges, part }: { goals: ReviewGoal[]; challenges: ReviewChallenge[]; /** One half on its own, as a step of the phase review */ part?: "goals" | "challenges" }) {
   const todo = { goals: goals.filter((g) => !g.done), challenges: challenges.filter((c) => !c.done) };
   // Challenges start on the trend the check-ins point to; goals start blank so each one is a decision
   const [pick, setPick] = useState<Record<string, string>>(() => Object.fromEntries(todo.challenges.filter((c) => c.suggested).map((c) => [c.id, c.suggested!])));
@@ -26,7 +26,11 @@ export default function ReviewChecklist({ goals, challenges }: { goals: ReviewGo
   if (!left)
     return (
       <p className="rounded-lg bg-done-tint px-3 py-2 text-xs text-done">
-        Goals and challenges reviewed this week ({goals.length} goal{goals.length === 1 ? "" : "s"}, {challenges.length} challenge{challenges.length === 1 ? "" : "s"}).
+        {part === "goals"
+          ? `Reviewed this week: ${goals.length} goal${goals.length === 1 ? "" : "s"}.`
+          : part === "challenges"
+            ? `Reviewed this week: ${challenges.length} challenge${challenges.length === 1 ? "" : "s"}.`
+            : `Goals and challenges reviewed this week (${goals.length} goal${goals.length === 1 ? "" : "s"}, ${challenges.length} challenge${challenges.length === 1 ? "" : "s"}).`}
       </p>
     );
   const ready = [...todo.goals, ...todo.challenges].every((x) => pick[x.id]);
@@ -51,9 +55,9 @@ export default function ReviewChecklist({ goals, challenges }: { goals: ReviewGo
   }
 
   return (
-    <div className="rounded-xl border border-line p-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">First: goals and challenges</p>
-      <p className="mt-0.5 text-xs text-muted">Decide each one. The next block can&apos;t be saved until this is done.</p>
+    <div className={part ? "" : "rounded-xl border border-line p-3"}>
+      {!part && <p className="text-xs font-semibold uppercase tracking-wide text-muted">First: goals and challenges</p>}
+      <p className="mt-0.5 text-xs text-muted">Decide each one. The next phase&apos;s targets can&apos;t be saved until this is done.</p>
       <ul className="mt-2 flex flex-col gap-3 text-sm">
         {todo.goals.map((g) => (
           <li key={g.id}>

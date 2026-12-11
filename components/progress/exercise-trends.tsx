@@ -31,6 +31,8 @@ function value(p: ExercisePoint, m: Metric): number | null {
 function bestText(p: NonNullable<ExercisePoint>, unit: string) {
   const b = p.best;
   const amount = b.seconds != null ? `${b.seconds}s` : `${b.reps ?? 0}`;
+  // pull-ups: the load has the body weight in it, and reads as what was added to it or taken off
+  if (b.added != null) return `${b.added > 0 ? `BW + ${fmt(b.added)} ${unit}` : b.added < 0 ? `BW − ${fmt(-b.added)} ${unit}` : "BW"} × ${amount}`;
   return b.weight ? `${fmt(b.weight)} ${unit} × ${amount}` : b.seconds != null ? amount : `${amount} reps`;
 }
 
@@ -45,8 +47,11 @@ function change(now: NonNullable<ExercisePoint>, before: NonNullable<ExercisePoi
   if (m === "best") {
     const a = now.best;
     const b = before.best;
-    if (a.weight != null && b.weight != null && a.weight !== b.weight) {
-      const dw = Math.round((a.weight - b.weight) * 10) / 10;
+    // on pull-ups the change is in the weight added or the support taken off, not in the body weight under it
+    const aw = a.added != null && b.added != null ? a.added : a.weight;
+    const bw = a.added != null && b.added != null ? b.added : b.weight;
+    if (aw != null && bw != null && aw !== bw) {
+      const dw = Math.round((aw - bw) * 10) / 10;
       return { text: `${dw > 0 ? "+" : ""}${fmt(dw)} ${unit}`, dir: Math.sign(dw) };
     }
     if (a.seconds != null && b.seconds != null && a.seconds !== b.seconds) {
@@ -54,7 +59,7 @@ function change(now: NonNullable<ExercisePoint>, before: NonNullable<ExercisePoi
       return { text: `${ds > 0 ? "+" : ""}${ds}s`, dir: Math.sign(ds) };
     }
     const dr = (a.reps ?? 0) - (b.reps ?? 0);
-    if (dr && (a.weight ?? 0) === (b.weight ?? 0)) return { text: `${dr > 0 ? "+" : ""}${dr} rep${Math.abs(dr) === 1 ? "" : "s"}`, dir: Math.sign(dr) };
+    if (dr && (aw ?? 0) === (bw ?? 0)) return { text: `${dr > 0 ? "+" : ""}${dr} rep${Math.abs(dr) === 1 ? "" : "s"}`, dir: Math.sign(dr) };
     return { text: "same", dir: 0 };
   }
   const x = value(now, m)!;
@@ -161,6 +166,7 @@ export default function ExerciseTrendsCard({ data, unit }: { data: ExerciseTrend
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-ink">{row.name}</p>
               <p className="text-xs text-muted">{sub}</p>
+              {row.note && <p className="text-xs text-muted">{row.note}: not compared.</p>}
             </div>
             <Spark values={values} dir={badge.dir} />
             <span
@@ -177,6 +183,7 @@ export default function ExerciseTrendsCard({ data, unit }: { data: ExerciseTrend
         {compared ? `${up} of ${compared} exercise${compared === 1 ? "" : "s"} up on last week.` : "Nothing to compare yet: these are new this week."}
         {metric === "volume" && " Volume is weight × reps over all sets."}
         {metric === "e1rm" && " Estimated from your best set of 12 reps or fewer."}
+        {session.rows.some((r) => r.points.some((p) => p?.best.added != null)) && " Pull-ups and chin-ups count your body weight: plus any weight added, less any support."}
       </p>
     </div>
   );

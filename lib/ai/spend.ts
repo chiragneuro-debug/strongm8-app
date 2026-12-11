@@ -1,7 +1,7 @@
 import { costFor } from "./pricing";
 
 // What the AI cost in a month, by feature: Ask AI chats, the drafts (week
-// reviews, weekly notes, 4-week reviews, call prep) and reading files.
+// reviews, weekly notes, phase reviews, call prep) and reading files.
 // Months run on India time. Works with the coach's own Supabase client.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,7 +14,7 @@ export const monthStartIST = (monthsBack = 0) => {
   return new Date(d.getTime() - 5.5 * 3600000).toISOString();
 };
 
-const KIND: Record<string, string> = { week_plan: "Week reviews", weekly_summary: "Weekly notes", profile: "4-week reviews", call_prep: "Call prep" };
+const KIND: Record<string, string> = { week_plan: "Week reviews", weekly_summary: "Weekly notes", profile: "Phase reviews", call_prep: "Call prep" };
 
 export type Spend = { total: number; askAi: number; files: number; callActions: number; drafts: { label: string; usd: number; runs: number }[]; lastMonth: number };
 

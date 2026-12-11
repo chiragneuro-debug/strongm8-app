@@ -10,6 +10,18 @@ export type CheckinAnswers = Record<string, CheckinAnswer>;
 
 export const CHECKIN_SOFT_MAX = 4;
 
+/**
+ * Question 3 of the standard check-in asks for the days mobility was done
+ * (Chirag, 2026-12-11; migration 0054). The older yes / partly / no answer is
+ * still saved beside it, worked out here: every planned day = yes, some = partly.
+ */
+export function mobilityTri(days: number, planned: number): "yes" | "partly" | "no" {
+  if (days <= 0) return "no";
+  return planned > 0 && days < planned ? "partly" : "yes";
+}
+/** "5 of 7 days", or "3 days" when the plan sets no mobility days. */
+export const mobilityDaysText = (days: number, planned: number) => (planned > 0 ? `${Math.min(days, planned)} of ${planned} days` : `${days} day${days === 1 ? "" : "s"}`);
+
 export const KIND_LABEL: Record<CheckinKind, string> = { pain: "Pain 0-10", yesno: "Yes / no", text: "Short answer" };
 
 export const newQuestionId = () => `q_${Math.random().toString(36).slice(2, 9)}`;

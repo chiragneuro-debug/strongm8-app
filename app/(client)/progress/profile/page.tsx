@@ -1,6 +1,6 @@
 import { requireClient } from "@/lib/auth";
 import { loadProgress, retestDue } from "@/lib/progress-data";
-import { todayIn } from "@/lib/program";
+import { clockDay } from "@/lib/phase-clock";
 import { PageHeader } from "@/components/ui";
 import ProfileView from "@/components/progress/profile";
 import ProgressTabs from "@/components/progress/progress-tabs";
@@ -15,7 +15,7 @@ export default async function ProfilePage() {
     <>
       <PageHeader title={client.name} eyebrow="Your profile" />
       <ProgressTabs active="profile" />
-      <RetestBanner due={retestDue(p.assessments)} today={todayIn(client.timezone)} />
+      <RetestBanner retest={retestDue(p.assessments, p.data.weeks, client.timezone)} today={clockDay(client.timezone)} />
       <ProfileView client={p.client} data={p.data} assessments={p.assessments} goals={p.goals} blockTargets={p.blockTargets.filter((t) => t.status)} pins={p.pins} />
     </>
   );

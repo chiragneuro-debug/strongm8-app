@@ -54,7 +54,7 @@ export const GUIDE: { title: string; body: ReactNode }[] = [
           Your next week&apos;s plan arrives on your plan day <b>however much of this week you finished</b>, so log what you actually did. The app reminds you the
           day before.
         </li>
-        <li>Fitness retests every 3 months, so we can see real progress.</li>
+        <li>Fitness retests about every 12 weeks, so we can see real progress.</li>
       </ul>
     ),
   },

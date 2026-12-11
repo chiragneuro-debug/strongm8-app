@@ -7,9 +7,11 @@ import { formStatuses, isProblem, mentions, problemSentences, videoRequest } fro
 import { videoKey } from "@/lib/video";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  clientReps, progressedFields, templateSlot, twoForTwo, topOfRange,
+  clientReps, defaultSessionDays, progressedFields, templateSlot, twoForTwo, topOfRange,
   type TemplateStructure,
 } from "@/lib/progression";
+import { cardioFromPlan, draftFromPlan, loadPlanPhase, planLabel, weekOfPhase, type CardioRow } from "@/lib/plan-week";
+import { exerciseKey } from "@/lib/units";
 import { asAnswers, asQuestions, painFreeTwoWeeks } from "@/lib/checkin";
 import type { SetTarget } from "@/lib/logging";
 
@@ -83,14 +85,42 @@ async function movedStartFor(sb: SB, programId: string, weekNumber: number): Pro
   return error ? null : ((data?.starts_on as string | undefined) ?? null);
 }
 
-export async function draftNextWeek(sb: SB, weekId: string) {
-  const src = await loadWeek(sb, weekId);
-  const number = await nextWeekNumber(sb, src.week.program_id);
+/** The note on a draft that is only a copy while the phase review is due (lib/cycle.ts). Saving the plan rebuilds such a draft. */
+export const WAITING_SOURCE = "Phase review";
 
-  const tpl = src.week.template_id
+type DraftedRow = {
+  /** last week's exercise it carries on; null is an exercise new in the phase plan */
+  e: Ex | null;
+  exercise_name: string; pattern: string | null;
+  prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null;
+  keepSetPlan: boolean; suggestion: string | null;
+};
+
+/**
+ * Next week's draft from a week. When a saved phase plan covers the new week,
+ * its sets, reps, rest and loads come from the plan (lib/plan-week.ts);
+ * otherwise from the template progression and the 2-for-2 check, as before.
+ * `into` rebuilds a draft that already exists from the plan instead of adding
+ * a week: its sessions and exercises are replaced, the rest of it stays.
+ */
+export async function draftNextWeek(sb: SB, weekId: string, opts: { into?: { id: string; week_number: number } } = {}) {
+  const src = await loadWeek(sb, weekId);
+  const into = opts.into ?? null;
+  const number = into?.week_number ?? (await nextWeekNumber(sb, src.week.program_id));
+  const { client_id: clientId } = must(await sb.from("programs").select("client_id").eq("id", src.week.program_id).single()) as { client_id: string };
+
+  // The phase plan, when one covers the new week. None before migration 0053 is run.
+  const phase = await loadPlanPhase(sb, clientId, number);
+  if (into && !phase) throw new Error(`No saved phase plan covers Week ${number}.`);
+  const planStarts = !!phase && number === phase.fromWeek;
+  // A client on plans whose plan has run out: the draft is a copy until the next plan is saved
+  const planEnded = !phase && !!(await loadPlanPhase(sb, clientId, src.week.week_number));
+
+  // With a plan the template's own progression is off: the plan has the four weeks
+  const tpl = !phase && src.week.template_id
     ? (must(await sb.from("templates").select("structure, phase").eq("id", src.week.template_id).maybeSingle()) as { structure: TemplateStructure; phase: string } | null)
     : null;
-  const nextTw = src.week.template_week && src.week.template_week < 4 ? src.week.template_week + 1 : null;
+  const nextTw = !phase && src.week.template_week && src.week.template_week < 4 ? src.week.template_week + 1 : null;
   const notes: string[] = [];
   if (tpl && src.week.template_week === 4) notes.push("The 4-week template block ended last week: this week is a copy with no template progression. Start a new block when ready.");
 
@@ -101,6 +131,8 @@ export async function draftNextWeek(sb: SB, weekId: string) {
     ? (must(await sb.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, session_date").in("exercise_prescription_id", exIds)) as { exercise_prescription_id: string; set_number: number; reps_logged: number | null }[])
     : [];
   const lastSet = (exId: string) => logged.filter((l) => l.exercise_prescription_id === exId).sort((a, b) => b.set_number - a.set_number)[0];
+  const repsBy = new Map<string, (number | null)[]>();
+  for (const l of [...logged].sort((a, b) => a.set_number - b.set_number)) repsBy.set(l.exercise_prescription_id, [...(repsBy.get(l.exercise_prescription_id) ?? []), l.reps_logged]);
 
   const prevWeekRow = must(await sb.from("weeks").select("id").eq("program_id", src.week.program_id).lt("week_number", src.week.week_number).order("week_number", { ascending: false }).limit(1)) as { id: string }[];
   const prevLastByName: Record<string, number | null> = {};
@@ -120,12 +152,19 @@ export async function draftNextWeek(sb: SB, weekId: string) {
   const anyLogged = logged.length > 0;
   const skipped = anyLogged ? src.sessions.filter((s) => s.exercise_prescriptions.length && s.exercise_prescriptions.every((e) => !lastSet(e.id))) : [];
   const order = [...skipped, ...src.sessions.filter((s) => !skipped.includes(s))];
-  if (skipped.length) notes.push(`Skipped last week: ${skipped.map((s) => s.label).join(", ")}. Moved to the start of this week.`);
+  if (skipped.length)
+    notes.push(planStarts
+      ? `Skipped last week: ${skipped.map((s) => s.label).join(", ")}. A new phase starts here, so the sessions are in the plan's order and the plan starts as written for them.`
+      : `Skipped last week: ${skipped.map((s) => s.label).join(", ")}. Moved to the start of this week.${phase ? " The plan moves on for their exercises anyway: hold them if you'd rather." : ""}`);
+  // A week with nothing logged gets no AI review, so the draft itself says the plan moved on
+  if (phase && !anyLogged)
+    notes.push(`Nothing was logged in Week ${src.week.week_number}. This draft takes week ${weekOfPhase(phase, number)} of the plan anyway: hold it, or repeat last week, if you'd rather.`);
 
   // Personal check-in questions carry forward; a pain question that scored 0
-  // two check-ins running is dropped (the concern looks resolved).
+  // two check-ins running is dropped (the concern looks resolved). A rebuilt
+  // draft keeps the questions it has.
   let checkin = asQuestions(src.week.checkin_questions);
-  if (checkin.some((q) => q.kind === "pain")) {
+  if (!into && checkin.some((q) => q.kind === "pain")) {
     const recent = must(
       await sb.from("weeks").select("id, weekly_feedback ( checkin_answers )").eq("program_id", src.week.program_id).lte("week_number", src.week.week_number).order("week_number", { ascending: false }).limit(4)
     ) as { id: string; weekly_feedback: { checkin_answers: unknown }[] | { checkin_answers: unknown } | null }[];
@@ -145,80 +184,166 @@ export async function draftNextWeek(sb: SB, weekId: string) {
   const video = await formCheckInputs(sb, src.week.program_id, src.week.id, src.week.start_date, exIds);
   if (video.unmatchedProblem) notes.push(`They flagged a problem with an exercise in their check-in but it doesn't name one this week ("${video.unmatchedProblem}"). Tick "Ask for a video" on it.`);
 
-  const newWeekId = uuid();
-  must(await sb.from("weeks").insert({
-    id: newWeekId, program_id: src.week.program_id, week_number: number, phase_label: src.week.phase_label, status: "draft",
-    start_date: (await movedStartFor(sb, src.week.program_id, number)) ?? (src.week.start_date ? addDays(src.week.start_date, 7) : null),
-    concerns: src.week.concerns, warmup_notes: src.week.warmup_notes, important_instructions: src.week.important_instructions ?? [],
-    checkin_questions: checkin,
-    template_id: nextTw ? src.week.template_id : null, template_week: nextTw,
-  }));
+  // Every session and exercise of the new week: from the plan, or last week moved on by the template and 2-for-2
+  const plan = phase ? draftFromPlan(phase, number, order, { anyLogged, logged: repsBy, before: prevLastByName, skipped: new Set(skipped.flatMap((s) => s.exercise_prescriptions.map((e) => e.id))) }) : null;
+  if (plan) notes.push(...plan.notes);
+  const exById = new Map(src.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, e] as const)));
+  const sessById = new Map(src.sessions.map((s) => [s.id, s] as const));
+  const copied = (e: Ex): DraftedRow => {
+    const slot = tpl && nextTw ? templateSlot(tpl.structure, nextTw, e.template_slot) : null;
+    const next = {
+      prescribed_sets: slot ? parseInt(slot.sets, 10) || e.prescribed_sets : e.prescribed_sets,
+      prescribed_reps: slot ? clientReps(slot.reps) : e.prescribed_reps,
+      prescribed_weight: e.prescribed_weight,
+    };
+    // 2-for-2: last set this week and last time both ≥ top of range + 2
+    const thisLast = lastSet(e.id)?.reps_logged ?? null;
+    const before = prevLastByName[e.exercise_name.trim().toLowerCase()];
+    const met = twoForTwo(e.prescribed_reps, [{ reps: thisLast }, { reps: before ?? null }]);
+    const top = topOfRange(e.prescribed_reps);
+    const suggestion = met
+      ? `2-for-2 met (last set ${thisLast} and ${before} reps vs target ${top}): increase the load.`
+      : !lastSet(e.id) && anyLogged
+        ? "Not logged last week: hold."
+        : null;
+    return {
+      e, exercise_name: e.exercise_name, pattern: e.pattern, ...next, prescribed_rest: slot?.rest ?? e.prescribed_rest,
+      // Set-by-set targets carry over unless the template changes the sets or reps
+      keepSetPlan: next.prescribed_sets === e.prescribed_sets && next.prescribed_reps === e.prescribed_reps,
+      suggestion,
+    };
+  };
+  const built: { from: Sess | null; rows: DraftedRow[] }[] = plan
+    ? plan.sessions.map((s) => ({ from: s.from ? sessById.get(s.from) ?? null : null, rows: s.rows.map((r) => ({ ...r, e: r.from ? exById.get(r.from) ?? null : null })) }))
+    : order.map((s) => ({ from: s, rows: s.exercise_prescriptions.map(copied) }));
 
-  const idMap = new Map<string, string>();
-  for (const [i, s] of order.entries()) {
+  // Exercises new in the plan take their pattern and video from the library
+  const lib = built.some((s) => s.rows.some((r) => !r.e))
+    ? (must(await sb.from("exercise_library").select("id, name, pattern, video_url")) as { id: string; name: string; pattern: string | null; video_url: string | null }[])
+    : [];
+  const libOf = (name: string) => lib.find((l) => exerciseKey(l.name) === exerciseKey(name)) ?? null;
+
+  // The days: last week's, or the draft's own when it is being rebuilt
+  const kept = into ? (must(await sb.from("schedule_days").select("day_number, mobility_set, session_id").eq("week_id", into.id)) as typeof src.schedule) : [];
+  const days = kept.length ? kept : src.schedule;
+  const dayOfSession = new Map<string, number>();
+  for (const d of [...days].sort((a, b) => a.day_number - b.day_number)) if (d.session_id && !dayOfSession.has(d.session_id)) dayOfSession.set(d.session_id, d.day_number);
+  let sessionDays = kept.length
+    ? Array.from(dayOfSession.values()).sort((a, b) => a - b)
+    : (src.sessions.map((s) => src.schedule.find((d) => d.session_id === s.id)?.day_number).filter(Boolean).sort((a, b) => a! - b!) as number[]);
+  if (sessionDays.length !== built.length && plan?.fromPlan) {
+    if (sessionDays.length) notes.push(`The phase plan has ${built.length} session${built.length === 1 ? "" : "s"} a week; the week before had ${sessionDays.length}. The days were set again: check them.`);
+    sessionDays = defaultSessionDays(built.length);
+  }
+
+  const newWeekId = into?.id ?? uuid();
+  const phaseLabel = phase ? planLabel(phase, number, (src.week.phase_label as string | null) ?? null) : src.week.phase_label;
+  if (into) {
+    // The week itself stays (start day, check-in, concerns, mobility); its sessions are replaced
+    must(await sb.from("weeks").update({ phase_label: phaseLabel, template_id: null, template_week: null }).eq("id", into.id));
+    must(await sb.from("schedule_days").delete().eq("week_id", into.id));
+    must(await sb.from("sessions").delete().eq("week_id", into.id));
+    // Notes of the draft it replaces would only repeat
+    must(await sb.from("coach_notes").update({ resolved_at: new Date().toISOString() }).eq("week_id", into.id).eq("kind", "suggestion").is("resolved_at", null).in("source", [`Week ${number} draft`, WAITING_SOURCE]));
+  } else {
+    must(await sb.from("weeks").insert({
+      id: newWeekId, program_id: src.week.program_id, week_number: number, phase_label: phaseLabel, status: "draft",
+      start_date: (await movedStartFor(sb, src.week.program_id, number)) ?? (src.week.start_date ? addDays(src.week.start_date, 7) : null),
+      concerns: src.week.concerns, warmup_notes: src.week.warmup_notes, important_instructions: src.week.important_instructions ?? [],
+      checkin_questions: checkin,
+      template_id: nextTw ? src.week.template_id : null, template_week: nextTw,
+    }));
+  }
+
+  const newIds: string[] = [];
+  for (const [i, s] of built.entries()) {
     const sid = uuid();
-    idMap.set(s.id, sid);
-    must(await sb.from("sessions").insert({ id: sid, week_id: newWeekId, label: `Session ${i + 1}`, order_index: i, warmup: s.warmup, cooldown: s.cooldown }));
-    const rows = s.exercise_prescriptions.map((e) => {
-      const slot = tpl && nextTw ? templateSlot(tpl.structure, nextTw, e.template_slot) : null;
-      const next = {
-        prescribed_sets: slot ? parseInt(slot.sets, 10) || e.prescribed_sets : e.prescribed_sets,
-        prescribed_reps: slot ? clientReps(slot.reps) : e.prescribed_reps,
-        prescribed_weight: e.prescribed_weight,
-      };
-      // 2-for-2: last set this week and last time both ≥ top of range + 2
-      const thisLast = lastSet(e.id)?.reps_logged ?? null;
-      const before = prevLastByName[e.exercise_name.trim().toLowerCase()];
-      const met = twoForTwo(e.prescribed_reps, [{ reps: thisLast }, { reps: before ?? null }]);
-      const top = topOfRange(e.prescribed_reps);
-      const suggestion = met
-        ? `2-for-2 met (last set ${thisLast} and ${before} reps vs target ${top}): increase the load.`
-        : !lastSet(e.id) && anyLogged
-          ? "Not logged last week: hold."
-          : null;
-      const k = videoKey(e.exercise_name);
+    newIds.push(sid);
+    // A session new in the plan takes the warm-up and cool-down of the one in its place last week
+    const like = s.from ?? src.sessions[i] ?? null;
+    must(await sb.from("sessions").insert({ id: sid, week_id: newWeekId, label: `Session ${i + 1}`, order_index: i, warmup: like?.warmup ?? null, cooldown: like?.cooldown ?? null }));
+    const rows = s.rows.map((r, xi) => {
+      const e = r.e;
+      const l = e ? null : libOf(r.exercise_name);
+      const next = { prescribed_sets: r.prescribed_sets, prescribed_reps: r.prescribed_reps, prescribed_weight: r.prescribed_weight };
+      const k = videoKey(r.exercise_name);
       const reason = videoRequest({
         isNew: !video.seen.has(k),
-        flagged: video.flaggedIds.has(e.id) || video.texts.some((t) => mentions(t, e.exercise_name)),
+        flagged: (!!e && video.flaggedIds.has(e.id)) || video.texts.some((t) => mentions(t, r.exercise_name)),
         status: video.statuses[k],
         asOf,
       });
       return {
-        id: uuid(), session_id: sid, pattern: e.pattern, exercise_name: e.exercise_name, exercise_library_id: e.exercise_library_id,
-        video_link: e.video_link, instructions: e.instructions, record_video: !!reason, video_reason: reason, order_index: e.order_index,
-        template_slot: e.template_slot, prescribed_rest: slot?.rest ?? e.prescribed_rest, ...next,
-        // Set-by-set targets carry over unless the template changes the sets or reps
-        set_plan: e.set_plan && next.prescribed_sets === e.prescribed_sets && next.prescribed_reps === e.prescribed_reps ? e.set_plan : null,
-        warmup_sets: e.warmup_sets ?? [], superset: e.superset ?? null,
-        coach_suggestion: suggestion,
-        progressed_fields: progressedFields(e, next),
+        id: uuid(), session_id: sid, pattern: r.pattern ?? l?.pattern ?? null, exercise_name: r.exercise_name, exercise_library_id: e?.exercise_library_id ?? l?.id ?? null,
+        video_link: e ? e.video_link : l?.video_url ?? null, instructions: e?.instructions ?? null, record_video: !!reason, video_reason: reason,
+        // the plan's own order on its Week 1; otherwise the place it had
+        order_index: plan?.fromPlan || !e ? xi : e.order_index,
+        template_slot: phase ? null : e?.template_slot ?? null, prescribed_rest: r.prescribed_rest, ...next,
+        // Set-by-set targets carry over unless the sets, reps or (with a plan) the load change
+        set_plan: e?.set_plan && r.keepSetPlan ? e.set_plan : null,
+        warmup_sets: e?.warmup_sets ?? [], superset: e?.superset ?? null,
+        coach_suggestion: r.suggestion,
+        progressed_fields: progressedFields(e ?? undefined, next),
       };
     });
     if (rows.length) must(await sb.from("exercise_prescriptions").insert(rows));
   }
 
   // Schedule: same days; the promoted session takes the first session day
-  const sessionDays = src.sessions.map((s) => src.schedule.find((d) => d.session_id === s.id)?.day_number).filter(Boolean).sort((a, b) => a! - b!) as number[];
   must(await sb.from("schedule_days").insert(
     Array.from({ length: 7 }, (_, i) => {
       const day = i + 1;
       const pos = sessionDays.indexOf(day);
-      const prev = src.schedule.find((d) => d.day_number === day);
-      return { week_id: newWeekId, day_number: day, mobility_set: prev?.mobility_set ?? null, session_id: pos >= 0 && order[pos] ? idMap.get(order[pos].id) : null };
+      const prev = days.find((d) => d.day_number === day);
+      return { week_id: newWeekId, day_number: day, mobility_set: prev?.mobility_set ?? null, session_id: pos >= 0 && newIds[pos] ? newIds[pos] : null };
     })
   ));
 
-  await copyExtras(sb, newWeekId, src.cardio, src.mobility);
-
-  // Mobility: progress every 4 weeks (Chirag's rule) — note when it's due
-  const mobilityWeeksUnchanged = await weeksMobilityUnchanged(sb, src.week.program_id, src.week.week_number, src.mobility);
-  if (mobilityWeeksUnchanged >= 4) notes.push(`Mobility routine unchanged for ${mobilityWeeksUnchanged} weeks: due a progression (sets, reps, hold time or a harder variant).`);
-
-  if (notes.length) {
-    const client = must(await sb.from("programs").select("client_id").eq("id", src.week.program_id).single()) as { client_id: string };
-    must(await sb.from("coach_notes").insert(notes.map((body) => ({ client_id: client.client_id, week_id: newWeekId, kind: "suggestion", body, source: `Week ${number} draft` }))));
+  // Cardio: last week's sessions, each with the plan's line for this week when the plan has one
+  if (into) {
+    const mine = must(await sb.from("cardio_prescriptions").select("id, mode, duration, intensity, order_index").eq("week_id", into.id)) as { id: string; mode: string | null; duration: string | null; intensity: string | null; order_index: number | null }[];
+    const lines = cardioFromPlan(phase!, number, mine);
+    for (const [i, line] of Array.from(lines.entries())) must(await sb.from("cardio_prescriptions").update({ duration: line.duration, intensity: line.intensity }).eq("id", mine[i].id));
+  } else {
+    const lines = phase ? cardioFromPlan(phase, number, src.cardio as unknown as CardioRow[]) : new Map<number, { duration: string | null; intensity: string | null }>();
+    await copyExtras(sb, newWeekId, src.cardio.map((c, i) => (lines.has(i) ? { ...c, duration: lines.get(i)!.duration, intensity: lines.get(i)!.intensity } : c)), src.mobility);
   }
+
+  // Mobility: progress every 4 weeks (Chirag's rule), unless the phase plan says keep it
+  if (phase) {
+    if (planStarts && phase.mobility.aim === "progress") notes.push(`Mobility: the phase plan says progress it this phase${phase.mobility.note.trim() ? ` (${phase.mobility.note.trim()})` : ""}. The routine here is still last week's.`);
+  } else {
+    const mobilityWeeksUnchanged = await weeksMobilityUnchanged(sb, src.week.program_id, src.week.week_number, src.mobility);
+    if (mobilityWeeksUnchanged >= 4) notes.push(`Mobility routine unchanged for ${mobilityWeeksUnchanged} weeks: due a progression (sets, reps, hold time or a harder variant).`);
+  }
+
+  const rows = notes.map((body) => ({ client_id: clientId, week_id: newWeekId, kind: "suggestion", body, source: `Week ${number} draft` }));
+  if (planEnded)
+    rows.unshift({
+      client_id: clientId, week_id: newWeekId, kind: "suggestion", source: WAITING_SOURCE,
+      body: `The phase plan ended with Week ${src.week.week_number}, so this draft is a copy of that week. Save the next-phase plan in the phase review and this draft is rebuilt from it.`,
+    });
+  if (rows.length) must(await sb.from("coach_notes").insert(rows));
   return newWeekId;
+}
+
+/** A draft that is only a copy of the week before, waiting for the next-phase plan (and not dismissed as such). */
+export async function waitsForPlan(sb: SB, weekId: string) {
+  const { data } = await sb.from("coach_notes").select("id").eq("week_id", weekId).eq("kind", "suggestion").eq("source", WAITING_SOURCE).is("resolved_at", null).limit(1);
+  return !!data?.length;
+}
+
+/**
+ * Rebuilds a draft that already exists from the phase plan: its sessions and
+ * exercises are replaced by the plan's column for that week (cardio lines
+ * too). The week's start day, check-in questions, concerns and mobility stay.
+ */
+export async function redraftFromPlan(sb: SB, draftWeekId: string) {
+  const w = must(await sb.from("weeks").select("id, program_id, week_number, status").eq("id", draftWeekId).single()) as { id: string; program_id: string; week_number: number; status: string };
+  if (w.status === "live") throw new Error("This week is live. Only a draft can be rebuilt from the plan.");
+  const prev = must(await sb.from("weeks").select("id").eq("program_id", w.program_id).lt("week_number", w.week_number).order("week_number", { ascending: false }).limit(1)) as { id: string }[];
+  if (!prev[0]) throw new Error("There is no earlier week to build from.");
+  return draftNextWeek(sb, prev[0].id, { into: { id: w.id, week_number: w.week_number } });
 }
 
 async function weeksMobilityUnchanged(sb: SB, programId: string, uptoWeek: number, current: Record<string, unknown>[]) {

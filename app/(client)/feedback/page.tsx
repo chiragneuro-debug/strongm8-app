@@ -20,7 +20,7 @@ export default async function FeedbackPage() {
   }
 
   const supabase = createClient();
-  const [{ data }, { data: personal }, { data: personalAnswers }, supps] = await Promise.all([
+  const [{ data }, { data: personal }, { data: personalAnswers }, supps, days] = await Promise.all([
     supabase
       .from("weekly_feedback")
       .select(
@@ -34,6 +34,8 @@ export default async function FeedbackPage() {
     supabase.from("weekly_feedback").select("checkin_answers").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
     // On its own too: the question only shows once the columns exist (migration 0039)
     supabase.from("weekly_feedback").select("supplements_taken, supplements_comment").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
+    // And the days question: asked in place of "did you do mobility" once its column exists (migration 0054)
+    supabase.from("weekly_feedback").select("mobility_days").eq("client_id", client.id).eq("week_id", week.id).maybeSingle(),
   ]);
   const supplements: SupplementValues | null | undefined = supps.error ? undefined : ((supps.data as SupplementValues | null) ?? null);
   const questions = asQuestions(personal?.checkin_questions);
@@ -50,7 +52,9 @@ export default async function FeedbackPage() {
     resistance_done: tri(sessionsDone === week.sessions.length ? sessionsDone : Math.min(sessionsTouched, week.sessions.length - 1), week.sessions.length),
     cardio_done: tri(week.cardio.filter((c) => progress.cardioDone.has(c.id)).length, week.cardio.length),
     mobility_done: tri(mobilityDone, mobilityDays.length),
+    mobility_days: mobilityDays.length ? mobilityDone : null,
   } as Partial<FeedbackValues>;
+  const savedDays = (days.data as { mobility_days: number | null } | null)?.mobility_days ?? null;
 
   return (
     <>
@@ -61,12 +65,13 @@ export default async function FeedbackPage() {
       <FeedbackForm
         clientId={client.id}
         weekId={week.id}
-        initial={(data as FeedbackValues) ?? null}
+        initial={data ? ({ ...data, mobility_days: savedDays } as FeedbackValues) : null}
         suggested={suggested}
         personal={questions}
         personalInitial={asAnswers(personalAnswers?.checkin_answers)}
         exercises={exercises}
         supplements={supplements}
+        mobilityDays={days.error ? undefined : { planned: mobilityDays.length }}
       />
     </>
   );

@@ -10,8 +10,12 @@ import type { WeekReview } from "@/lib/ai/tasks";
 import type { DisplayEntry } from "@/lib/ai/coach-chat";
 import { asQuestions } from "@/lib/checkin";
 import { exerciseHistory } from "@/lib/exercise-history";
+import { bodyWeightCounted } from "@/lib/logged-weight";
+import type { PWeight } from "@/lib/progress-calc";
 import { formComments, formStatuses } from "@/lib/form-checks";
 import { videoKey } from "@/lib/video";
+import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
+import { inOrder, loadPlanPhase, planView } from "@/lib/plan-week";
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -21,7 +25,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const prevRow = [...weeks].reverse().find((w) => w.week_number < week.week_number);
   const prevWeek = prevRow ? await getFullWeek(prevRow.id) : null;
 
-  const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }, { data: reviewChat }, { data: askRow }] = await Promise.all([
+  const [{ data: library }, { data: notes }, { data: template }, loggedRes, { data: aiReview }, { data: reviewChat }, { data: askRow }, phase, planPhase] = await Promise.all([
     supabase.from("exercise_library").select("id, name, pattern, movement, video_url, library_tab").order("name"),
     supabase.from("coach_notes").select("id, body").eq("week_id", week.id).eq("kind", "suggestion").is("resolved_at", null),
     week.template_id ? supabase.from("templates").select("name").eq("id", week.template_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -35,7 +39,15 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
     // The "Discuss with AI" chat for this draft (none until migration 0035 has run)
     supabase.from("coach_ai_chats").select("id, display").eq("week_id", week.id).order("updated_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("weeks").select("ask_to_book").eq("id", week.id).maybeSingle(),
+    // A phase that has closed with its review still to do (lib/phase-clock.ts)
+    week.status === "live" ? Promise.resolve(null) : clientPhase(supabase, client.id, client.timezone).catch(() => null),
+    // The saved phase plan's block for this week, if it has one (none before migration 0053)
+    loadPlanPhase(supabase, client.id, week.week_number).catch(() => null),
   ]);
+  // Each exercise beside the plan's column for this week (lib/plan-week.ts)
+  const plan = planPhase ? planView(planPhase, week.week_number, inOrder(week.sessions)) : null;
+  // This draft starts the next phase while the last one's review is waiting
+  const reviewFirst = phase?.due && week.week_number >= phase.due.nextFromWeek ? phase.due : null;
 
   // History pop-up: each exercise over the last 4 live weeks before this one
   const histWeeks = weeks.filter((x) => x.status === "live" && x.week_number < week.week_number).slice(-4);
@@ -45,7 +57,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   const hs = (histSessions ?? []) as { week_id: string; exercise_prescriptions: { id: string; exercise_name: string; prescribed_weight: string | null; added_by_client: boolean }[] }[];
   const histIds = hs.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
   const { data: histSets } = histIds.length
-    ? await supabase.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds").in("exercise_prescription_id", histIds)
+    ? await supabase.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds, session_date").in("exercise_prescription_id", histIds)
     : { data: [] };
   // What the client did in the last live week, for the panels beside the editor
   const lastRow = histWeeks[histWeeks.length - 1];
@@ -67,18 +79,29 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
   }
 
   // Form checks: each exercise's latest review, and what they've done before (a new exercise asks for a video)
-  const earlier = weeks.filter((x) => x.week_number < week.week_number).map((x) => x.id);
-  const [forms, formNotes, { data: earlierEx }] = await Promise.all([
+  const earlier = new Set(weeks.filter((x) => x.week_number < week.week_number).map((x) => x.id));
+  // Every earlier week, and every live one: the live weeks say which pull-ups count body weight (lib/logged-weight.ts)
+  const known = weeks.filter((x) => earlier.has(x.id) || x.status === "live");
+  type KnownSession = { week_id: string; order_index: number; exercise_prescriptions: { id: string; exercise_name: string; order_index: number; prescribed_weight: string | null }[] };
+  const [forms, formNotes, { data: knownEx }, { data: weighIns }] = await Promise.all([
     formStatuses(supabase, client.id),
     formComments(supabase, client.id),
-    earlier.length ? supabase.from("sessions").select("exercise_prescriptions ( exercise_name )").in("week_id", earlier) : Promise.resolve({ data: [] }),
+    known.length
+      ? supabase.from("sessions").select("week_id, order_index, exercise_prescriptions ( id, exercise_name, order_index, prescribed_weight )").in("week_id", known.map((x) => x.id))
+      : Promise.resolve({ data: [] }),
+    histIds.length ? supabase.from("weight_logs").select("log_date, weight, unit").eq("client_id", client.id).order("log_date", { ascending: false }).limit(1000) : Promise.resolve({ data: [] }),
   ]);
-  const doneBefore = Array.from(new Set(((earlierEx ?? []) as { exercise_prescriptions: { exercise_name: string }[] }[]).flatMap((s) => s.exercise_prescriptions.map((e) => videoKey(e.exercise_name)))));
+  const knownSessions = (knownEx ?? []) as unknown as KnownSession[];
+  const doneBefore = Array.from(new Set(knownSessions.filter((s) => earlier.has(s.week_id)).flatMap((s) => s.exercise_prescriptions.map((e) => videoKey(e.exercise_name)))));
 
   const history = exerciseHistory(
     histWeeks.map((x) => ({ week_number: x.week_number, exercises: hs.filter((s) => s.week_id === x.id).flatMap((s) => s.exercise_prescriptions) })),
     (histSets ?? []) as Parameters<typeof exerciseHistory>[1],
-    (client.weight_unit as "kg" | "lb") ?? "kg"
+    (client.weight_unit as "kg" | "lb") ?? "kg",
+    {
+      weights: (weighIns ?? []) as PWeight[],
+      counted: bodyWeightCounted(known.filter((x) => x.status === "live").map((x) => ({ week_number: x.week_number, sessions: knownSessions.filter((s) => s.week_id === x.id) }))),
+    }
   );
 
   const editable: EditableWeek = {
@@ -122,6 +145,14 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
       <Link href={`/coach/clients/${client.id}?tab=program`} className="text-sm font-medium text-navy">
         ← {client.name}
       </Link>
+      {reviewFirst && (
+        <div className="mt-3 rounded-r-xl border-l-4 border-amber bg-amber-tint px-3 py-2 text-sm text-ink">
+          <b>Phase review due.</b> {reviewFirst.title} ({phaseSpan(reviewFirst)}) has finished, and this week starts the next phase. Do the review first, so this plan follows what you decide.{" "}
+          <Link href={`/coach/clients/${client.id}?tab=profile&view=review`} className="font-semibold text-navy">
+            Open the phase review →
+          </Link>
+        </div>
+      )}
       <WeekEditor
         clientId={client.id}
         clientName={client.name}
@@ -145,6 +176,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         doneBefore={doneBefore}
         askToBook={!!(askRow as { ask_to_book?: boolean } | null)?.ask_to_book}
         reviewChat={reviewChat as { id: string; display: DisplayEntry[] } | null}
+        plan={plan}
       />
     </>
   );

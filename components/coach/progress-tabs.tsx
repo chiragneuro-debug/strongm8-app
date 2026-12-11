@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
-import { loadProgress, retestDue } from "@/lib/progress-data";
+import { loadProgress } from "@/lib/progress-data";
 import { addDays, adherence, defaultReportWeek, milestones, outlierSets, strengthPanels, toUnit, weekReport, wellbeing } from "@/lib/progress-calc";
+import { loadText } from "@/lib/logged-weight";
 import { engagement } from "@/lib/engagement";
 import { needsAPush } from "@/lib/flags";
 import type { LifeEvent } from "@/lib/life-events";
@@ -12,15 +13,20 @@ import ProfileView from "@/components/progress/profile";
 import BlockTargetsEditor from "@/components/coach/block-targets";
 import WeeklyNotePanel from "@/components/coach/weekly-note";
 import type { AiDraft } from "@/components/coach/ai";
-import type { ProfileReview, WeeklyNote } from "@/lib/ai/tasks";
-import ProfileReviewCard from "@/components/coach/profile-review";
+import type { WeeklyNote } from "@/lib/ai/tasks";
+import Link from "next/link";
 import GoalsEditor from "@/components/coach/goals-editor";
 import ChallengesCard from "@/components/coach/challenges";
-import { goalOptions, goalViews, liveWeightGoal, VERDICT_LABEL } from "@/lib/goals";
-import { CHALLENGE_COLS, checkinTrend, type Challenge } from "@/lib/challenges";
+import { goalOptions, goalViews, liveWeightGoal } from "@/lib/goals";
+import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
+import { checklistRows } from "@/lib/review-steps";
+import { lastFitnessTest, retestState, retestWhen } from "@/lib/retest";
 import PhaseTable from "@/components/coach/phase-table";
 import PinnedMilestonesCard from "@/components/coach/pinned-milestones";
 import { asZoom } from "@/lib/phase-table";
+import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
+import { PHASE_LENGTH, clockDay } from "@/lib/phase-clock";
+import { niceDate } from "@/lib/dates";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -58,14 +64,15 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zoom?: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
-  const [{ data: lastMsg }, { data: bookings }, { data: review }, { data: msgs }, { data: events }, push, challenges] = await Promise.all([
+  const [{ data: lastMsg }, { data: bookings }, { data: msgs }, { data: events }, push, challenges, phase] = await Promise.all([
     sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
-    sb.from("ai_drafts").select("id, status, payload, error, created_at").eq("client_id", clientId).eq("kind", "profile").in("status", ["running", "proposed", "failed"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("messages").select("sender, created_at").eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400000).toISOString()).order("created_at").limit(400),
     sb.from("life_events").select("id, kind, label, starts_on, ends_on, status, source").eq("client_id", clientId).neq("status", "dismissed").order("starts_on"),
     needsAPush(today()).catch(() => []),
     sb.from("challenges").select(CHALLENGE_COLS).eq("client_id", clientId).order("resolved_on", { nullsFirst: true }).order("started_on"),
+    // Where they are in their phase, and whether a phase has closed with its review still to do
+    clientPhase(sb, clientId, p.client.timezone).catch(() => null),
   ]);
   // Measured goals and "Working through" need migration 0050; until it's run the old read-only goals show
   const ready = !challenges.error;
@@ -73,7 +80,10 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
   const { data, client, assessments } = p;
   const weeks = [...data.weeks].sort((a, b) => a.week_number - b.week_number);
   const lastLog = [...data.sets.map((s) => s.session_date), ...data.weights.map((w) => w.log_date), ...data.nutrition.map((n) => n.log_date)].sort().pop() ?? null;
-  const due = retestDue(assessments);
+  // The fitness retest: Week 4 of every third phase (lib/retest.ts)
+  const clockToday = clockDay(client.timezone);
+  const retest = phase ? retestWhen(phase.clock, lastFitnessTest(assessments), clockToday) : null;
+  const retestAt = retest ? retestState(retest, clockToday) : null;
 
   // Data checks
   const flags: string[] = [];
@@ -96,7 +106,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
     flags.push(
       `Sets far heavier than usual for that exercise (left out of strength charts): ${odd
         .slice(0, 4)
-        .map((s) => `${exName.get(s.exercise_prescription_id)?.name} ${s.weight_logged} ${s.weight_unit} × ${s.reps_logged ?? "?"} (W${exName.get(s.exercise_prescription_id)?.week})`)
+        .map((s) => `${exName.get(s.exercise_prescription_id)?.name} ${loadText(s, s.weight_unit)} × ${s.reps_logged ?? "?"} (W${exName.get(s.exercise_prescription_id)?.week})`)
         .join("; ")}${odd.length > 4 ? ` and ${odd.length - 4} more` : ""}.`
     );
   const units = new Set(data.sets.filter((s) => s.weight_logged).map((s) => s.weight_unit));
@@ -126,18 +136,18 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
   const nextBlockStart = (client.current_week ?? weeks[weeks.length - 1]?.week_number ?? 1);
   const latestBlock = p.blockTargets.length ? Math.max(...p.blockTargets.map((t) => t.from_week)) : null;
 
-  // The forced part of the 4-week review: each live measured goal and open challenge,
-  // counted as done once it has been looked at in the last week
+  // The phase clock (lib/phase-clock.ts): the review is due once a phase's last week has closed
+  const phaseDue = phase?.due ?? null;
+  const phaseNow = phase?.clock.now ?? null;
+  const phaseLine = phaseDue
+    ? `${phaseDue.title} (${phaseSpan(phaseDue)}) finished on ${niceDate(phaseDue.closedOn)}. Its review is waiting.`
+    : phaseNow
+      ? `${phaseNow.title}, week ${phaseNow.week}${phaseNow.isLastWeek && phaseNow.week < PHASE_LENGTH ? " (last)" : ` of ${PHASE_LENGTH}`}.${phaseNow.reviewOn ? ` The review comes when ${phaseNow.isLastWeek ? "this week" : `week ${PHASE_LENGTH}`} closes${phaseNow.reviewOn >= today() ? `, around ${niceDate(phaseNow.reviewOn)}` : ""}.` : ""}`
+      : null;
+
+  // The forced part of the phase review (goals and challenges not looked at in the last week): a new block of targets waits for it
   const views = goalViews(p.goals, data, assessments, today());
-  const recent = (on: string | null) => !!on && on >= addDays(today(), -7);
-  const scores = wellbeing(data);
-  const openChallenges = ((challenges.data ?? []) as Challenge[]).filter((c) => !c.resolved_on);
-  const trends = new Map(openChallenges.map((c) => [c.id, checkinTrend(c, scores)]));
-  const reviewGoals = views
-    .filter((v) => v.goal.metric && !v.goal.closed_on && !v.goal.outcome)
-    .map((v) => ({ id: v.goal.id, description: v.goal.description, verdict: VERDICT_LABEL[v.verdict], note: v.note, done: recent(v.goal.reviewed_on) }));
-  const reviewChallenges = openChallenges.map((c) => ({ id: c.id, title: c.title, trend: c.trend, hint: trends.get(c.id)?.text ?? null, suggested: trends.get(c.id)?.trend ?? null, done: recent(c.reviewed_on) }));
-  const hints = Object.fromEntries(openChallenges.flatMap((c) => (trends.get(c.id) ? [[c.id, trends.get(c.id)!.text]] : [])));
+  const { goals: reviewGoals, challenges: reviewChallenges, hints } = checklistRows(views, ready ? ((challenges.data ?? []) as Challenge[]) : [], wellbeing(data), today());
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
@@ -161,25 +171,24 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           }
         />
         <div className="mt-4">
-          <PhaseTable data={data} zoom={asZoom(zoom)} href={(z) => `/coach/clients/${clientId}?tab=profile&view=review&zoom=${z}#phases`} />
+          <PhaseTable data={data} zoom={asZoom(zoom)} href={(z) => `/coach/clients/${clientId}?tab=profile&view=overview&zoom=${z}#phases`} />
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-        <ProfileReviewCard
-          clientId={clientId}
-          draft={review as AiDraft<ProfileReview> | null}
-          currentBlock={latestBlock != null ? { fromWeek: latestBlock, items: p.blockTargets.filter((t) => t.from_week === latestBlock).map((t) => ({ id: t.id, description: t.description, status: t.status })) } : null}
-          nextFromWeek={latestBlock != null ? Math.max(latestBlock + 4, nextBlockStart) : nextBlockStart}
-          due={latestBlock == null || nextBlockStart >= latestBlock + 4}
-          goals={ready ? reviewGoals : []}
-          challenges={ready ? reviewChallenges : []}
-          newBlock={latestBlock == null || nextBlockStart >= latestBlock + 4}
-        />
+        {phaseLine && (
+          <Card>
+            <SectionTitle aside={phaseDue ? <span className="text-xs font-semibold text-[#9A5419]">Due</span> : undefined}>Phase review</SectionTitle>
+            <p className={`text-sm ${phaseDue ? "text-[#9A5419]" : "text-muted"}`}>{phaseLine}</p>
+            <Link href={`/coach/clients/${clientId}?tab=profile&view=review`} className="mt-2 inline-block text-sm font-semibold text-navy">
+              {phaseDue ? "Start the phase review" : "Open the phase review"} →
+            </Link>
+          </Card>
+        )}
         <BlockTargetsEditor
           clientId={clientId}
           defaultFromWeek={latestBlock ?? nextBlockStart}
           blocks={Array.from(new Set(p.blockTargets.map((t) => t.from_week))).sort((a, b) => b - a).map((fw) => ({ fromWeek: fw, items: p.blockTargets.filter((t) => t.from_week === fw) }))}
-          suggestedNewBlock={latestBlock != null && nextBlockStart >= latestBlock + 4 ? nextBlockStart : null}
+          suggestedNewBlock={phaseDue ? phaseDue.nextFromWeek : null}
           undecided={ready ? reviewGoals.filter((g) => !g.done).length + reviewChallenges.filter((c) => !c.done).length : 0}
         />
         <Card>
@@ -189,7 +198,11 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
               ...eng.rows.map((r) => [r.label, r.value, r.warn] as const),
               ["Last logged anything", fmt(lastLog), false] as const,
               ["Last message from them", fmt(lastMsg?.created_at ?? null), false] as const,
-              ["Next fitness retest", due ? fmt(due.due) : "No fitness tests yet", false] as const,
+              [
+                "Next fitness retest",
+                !retest ? "No fitness tests yet" : retestAt === "overdue" ? `Overdue since ${fmt(retest.by)}` : retestAt === "this_week" ? "This week" : `${retest.week ? `Week ${retest.week}, from ` : ""}${fmt(retest.weekStart)}`,
+                retestAt === "overdue",
+              ] as const,
             ].map(([k, v, warn]) => (
               <div key={k}>
                 <dt className="text-xs text-muted">{k}</dt>

@@ -6,6 +6,7 @@
 // position in the week, an exercise by its name (from the same session if
 // it's there, else anywhere that week).
 
+import { MACHINE_FROM, helped, pairAsWritten } from "@/lib/logged-weight";
 import { exerciseKey } from "@/lib/progress-calc";
 import { fmtReps, type SetTarget } from "@/lib/logging";
 
@@ -116,10 +117,15 @@ export function buildHistory(weeks: HWeek[], sets: HSet[], unit: Unit, today: st
           if (!e) return null;
           const logged = [...(byEx.get(e.id) ?? [])].sort((a, b) => a.set_number - b.set_number);
           const done = logged.map((s) => ({ s, text: setText(s, unit) })).filter((x): x is { s: HSet; text: string } => !!x.text);
-          const load = (s: HSet) => (s.weight_logged != null ? kg(Number(s.weight_logged), s.weight_unit) : null);
+          // The sets read as they were typed. "Heavier" is judged as on the other screens (lib/logged-weight.ts):
+          // a weight written per side and logged as the pair is not twice as heavy, a jump of 2.5 times is another machine,
+          // and on support ("35 kg support") less is heavier: there the load is counted below zero
+          const help = helped(e.exercise_name, e.prescribed_weight) ? -1 : 1;
+          const load = (s: HSet) => (s.weight_logged != null ? help * Math.abs(kg(pairAsWritten(s, e.prescribed_weight), s.weight_unit)) : null);
           const weights = done.map((x) => load(x.s)).filter((w): w is number => w != null);
           const top = weights.length ? Math.max(...weights) : null;
-          const up = top != null && prevTop != null && top > prevTop + 0.01 ? done.findIndex((x) => load(x.s) === top) : null;
+          const near = (a: number, b: number) => Math.sign(a) === Math.sign(b) && Math.max(Math.abs(a), Math.abs(b)) < Math.min(Math.abs(a), Math.abs(b)) * MACHINE_FROM;
+          const up = top != null && prevTop != null && top > prevTop + 0.01 && near(top, prevTop) ? done.findIndex((x) => load(x.s) === top) : null;
           if (top != null) prevTop = top;
           return { plan: planText(e), sets: done.map((x) => x.text), up };
         });

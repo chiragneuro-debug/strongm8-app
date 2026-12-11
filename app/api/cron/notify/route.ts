@@ -12,6 +12,9 @@ import { extractCallActions } from "@/lib/call-actions";
 import { aiConfigured } from "@/lib/ai/claude";
 import { collectBatches } from "@/lib/ai/batch";
 import { runPauses } from "@/lib/pause-server";
+import { allPhases } from "@/lib/phase-reviews";
+import { clockDay } from "@/lib/phase-clock";
+import { retestState, retestWhen } from "@/lib/retest";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -254,21 +257,34 @@ export async function GET(req: Request) {
   }
 
   // -------------------------------------------------------------------------
-  // 4. Fitness retest due (3 months after the last fitness tests): one push, in the morning
+  // 4. Fitness retest (Week 4 of every third phase, lib/retest.ts): one push per round of tests,
+  //    in the morning once the retest week has started
   // -------------------------------------------------------------------------
   try {
-    const { data: due } = await admin
-      .from("assessment_retest_due")
-      .select("client_id, retest_due_on, clients!inner ( status, timezone, auth_user_id )")
-      .lte("retest_due_on", new Date().toISOString().slice(0, 10));
-    for (const r of (due ?? []) as unknown as { client_id: string; retest_due_on: string; clients: { status: string; timezone: string; auth_user_id: string | null } }[]) {
-      if (!r.clients.auth_user_id || r.clients.status !== "active") continue;
-      if (localParts(r.clients.timezone || "Asia/Kolkata").hour !== 9) continue;
+    const { data: tested } = await admin.from("assessment_retest_due").select("client_id, last_fitness_test, retest_due_on, clients!inner ( status, timezone, auth_user_id )");
+    const morning = ((tested ?? []) as unknown as { client_id: string; last_fitness_test: string | null; retest_due_on: string; clients: { status: string; timezone: string; auth_user_id: string | null } }[]).filter(
+      (r) => r.clients.auth_user_id && r.clients.status === "active" && r.last_fitness_test && localParts(r.clients.timezone || "Asia/Kolkata").hour === 9
+    );
+    // The phase clocks are only read in the hour someone could be due a push
+    const clocks = morning.length ? new Map((await allPhases(admin)).map((p) => [p.clientId, p.clock])) : null;
+    for (const r of morning) {
+      const clock = clocks!.get(r.client_id);
+      if (!clock) continue;
+      const day = clockDay(r.clients.timezone);
+      const retest = retestWhen(clock, r.last_fitness_test, day);
+      const state = retest ? retestState(retest, day) : "later";
+      if (state !== "overdue" && state !== "this_week") continue;
       await notifyUser(
         admin,
-        r.clients.auth_user_id,
+        r.clients.auth_user_id!,
         "reminders",
-        { title: "Time to redo your fitness tests", body: "It's been 3 months. Repeat your tests and enter the results to see how far you've come.", url: "/progress/retest", tag: "retest" },
+        {
+          title: state === "this_week" ? "This is your fitness test week" : "Time to redo your fitness tests",
+          body: "Repeat your fitness tests and enter the results to see how far you've come.",
+          url: "/progress/retest",
+          tag: "retest",
+        },
+        // Keyed by the round of tests (the view's date), so nobody already reminded is reminded again
         { once: `retest:${r.retest_due_on}` }
       );
     }

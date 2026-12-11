@@ -4,7 +4,10 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { PCardioLog, PFeedback, PMobilityLog, PNutrition, PSet, PTarget, PWeek, PWeight, ProgressData, Unit } from "@/lib/progress-calc";
 import { fillBlankWeights } from "@/lib/blank-weight";
+import { countedSets } from "@/lib/logged-weight";
 import type { Goal } from "@/lib/goals";
+import { clockDay, phaseClock } from "@/lib/phase-clock";
+import { lastFitnessTest, retestWhen } from "@/lib/retest";
 
 // Loads everything the progress and profile screens need for one client,
 // with the signed-in person's own access (a client only gets their own live
@@ -72,7 +75,7 @@ export const loadProgress = cache(async (clientId: string) => {
     sb
       .from("weeks")
       .select(
-        "id, week_number, phase_label, nutrition_phase, start_date, client_note, status, programs!inner ( client_id, is_active ), sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, order_index, prescribed_weight, added_by_client ) ), cardio_prescriptions ( id, mode, duration, order_index ), schedule_days ( day_number, mobility_set, session_id )"
+        "id, week_number, phase_label, nutrition_phase, start_date, client_note, status, programs!inner ( client_id, is_active ), sessions ( id, label, order_index, exercise_prescriptions ( id, pattern, exercise_name, order_index, prescribed_weight, added_by_client, prescribed_sets, set_plan ) ), cardio_prescriptions ( id, mode, duration, intensity, order_index ), schedule_days ( day_number, mobility_set, session_id )"
       )
       .eq("programs.client_id", clientId)
       .eq("programs.is_active", true)
@@ -80,16 +83,18 @@ export const loadProgress = cache(async (clientId: string) => {
       .order("week_number"),
   ]);
 
-  const [sets, weights, nutrition, cardioLogs, feedback, mobilityLogs, targets, assessments, goals, blockTargets, pins] = await Promise.all([
+  const [sets, weights, nutrition, cardioLogs, feedbackRows, mobilityDays, mobilityLogs, targets, assessments, goals, blockTargets, pins] = await Promise.all([
     paged<PSet>((a, b) =>
       sb.from("logged_sets").select("exercise_prescription_id, reps_logged, weight_logged, weight_unit, duration_seconds, session_date").eq("client_id", clientId).order("id").range(a, b)
     ),
     paged<PWeight>((a, b) => sb.from("weight_logs").select("log_date, weight, unit").eq("client_id", clientId).order("log_date").range(a, b)),
     paged<PNutrition>((a, b) => sb.from("nutrition_logs").select("log_date, calories, protein").eq("client_id", clientId).order("log_date").range(a, b)),
-    paged<PCardioLog>((a, b) => sb.from("cardio_logs").select("cardio_prescription_id, log_date, duration_minutes, distance_km").eq("client_id", clientId).order("log_date").range(a, b)),
+    paged<PCardioLog>((a, b) => sb.from("cardio_logs").select("cardio_prescription_id, log_date, duration_minutes, distance_km, avg_heart_rate").eq("client_id", clientId).order("log_date").range(a, b)),
     paged<PFeedback>((a, b) =>
       sb.from("weekly_feedback").select("week_id, resistance_done, cardio_done, mobility_done, performance, sleep, energy").eq("client_id", clientId).range(a, b)
     ),
+    // Days of mobility from the check-in (0054), read on its own: an error here means the column isn't there yet
+    paged<{ week_id: string; mobility_days: number | null }>((a, b) => sb.from("weekly_feedback").select("week_id, mobility_days").eq("client_id", clientId).range(a, b)),
     paged<PMobilityLog>((a, b) => sb.from("mobility_logs").select("week_id, log_date, completed").eq("client_id", clientId).range(a, b)),
     sb.from("nutrition_targets").select("effective_from, calories_min, calories_max, protein_g").eq("client_id", clientId).order("effective_from"),
     sb
@@ -104,14 +109,17 @@ export const loadProgress = cache(async (clientId: string) => {
   ]);
 
   const meta = client as ClientMeta;
+  const daysByWeek = new Map(mobilityDays.map((r) => [r.week_id, r.mobility_days]));
+  const feedback = feedbackRows.map((f) => ({ ...f, mobility_days: daysByWeek.get(f.week_id) ?? null }));
   const liveWeeks = ((weeks ?? []) as unknown as PWeek[]);
   const prescribed = new Map(liveWeeks.flatMap((w) => w.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, e.prescribed_weight ?? null] as const))));
   const data: ProgressData = {
     unit: meta?.weight_unit ?? "kg",
     targetWeight: meta?.target_weight != null ? Number(meta.target_weight) : null,
     weeks: ((weeks ?? []) as unknown as PWeek[]).map((w) => ({ ...w, cardio_prescriptions: w.cardio_prescriptions ?? [], schedule_days: w.schedule_days ?? [] })),
-    // A blank weight with reps logged = the prescribed weight
-    sets: fillBlankWeights(sets, prescribed, meta?.weight_unit ?? "kg"),
+    // A blank weight with reps logged = the prescribed weight. Then each set as it counts:
+    // a logged pair halved, body weight added on weighted pull-ups (lib/logged-weight.ts)
+    sets: countedSets(fillBlankWeights(sets, prescribed, meta?.weight_unit ?? "kg"), liveWeeks, weights),
     weights,
     nutrition,
     targets: (targets.data ?? []) as PTarget[],
@@ -130,15 +138,8 @@ export const loadProgress = cache(async (clientId: string) => {
   };
 });
 
-/** When the 3-monthly fitness retest is due: 3 months after the latest fitness test date. */
-export function retestDue(assessments: AssessmentRow[]) {
-  const dates = assessments
-    .filter((a) => a.is_full_fitness)
-    .flatMap((a) => a.assessment_results.filter((r) => !["Bloods", "Body composition"].includes(r.section)).map((r) => r.tested_on ?? a.data_entry_date))
-    .filter(Boolean) as string[];
-  if (!dates.length) return null;
-  const last = dates.sort().pop()!;
-  const due = new Date(last + "T12:00:00Z");
-  due.setUTCMonth(due.getUTCMonth() + 3);
-  return { last, due: due.toISOString().slice(0, 10) };
+/** When the fitness retest falls: Week 4 of every third phase (lib/retest.ts), from the live weeks and the test dates. */
+export function retestDue(assessments: AssessmentRow[], weeks: PWeek[], tz: string | null | undefined) {
+  const today = clockDay(tz);
+  return retestWhen(phaseClock(weeks.map((w) => ({ ...w, status: "live" })), today), lastFitnessTest(assessments), today);
 }

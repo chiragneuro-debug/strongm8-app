@@ -5,7 +5,7 @@ import { clearDraft, readDraft, writeDraft } from "@/lib/draft-store";
 import { useRouter } from "next/navigation";
 import { flush, pendingRow, saveRow } from "@/lib/outbox";
 import { checkinSent } from "@/app/actions/checkin";
-import { answered as personalAnswered, type CheckinAnswer, type CheckinAnswers, type CheckinQuestion } from "@/lib/checkin";
+import { answered as personalAnswered, mobilityTri, type CheckinAnswer, type CheckinAnswers, type CheckinQuestion } from "@/lib/checkin";
 import AutoTextarea from "@/components/auto-textarea";
 
 export type FeedbackValues = {
@@ -14,6 +14,8 @@ export type FeedbackValues = {
   cardio_done: Tri | null;
   cardio_comment: string | null;
   mobility_done: Tri | null;
+  /** days mobility was done, 0 to 7: asked in place of mobility_done once the column exists (migration 0054) */
+  mobility_days: number | null;
   mobility_comment: string | null;
   exercise_problems: boolean | null;
   exercise_problems_comment: string | null;
@@ -34,7 +36,7 @@ export type SupplementValues = { supplements_taken: Supp | null; supplements_com
 
 const EMPTY: FeedbackValues = {
   resistance_done: null, resistance_comment: null, cardio_done: null, cardio_comment: null,
-  mobility_done: null, mobility_comment: null, exercise_problems: null, exercise_problems_comment: null,
+  mobility_done: null, mobility_days: null, mobility_comment: null, exercise_problems: null, exercise_problems_comment: null,
   weight_goal_progress: null, weight_goal_comment: null, performance: null, performance_comment: null,
   sleep: null, sleep_comment: null, energy: null, energy_comment: null, anything_else: null,
 };
@@ -42,6 +44,7 @@ const EMPTY: FeedbackValues = {
 // The 9 questions from the WEEKLY FEEDBACK table, in the same order.
 type Q =
   | { kind: "tri"; field: "resistance_done" | "cardio_done" | "mobility_done"; comment: keyof FeedbackValues; text: string }
+  | { kind: "days"; field: "mobility_days"; comment: keyof FeedbackValues; text: string }
   | { kind: "bool"; field: "exercise_problems" | "weight_goal_progress"; comment: keyof FeedbackValues; text: string; askWhenYes?: boolean }
   | { kind: "rating"; field: "performance" | "sleep" | "energy"; comment: keyof FeedbackValues; text: string };
 
@@ -55,6 +58,8 @@ const QUESTIONS: Q[] = [
   { kind: "rating", field: "sleep", comment: "sleep_comment", text: "How would you rate your sleep this week?" },
   { kind: "rating", field: "energy", comment: "energy_comment", text: "How would you rate your energy levels this week?" },
 ];
+// Question 3 as a number of days (Chirag, 2026-12-11)
+const MOBILITY_DAYS: Q = { kind: "days", field: "mobility_days", comment: "mobility_comment", text: "On how many days did you do your mobility routine this week?" };
 
 function Choice<T extends string | boolean | number>({
   options,
@@ -93,6 +98,7 @@ export default function FeedbackForm({
   personalInitial = {},
   exercises = [],
   supplements,
+  mobilityDays,
 }: {
   clientId: string;
   weekId: string;
@@ -103,12 +109,22 @@ export default function FeedbackForm({
   exercises?: string[];
   /** Missing until the supplements columns exist on the server (migration 0039) */
   supplements?: SupplementValues | null;
+  /** Missing until mobility_days exists on the server (migration 0054): the yes / partly / no question is asked instead */
+  mobilityDays?: { planned: number };
 }) {
   const router = useRouter();
   const key = `feedback:${weekId}`;
   // A first check-in starts with questions 1–3 filled in from the logs
-  const prefill = initial ? {} : Object.fromEntries(Object.entries(suggested).filter(([, x]) => x != null));
-  const [v, setV] = useState<FeedbackValues>({ ...EMPTY, ...prefill, ...(initial ?? {}) });
+  const askDays = mobilityDays !== undefined;
+  const questions = askDays ? QUESTIONS.map((q) => (q.field === "mobility_done" ? MOBILITY_DAYS : q)) : QUESTIONS;
+  const prefill: Partial<FeedbackValues> = initial ? {} : Object.fromEntries(Object.entries(suggested).filter(([, x]) => x != null));
+  // A check-in sent before the days question existed starts it from the days ticked
+  if (askDays && initial && initial.mobility_days == null && suggested.mobility_days != null) prefill.mobility_days = suggested.mobility_days;
+  const [v, setV] = useState<FeedbackValues>(() => {
+    const start = { ...EMPTY, ...prefill, ...(initial ?? {}) };
+    if (start.mobility_days == null && prefill.mobility_days != null) start.mobility_days = prefill.mobility_days;
+    return start;
+  });
   const prefilled = new Set(Object.keys(prefill));
   const [openComments, setOpenComments] = useState<Set<string>>(
     () => new Set(QUESTIONS.filter((q) => initial?.[q.comment]).map((q) => q.comment as string))
@@ -136,7 +152,8 @@ export default function FeedbackForm({
   useEffect(() => {
     const d = readDraft<{ v: FeedbackValues; pa: CheckinAnswers; open: string[]; sv?: SupplementValues }>(draftKey);
     if (d) {
-      setV(d.v);
+      // Merged, so a draft saved before a question existed keeps that question's starting answer
+      setV((cur) => ({ ...cur, ...d.v, mobility_days: d.v.mobility_days ?? cur.mobility_days }));
       setPa(d.pa);
       if (d.sv) setSv(d.sv);
       setOpenComments(new Set(d.open));
@@ -149,16 +166,19 @@ export default function FeedbackForm({
   }, [draftKey, v, pa, openComments, sent, sv]);
 
   const set = <K extends keyof FeedbackValues>(k: K, val: FeedbackValues[K]) => setV((cur) => ({ ...cur, [k]: val }));
-  const total = QUESTIONS.length + (askSupps ? 1 : 0);
-  const answered = QUESTIONS.filter((q) => v[q.field] != null).length + (askSupps && sv.supplements_taken ? 1 : 0);
+  const total = questions.length + (askSupps ? 1 : 0);
+  const answered = questions.filter((q) => v[q.field] != null).length + (askSupps && sv.supplements_taken ? 1 : 0);
   const personalLeft = personal.filter((q) => !personalAnswered(q, pa[q.id])).length;
   const ready = answered === total && personalLeft === 0;
   // Numbering: 8 standard, supplements, then "anything else", then personal ones
-  const elseNo = QUESTIONS.length + (askSupps ? 2 : 1);
+  const elseNo = questions.length + (askSupps ? 2 : 1);
 
   function submit() {
     const row: Record<string, unknown> = { client_id: clientId, week_id: weekId, submitted_at: new Date().toISOString() };
     for (const [k, val] of Object.entries(v)) row[k] = typeof val === "string" ? val.trim() || null : val;
+    // The yes / partly / no answer is still saved, worked out from the days, for everything that reads it
+    if (askDays) row.mobility_done = v.mobility_days == null ? null : mobilityTri(v.mobility_days, mobilityDays.planned);
+    else delete row.mobility_days;
     if (askSupps) {
       row.supplements_taken = sv.supplements_taken;
       row.supplements_comment = sv.supplements_comment?.trim() || null;
@@ -205,7 +225,7 @@ export default function FeedbackForm({
 
   return (
     <div className="flex flex-col gap-3 pb-6">
-      {QUESTIONS.map((q, i) => {
+      {questions.map((q, i) => {
         const showComment =
           openComments.has(q.comment as string) || (q.kind === "bool" && q.askWhenYes && v[q.field] === true);
         return (
@@ -215,8 +235,32 @@ export default function FeedbackForm({
               {q.text}
             </p>
 
-            {q.kind === "tri" && prefilled.has(q.field as string) && v[q.field] === prefill[q.field as string] && (
-              <p className="mt-1 text-xs text-muted">Filled in from what you logged. Change it if that&apos;s not right.</p>
+            {(q.kind === "tri" || q.kind === "days") && prefilled.has(q.field) && v[q.field] === prefill[q.field] && (
+              <p className="mt-1 text-xs text-muted">Filled in from what you {q.kind === "days" ? "ticked" : "logged"}. Change it if that&apos;s not right.</p>
+            )}
+            {q.kind === "days" && (
+              <>
+                {mobilityDays && mobilityDays.planned > 0 && (
+                  <p className="mt-1 text-xs text-muted">Your plan has it on {mobilityDays.planned === 7 ? "every day" : `${mobilityDays.planned} day${mobilityDays.planned === 1 ? "" : "s"}`} this week.</p>
+                )}
+                <div className="mt-2 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={q.text}>
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((n) => {
+                    const on = v.mobility_days === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => set("mobility_days", n)}
+                        className={`rounded-xl border py-2.5 text-base font-semibold ${on ? "border-navy bg-navy text-white" : "border-line bg-white text-ink"}`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             )}
             {q.kind === "tri" && (
               <Choice
@@ -290,7 +334,7 @@ export default function FeedbackForm({
       {askSupps && (
         <section className="rounded-2xl border border-line bg-white p-4">
           <p className="text-sm font-semibold text-ink">
-            <span className="mr-1.5 text-muted">{QUESTIONS.length + 1}.</span>
+            <span className="mr-1.5 text-muted">{questions.length + 1}.</span>
             Did you take your prescribed supplements this week?
           </p>
           <Choice

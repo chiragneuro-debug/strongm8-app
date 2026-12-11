@@ -16,7 +16,15 @@ function setVolume(s: Set) {
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-export default function Analysis({ weeks, sessions, sets }: { weeks: Week[]; sessions: SessionRow[]; sets: Set[] }) {
+export default function Analysis({
+  weeks, sessions, sets, machineOf = {},
+}: {
+  weeks: Week[]; sessions: SessionRow[];
+  /** as they count: a logged pair halved, body weight on pull-ups (lib/logged-weight.ts) */
+  sets: Set[];
+  /** prescription id → the machine it was logged on: a week is compared only with one on the same machine */
+  machineOf?: Record<string, number>;
+}) {
   const ordered = [...weeks].sort((a, b) => a.week_number - b.week_number);
   const weekNum = Object.fromEntries(ordered.map((w) => [w.id, w.week_number]));
 
@@ -37,12 +45,15 @@ export default function Analysis({ weeks, sessions, sets }: { weeks: Week[]; ses
   // --- Volume: same exercise vs the previous week it was logged ---
   const exWeek: Record<string, { week: number; session: string; name: string; order: number }> = {};
   for (const s of sessions) for (const e of s.exercise_prescriptions) exWeek[e.id] = { week: weekNum[s.week_id], session: s.label, name: e.exercise_name, order: s.order_index * 100 + e.order_index };
-  const volume: Record<string, Record<number, number>> = {}; // name → week → volume
+  const keyOf = (id: string, name: string) => `${name.trim().toLowerCase()} #${machineOf[id] ?? 0}`;
+  const volume: Record<string, Record<number, number>> = {}; // name and machine → week → volume
+  const everyWeek: Record<string, globalThis.Set<number>> = {}; // name → the weeks it was logged, on any machine
   for (const st of sets) {
     const meta = exWeek[st.exercise_prescription_id];
     if (!meta) continue;
-    const key = meta.name.trim().toLowerCase();
+    const key = keyOf(st.exercise_prescription_id, meta.name);
     (volume[key] ??= {})[meta.week] = (volume[key][meta.week] ?? 0) + setVolume(st);
+    (everyWeek[meta.name.trim().toLowerCase()] ??= new globalThis.Set()).add(meta.week);
   }
   const loggedWeeks = Array.from(new Set(Object.values(volume).flatMap((v) => Object.keys(v).map(Number)))).sort((a, b) => a - b);
   const latest = loggedWeeks[loggedWeeks.length - 1];
@@ -113,7 +124,7 @@ export default function Analysis({ weeks, sessions, sets }: { weeks: Week[]; ses
           <SectionTitle>Training volume vs last time{latest ? ` · Week ${latest}` : ""}</SectionTitle>
           <p className="-mt-2 text-xs text-muted">
             From logged sets only: reps × weight (lb converted to kg), bodyweight = reps, holds = seconds. Compared with the previous week the same
-            exercise was logged.
+            exercise was logged on the same machine. A weight written per side and logged as the pair is halved; pull-ups and chin-ups count body weight, plus the weight added or less the support.
           </p>
         </div>
         {!latest ? (
@@ -131,18 +142,20 @@ export default function Analysis({ weeks, sessions, sets }: { weeks: Week[]; ses
               </thead>
               <tbody className="divide-y divide-line">
                 {latestExercises.map((e) => {
-                  const v = volume[e.exercise_name.trim().toLowerCase()] ?? {};
+                  const v = volume[keyOf(e.id, e.exercise_name)] ?? {};
                   const now = v[latest];
                   const prevWeek = Object.keys(v).map(Number).filter((n) => n < latest).sort((a, b) => b - a)[0];
                   const before = prevWeek != null ? v[prevWeek] : undefined;
                   const pct = now != null && before ? ((now - before) / before) * 100 : null;
+                  // logged before, but only on another machine: nothing to compare with
+                  const elsewhere = before == null && Array.from(everyWeek[e.exercise_name.trim().toLowerCase()] ?? []).some((n) => n < latest);
                   return (
                     <tr key={e.id}>
                       <td className="px-4 py-2">
                         <span className="text-ink">{e.exercise_name}</span> <span className="text-xs text-muted">{e.session}</span>
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums text-muted">
-                        {before != null ? `${Math.round(before)}${prevWeek !== latest - 1 ? ` (W${prevWeek})` : ""}` : "–"}
+                        {before != null ? `${Math.round(before)}${prevWeek !== latest - 1 ? ` (W${prevWeek})` : ""}` : elsewhere ? "another machine" : "–"}
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums text-ink">{now != null ? Math.round(now) : "not logged"}</td>
                       <td

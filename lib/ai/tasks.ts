@@ -131,7 +131,7 @@ const PROFILE_SCHEMA: JsonSchema = obj({
   summary: str("4-8 short lines for Chirag: the last 4 weeks of training, cardio, body weight, nutrition and adherence, and where the client stands against their goals."),
   block_review: arr(
     obj({ target: str("The block target, as written."), verdict: oneOf(["met", "partly", "not_met"]), evidence: str("The data behind the verdict.") }),
-    "One entry per current 4-week block target. Empty if there are none."
+    "One entry per current block target. Empty if there are none."
   ),
   next_targets: arr(str(), "3-5 specific, measurable targets for the next 4 weeks, written for the client to read."),
   flags: arr(str(), "Anything Chirag should look at: retest due, restriction changes, adherence, phase change. Empty if none."),
@@ -227,7 +227,7 @@ export async function reviewWeek(admin: Admin, weekId: string, mode: RunMode = {
     admin,
     { client_id: clientId, kind: "week_plan", week_id: weekId },
     { focusWeekId: prev?.id, weeksBack: 4, draftWeekId: weekId, library: true },
-    `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. For Progress or Deload, choose from the progression and deload options in your rules to suit the client's level and phase (load, reps, sets or rest), and name the option in the reason. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Exercises marked SET BY SET have per-set targets: compare each logged set with its own target, and when you change one, send the whole set_plan. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses). You only suggest: nothing you write changes the draft (Chirag applies your suggestions himself), except the check-in questions. So write flags and reasons as suggestions ("Suggest swapping X for Y", "Consider…"), never as if done ("I swapped", "I've reduced").`,
+    `Review DRAFT Week ${w.week_number} for Chirag. Read the Google Meet call notes first: decisions Chirag made on a call override your own suggestions. Compare the draft with what the client actually did over the live weeks shown (last week matters most). For every draft exercise, cardio session and mobility drill, give a verdict and a short reason, and only fill in new values where you'd change the draft. For Progress or Deload, choose from the progression and deload options in your rules to suit the client's level and phase (load, reps, sets or rest), and name the option in the reason. If the draft says PHASE PLAN, its numbers are Chirag's plan for this week: check each planned step against the logs as your phase-plan rule says, keep maintained exercises as they are, and suggest leaving the plan only for a reason. Check every item against the health register. If last week's data is thin (little logged, no check-in), prefer Hold and say so. Exercises marked SET BY SET have per-set targets: compare each logged set with its own target, and when you change one, send the whole set_plan. Review the personal check-in questions too: keep those for concerns still open, drop resolved ones (confirmed on a call, or pain-free for 2 weeks), add questions for new concerns (pain questions ask for 0-10 and the exercise; medical follow-ups like BP, GP/physio visits, blood results are fine; no diagnoses). You only suggest: nothing you write changes the draft (Chirag applies your suggestions himself), except the check-in questions. So write flags and reasons as suggestions ("Suggest swapping X for Y", "Consider…"), never as if done ("I swapped", "I've reduced").`,
     WEEK_SCHEMA,
     // medium (7 Dec): about a third cheaper than high; still Opus, the plan matters most
     { effort: "medium", extra: { basis }, ...mode }
@@ -371,15 +371,28 @@ export async function draftCallPrep(admin: Admin, bookingId: string, mode: RunMo
   return res;
 }
 
-/** The 4-weekly profile refresh: score the block, propose the next block's targets. */
-export async function draftProfileReview(admin: Admin, clientId: string, mode: RunMode = {}) {
+/**
+ * The phase review: score the targets, propose the next phase's.
+ * `phase` is the phase that has just finished (lib/phase-clock.ts); without it
+ * Chirag has asked for a review of the last 4 weeks as they stand.
+ */
+export async function draftProfileReview(
+  admin: Admin,
+  clientId: string,
+  mode: RunMode & { phase?: { title: string; fromWeek: number; toWeek: number; lastWeekId: string } | null } = {}
+) {
+  const { phase, ...run } = mode;
   await syncCallNotes(admin, { clientId, days: 35 }).catch(() => null);
+  const what = phase
+    ? `It's time for this client's phase review: ${phase.title} (${phase.fromWeek === phase.toWeek ? `week ${phase.toWeek}` : `weeks ${phase.fromWeek} to ${phase.toWeek}`}) has just finished.`
+    : `Chirag has asked for a review of this client's last 4 weeks. Their current phase may not be finished yet.`;
   return runDraft<ProfileReview>(
     admin,
-    { client_id: clientId, kind: "profile" },
-    { weeksBack: 4 },
-    `It's time for this client's 4-weekly profile refresh. Score each current block target against the data, summarise the block for Chirag, and propose the next 4-week block's targets.`,
+    // The phase's last week is saved with the draft, so each phase gets one automatic review
+    { client_id: clientId, kind: "profile", week_id: phase?.lastWeekId ?? null },
+    { weeksBack: 4, focusWeekId: phase?.lastWeekId },
+    `${what} Score each current block target against the data, summarise the phase for Chirag, and propose the targets for the next 4 weeks.`,
     PROFILE_SCHEMA,
-    { model: AI_MODEL_LIGHT, ...mode }
+    { model: AI_MODEL_LIGHT, ...run }
   );
 }

@@ -240,7 +240,10 @@ export default function WeekReview({
             {[
               ["All resistance sessions?", TRI[fb.resistance_done as string] ?? "–", fb.resistance_comment],
               ["All cardio sessions?", TRI[fb.cardio_done as string] ?? "–", fb.cardio_comment],
-              ["Mobility this week?", TRI[fb.mobility_done as string] ?? "–", fb.mobility_comment],
+              // Since 0054 the check-in gives the days; older ones said yes, partly or no
+              fb.mobility_days != null
+                ? ["Mobility: days done", `${fb.mobility_days} day${fb.mobility_days === 1 ? "" : "s"}`, fb.mobility_comment]
+                : ["Mobility this week?", TRI[fb.mobility_done as string] ?? "–", fb.mobility_comment],
               ["Problems with exercises?", fb.exercise_problems == null ? "–" : fb.exercise_problems ? "Yes" : "No", fb.exercise_problems_comment],
               ["Progress toward weight goal?", fb.weight_goal_progress == null ? "–" : fb.weight_goal_progress ? "Yes" : "No", fb.weight_goal_comment],
               ["Performance", fb.performance != null ? `${fb.performance}/5` : "–", fb.performance_comment],

@@ -13,27 +13,36 @@ import ReviewChecklist, { type ReviewChallenge, type ReviewGoal } from "@/compon
 type Item = { id: string; description: string; status: string };
 const VERDICT: Record<string, string> = { met: "Met", partly: "Partly", not_met: "Not met" };
 
-/** The 4-weekly profile refresh: AI scores the block and proposes the next one. */
+/** The phase review (lib/phase-clock.ts): AI scores the phase's targets and proposes the next ones. */
 export default function ProfileReviewCard({
   clientId,
   draft,
   currentBlock,
   nextFromWeek,
   due,
+  phaseLine = null,
   goals = [],
   challenges = [],
   newBlock = false,
+  checklist: showChecklist = true,
+  title = "Phase review",
 }: {
   clientId: string;
   draft: AiDraft<ProfileReview> | null;
   currentBlock: { fromWeek: number; items: Item[] } | null;
   nextFromWeek: number;
+  /** A phase's last week has closed and the next phase's targets aren't saved yet */
   due: boolean;
+  /** Which phase has finished, or where the client is in the current one */
+  phaseLine?: string | null;
   /** Live measured goals and open challenges: each must be decided before the next block is saved */
   goals?: ReviewGoal[];
   challenges?: ReviewChallenge[];
   /** The targets editor is offering a new block, so the checklist must be reachable */
   newBlock?: boolean;
+  /** False on the phase review page, where goals and challenges are their own steps */
+  checklist?: boolean;
+  title?: string;
 }) {
   const router = useRouter();
   const p = draft?.status === "proposed" ? draft.payload : null;
@@ -62,7 +71,7 @@ export default function ProfileReviewCard({
   }
 
   const undecided = goals.filter((g) => !g.done).length + challenges.filter((c) => !c.done).length;
-  const checklist = (due || p || undecided === 0 || newBlock) && <ReviewChecklist goals={goals} challenges={challenges} />;
+  const checklist = showChecklist && (due || p || undecided === 0 || newBlock) && <ReviewChecklist goals={goals} challenges={challenges} />;
 
   // Match AI verdicts to the current block's targets by wording
   const scored = currentBlock
@@ -75,18 +84,19 @@ export default function ProfileReviewCard({
   return (
     <Card>
       <SectionTitle aside={p ? <span className="text-xs text-muted">{when(draft!.created_at)}</span> : due ? <span className="text-xs font-semibold text-[#9A5419]">Due</span> : undefined}>
-        4-week review (AI)
+        {title}
       </SectionTitle>
+      {phaseLine && <p className={`mb-2 text-sm ${due ? "text-[#9A5419]" : "text-muted"}`}>{phaseLine}</p>}
       {!p ? (
         <div className="flex flex-col gap-2">
           {checklist}
           {draft?.status === "failed" && <p className="text-sm text-red-700">Last try failed: {draft.error}</p>}
           {draft?.status === "running" && !isStuck(draft) ? (
-            <p className="text-sm text-muted">{isQueued(draft) ? `${QUEUED_NOTE} You\u2019ll get a notification.` : "Claude is reviewing the block. Refresh in a minute."}</p>
+            <p className="text-sm text-muted">{isQueued(draft) ? `${QUEUED_NOTE} You\u2019ll get a notification.` : "Claude is reviewing the phase. Refresh in a minute."}</p>
           ) : (
             <>
-              <p className="text-sm text-muted">Scores the current block&apos;s targets against the logs and proposes the next block&apos;s targets. Nothing reaches the client until you save the targets.</p>
-              <AiButton body={{ kind: "profile", clientId }} label="Draft 4-week review" />
+              <p className="text-sm text-muted">The AI scores the current targets against the logs and proposes targets for the next phase. Nothing reaches the client until you save the targets.</p>
+              <AiButton body={{ kind: "profile", clientId }} label={due ? "Draft phase review" : "Draft a review now"} />
             </>
           )}
         </div>
@@ -101,7 +111,7 @@ export default function ProfileReviewCard({
           )}
           {scored.length > 0 && (
             <div>
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Block from week {currentBlock!.fromWeek}</p>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Targets from week {currentBlock!.fromWeek}</p>
               <ul className="flex flex-col gap-1.5">
                 {scored.map(({ it, r }) => (
                   <li key={it.id}>
@@ -115,7 +125,7 @@ export default function ProfileReviewCard({
                 onClick={() =>
                   act(
                     () => saveBlockTargets(clientId, currentBlock!.fromWeek, scored.map(({ it, r }) => ({ id: it.id, description: it.description, status: r?.verdict ?? it.status }))),
-                    "Block scores saved."
+                    "Scores saved."
                   )
                 }
                 className="mt-1 text-xs font-semibold text-navy"
@@ -146,16 +156,17 @@ export default function ProfileReviewCard({
                   act(async () => {
                     await saveBlockTargets(clientId, fromWeek, targets.filter((t) => t.trim()).map((description) => ({ description, status: "active" })));
                     await decideDraft(draft!.id, "approved", { next_targets: targets });
-                  }, "Next block's targets saved.")
+                  }, "Next phase's targets saved.")
                 }
                 className="rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40"
               >
-                Save as next block
+                Save as next phase&apos;s targets
               </button>
               <button disabled={busy} onClick={() => act(() => decideDraft(draft!.id, "rejected"), "Discarded.")} className="text-sm text-muted">
                 Discard
               </button>
             </div>
+            {due && fromWeek < nextFromWeek && <p className="mt-1 text-xs text-[#9A5419]">The next phase starts at week {nextFromWeek}. Targets saved from an earlier week won&apos;t finish this review.</p>}
             {undecided > 0 && <p className="mt-1 text-xs text-[#9A5419]">Decide the {undecided} goal{undecided === 1 ? "" : "s"} and challenge{undecided === 1 ? "" : "s"} above first.</p>}
           </div>
           {msg && <p className="text-sm text-muted">{msg}</p>}

@@ -910,7 +910,7 @@ async function runTool(admin: Admin, name: string, input: Record<string, unknown
         client_id: clientId, kind: String(input.kind), label: String(input.label).slice(0, 80), starts_on: input.starts_on, ends_on: input.ends_on ?? null, status: "confirmed", source: "coach (Ask AI)",
       });
       if (error) throw new Error(error.message);
-      return { text: "Life event added.", action: { label: `${c.name}: life event "${input.label}"`, href: `/coach/clients/${clientId}?tab=profile&view=review` } };
+      return { text: "Life event added.", action: { label: `${c.name}: life event "${input.label}"`, href: `/coach/clients/${clientId}?tab=profile&view=overview` } };
     }
   }
   throw new Error(`Unknown tool ${name}`);

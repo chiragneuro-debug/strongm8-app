@@ -7,7 +7,7 @@ import { costFor } from "./pricing";
 // (structured outputs), so the app never has to guess at free text.
 
 export const AI_MODEL = "claude-opus-5-5";
-/** Half Opus's price: for drafts that mostly restate data (notes, 4-week reviews, call prep). */
+/** Half Opus's price: for drafts that mostly restate data (notes, phase reviews, call prep). */
 export const AI_MODEL_LIGHT = "claude-sonnet-5-5";
 /** For reading values off a photo or PDF: about 40× cheaper than Opus. */
 export const AI_MODEL_FILES = "claude-haiku-5-5";

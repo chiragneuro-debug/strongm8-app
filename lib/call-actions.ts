@@ -14,7 +14,7 @@ Only list an item when all of these hold:
 - Chirag (not the client) has to do it. Ignore the client's own tasks ("Aditya will do his fitness tests").
 - It is concrete and specific: a change to the client's plan, targets or records, something to send, check, fix or look up. Ignore vague intentions ("keep monitoring", "follow up next call", "encourage him").
 - It wasn't already done during the call.
-- It isn't routine the coaching app does anyway every week: building and publishing next week's plan, the weekly progress note, the 4-week review, check-in reminders, retest reminders, booking the next call. Do list a SPECIFIC change for next week's plan (e.g. "lower the squat to 60 kg", "swap chin-ups for lat pulldowns").
+- It isn't routine the coaching app does anyway every week: building and publishing next week's plan, the weekly progress note, the phase review every 4 weeks, check-in reminders, retest reminders, booking the next call. Do list a SPECIFIC change for next week's plan (e.g. "lower the squat to 60 kg", "swap chin-ups for lat pulldowns").
 
 At most 3 items; usually 0 to 2. An empty list is a good answer when nothing qualifies.
 Write each item as a short instruction to Chirag (under 120 characters), with the specifics (exercise, number, date) from the notes. "why" is an optional few words of context from the call, or null.

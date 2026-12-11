@@ -1,0 +1,530 @@
+# Phase reviews: one review at the end of every phase, and a plan for the next
+
+Plan written 11 December 2026. Stages 1 (one clock), 2 (the review, looking
+back), 3 (the next-phase plan) and 4 (the plan writes the weeks) are built,
+not yet pushed. Database update 0053 was run on 11 December, and saving a plan
+and drafting from it were tried the same day on the made-up client "Plan
+Test" (see stage 4). The live app still runs the old code, so no real client
+is affected until this is pushed. The check-in's mobility question becomes a
+number of days once database update 0054 is run. Stages 5 and 6 are not
+built.
+
+## In short
+
+- **Today:** a phase is a label typed on each week. The 4-week review runs on
+  its own clock. Each new week is a copy of the last one, and what to progress
+  is decided one week at a time.
+- **Proposed:** a phase is a saved 4-week unit. When its Week 4 closes, the app
+  prepares a **phase review** in place of next week's draft. You look back
+  (every exercise, weight, nutrition, goals, cardio, mobility, tests, health),
+  decide the next phase, and set a 4-week plan for every exercise. That plan
+  then writes Weeks 1 to 4.
+- **Your decisions (11 Dec):**
+  1. The review follows the phase week clients already see, so each client's
+     first one comes at the end of their current Week 4.
+  2. You do the review on your own; the client gets a summary and targets.
+  3. Goal for a progressed exercise: Strength = est. 1RM up by a %,
+     Hypertrophy = volume up by a %, Muscular Endurance and Power = no goal,
+     Rehab = you choose per exercise.
+  4. For each exercise the plan shows the best est. 1RM ever and the best over
+     the phase just finished; you pick which one the next phase's loads use.
+
+## How it runs today
+
+| Part | Today |
+|---|---|
+| Phase | Free text on each week, copied forward. The client's title ("Hypertrophy II · Week 3") is worked out from the run of labels. The coach phase table splits long runs by a slightly different rule. |
+| 4-week review | AI summary, scores for the block's targets, 3 to 5 targets for the next block, plus the forced goals and challenges checklist. Its clock is "4 weeks after the week the last targets started". It is drafted when the week *after* the block is published, so the next block has already begun. |
+| Next week's plan | A copy of last week. The 2-for-2 check and the AI week review suggest progress, hold or deload per exercise, every week. Nothing looks further ahead than one week, and no exercise is marked "maintain" or "progress". |
+| Templates | 17 four-week templates (level, phase, days a week) with sets, reps and rest per week. No % loads. They come only from the three workbooks; none can be made in the app. |
+| Programming Tools tab | Not in the app. A summary of it sits inside the AI's rules. |
+| Cardio, mobility | Free text. Mobility is flagged after 4 unchanged weeks; cardio is judged weekly by the AI. |
+| Tests, nutrition, goals | 3-monthly retest; nutrition phase saved per week; measured goals with verdicts. |
+
+## What the live data says (22 active clients, 11 Dec)
+
+- **No client's weeks are linked to a template.** Everyone came from Sheets and
+  has rolled forward by copying, so the template progression is not driving
+  any plan.
+- 19 are in Hypertrophy (runs of 2 to 24 weeks), 2 in Muscular Endurance, 1 in
+  Strength.
+- **The two clocks agree for 3 of the 16 clients who have had a review.** 13
+  have targets that started this week, whatever phase week they are in.
+- By the phase week clients see: 4 are in Week 1, 7 in Week 2, 7 in Week 3,
+  4 in Week 4. So reviews would fall 4 to 7 a week.
+- About 21 exercises per client. A third are accessories, a fifth core.
+- 80% of exercises in current plans have an est. 1RM from the last 4 weeks.
+  The rest are bodyweight, timed, band or new.
+- About a quarter of this week's exercises were not in the plan for all of the
+  last 4 weeks: exercises get swapped often.
+
+## Where the ask clashes with the setup, and what changes
+
+| # | Clash | Change |
+|---|---|---|
+| 1 | Two clocks: phase week and review week. | One. A phase is 4 weeks and ends with its review. "Continue" starts the next numbered phase of the same type (Hypertrophy III); "switch" starts a new type. |
+| 2 | The review arrives after the next block has started. | It moves to the moment Week 4 closes, before Week 1 is built. |
+| 3 | Weeks are copies; progress is decided weekly. | The phase plan decides Weeks 1 to 4. The weekly review becomes a check of the plan against what the client did. |
+| 4 | Templates have no % loads and no maintain/progress. | The next-phase plan adds both. Templates pre-fill sets, reps and rest. |
+| 5 | "Maintain" fights the weekly rules (2-for-2, AI "Progress"). | Maintained exercises are frozen for the phase: same sets, reps, load and rest. The weekly rules skip them unless there is pain or a health-register conflict. |
+| 6 | The phase label can be retyped on any week. | It is set once, at the review. Changing it mid-phase means closing the phase early. |
+| 7 | 21 exercises × 4 weeks × 4 values is a lot to type. | Every row arrives filled in. You change what you disagree with. |
+| 8 | 20% of exercises have no est. 1RM. | Those rows plan by sets, reps or time, and a typed weight where one applies. No %. |
+| 9 | Exercises are swapped often. | A plan row belongs to its place in the session. Swap the exercise and the row keeps its sets, reps and rest; the load base is picked again. |
+| 10 | Est. 1RM only comes from sets of 12 reps or fewer. | Muscular Endurance work above 12 reps gives no estimate from that phase. The best-ever figure still shows; otherwise you type the load. |
+| 11 | A phase review is heavier than today's review. | Following the phase week spreads them at 4 to 7 a week. |
+| 12 | Cardio is free text ("45 minutes", "10 KM", long interval notes). | The cardio plan is four weekly lines per session that you edit, not a calculated progression. |
+
+## The phase review, step by step
+
+Coach → client → Profile → **Phase review** (replaces "4-week review").
+
+| Step | What you see | What you decide |
+|---|---|---|
+| 1. Consistency | How much of the plan was done over the closed weeks of the phase: strength sessions, cardio, mobility, check-ins, food logging and weigh-ins, each rated Consistent (85% or more), Partly (60% or more) or Not consistent, with the weeks that fell short. | Nothing to save; it tells you how far to trust the numbers in the steps after it. |
+| 2. Training | This phase's table: each exercise's first and last logged week (est. 1RM, volume, best set), and from the second review on, the goal you set and whether it was met. Sessions done. | Nothing to save; it feeds step 10. |
+| 3. Weight and nutrition | Weekly average weight across the phase against the weight goal's pace. Calories and protein logged against targets, and days logged. | Nutrition phase for the next 4 weeks; new targets if they change. |
+| 4. Goals | Each live goal with its verdict (on track, behind, reached). | Keep, met, replaced or dropped; add a new one. |
+| 5. Challenges | Each open challenge with the check-in trend. | Trend or resolved. |
+| 6. Cardio | Each session, planned against done, week by week (amount, average heart rate and the zone it fell in). A verdict per session: done as planned or not, in the right zone or not, and fitter, the same or worse (distance per heartbeat, 5% either way). A suggestion to maintain or progress. | Per session in step 10: maintain or progress, with the four weekly lines. |
+| 7. Mobility | Days done against days planned, week by week (the number the client gives in the check-in), weeks unchanged, flexibility test results. A suggestion to keep or progress. | In step 10: keep, or progress with a note. |
+| 8. Tests | Latest results before and after; when the retest is due. A retest falls due in Week 4 of every third phase (12 weeks), so the results are in for that review. | In step 10: ask for the retest this phase, or move it. |
+| 9. Health and profile | Health register, level, days a week, life events in the next 4 weeks. | Confirm each health entry; change level or days if needed. |
+| 10. Next phase | The plan grid (below) with the Programming Tools for their level and phase beside it. | Continue or switch; per exercise keep or swap, maintain or progress, goal, Weeks 1 to 4. **Save the plan.** |
+| 11. Targets and note | 3 to 5 targets and a short phase note in your voice. | Edit, then **Save**. From stage 4, Week 1 is drafted from the plan for you to approve as usual. |
+
+Heart-rate zones are yours (11 Dec): five zones, 50-60%, 60-70%, 70-80%,
+80-90% and 90-100% of maximum heart rate, with maximum = 220 - age.
+
+Steps 4 and 5 are today's forced checklist, moved in. The AI drafts a summary
+and suggestions for each step (continue or switch, which exercises to maintain,
+flags). The numbers come from the app's own rules, so they are the same each
+time you open it.
+
+## The next-phase plan
+
+One row per exercise. An example (Intermediate, Hypertrophy):
+
+| Exercise | Aim | Load base | Week 1 | Week 2 | Week 3 | Week 4 |
+|---|---|---|---|---|---|---|
+| Back Squat | Progress · volume +10% | 90 kg last phase / 95 kg best ever | 3 × 10–12 @ 72% (65 kg), 90s | 4 × 8–10 @ 75% (67.5 kg), 90s | 4 × 6–8 @ 78% (70 kg), 90s | 5 × 6–8 @ 78% (70 kg), 60s |
+| Lat Pulldown | Maintain | – | 3 × 10–12 @ 45 kg, 90s | same | same | same |
+| Side Plank | Progress | none (timed) | 3 × 40s, 60s | 3 × 45s | 4 × 45s | 4 × 50s |
+
+- **Load base.** Both figures show for every lift. One switch sets the choice
+  for all rows; any row can use the other. The base stays fixed for the phase.
+- **% and weight.** Type either; the other follows. Weights round to the
+  client's usual steps and keep their wording ("16 kg dumbbells").
+- **Pre-fill.** Sets, reps and rest come from your template for their level,
+  phase and days, matched by movement. The % comes from the week's rep range,
+  kept inside the Programming Tools range.
+- **Goal check.** Under a progressed row the grid shows what the plan adds up
+  to ("Week 4 volume +14% on last phase") beside the goal you set.
+- **Goals are measured** against the last logged week of the phase just
+  finished (volume) or the chosen base (est. 1RM).
+- **Maintain** keeps the exercise's current sets, reps, load and rest, even
+  when the phase type changes around it.
+- **Programming Tools.** The tab from your template workbooks (duration, sets,
+  reps, rest, % 1RM, volume and intensity, for each phase and level) shows for
+  the client's level and the phase picked. A cell outside the range turns
+  amber; it is not blocked. The sheet has no Power column for beginners and no
+  Rehab, so those have no range check.
+
+## Picking the structure for the next phase
+
+Three ways to start the grid (added 11 Dec):
+
+| Start from | What happens |
+|---|---|
+| **The current structure** | Same sessions and exercises as the phase just finished. The default, and the only choice that fits most clients at first, since none is on a template. |
+| **A saved template** | Any level, phase and days a week. Sessions are rebuilt from it; exercises carry over by movement; rows with no match are left for you to fill. Changing level also switches the Programming Tools shown. |
+| **A new structure** | Add or remove sessions and rows in the grid. **Save as a template** stores it under a name, level, phase and days, for any client. |
+
+Templates in the app today (17, all from the workbooks):
+
+| Level | Muscular Endurance | Hypertrophy | Strength | Power |
+|---|---|---|---|---|
+| Beginner | 2-day | 3-day | 3-day | – |
+| Intermediate | 3-day | 3-day, 4-day | 3-day, 4-day | 3-day, 4-day |
+| Advanced | 3-day | 3-day, 4-day | 3-day, 4-day | 3-day, 4-day |
+
+Gaps: no 5-day template at any level, and no 4-day template for beginners
+(2 beginners already train 4 days). "Save as a template" fills these without
+touching the workbooks. A new workbook tab can still be imported.
+
+A template saved from the grid also keeps the % loads and the maintain or
+progress choice for each row, which the workbook templates don't have.
+
+## Longer plans: 8 or 12 weeks
+
+Added 11 Dec. The plan can run 4, 8 or 12 weeks; you choose in step 10.
+
+- **The review still comes every 4 weeks.** A longer plan is two or three
+  phases planned in one go. Client titles don't change: each 4 weeks is its
+  own phase ("Hypertrophy II · Week 1").
+- **The plan carries over.** At a review inside a longer plan, step 10 opens
+  with the next 4 weeks already filled in from the plan. You confirm them,
+  change any row, or end the plan there and start a new one.
+- **Each block of 4 can keep the phase type or move on**, so 12 weeks can be
+  Hypertrophy, Hypertrophy, Strength, or a full run through the phases.
+- **Load base.** Chosen at the start. At each review both figures show again:
+  keep the base, or pick the new one, and the weights follow the same %.
+- **Goals** are set per 4 weeks and checked at each review. The next block's
+  goals arrive pre-filled from the plan.
+- **Templates.** A plan saved as a template can be 4, 8 or 12 weeks. The
+  workbook templates are 4 weeks; on a longer plan they fill each block (the
+  same wave again from the new base, or the next phase's template when the
+  type changes).
+- You can also extend at a review: turn a 4-week plan into 8 or 12 by adding
+  blocks, instead of starting a new plan.
+
+## How the plan becomes the weekly plans
+
+- Each new week's draft takes that week's column from the plan: sets, reps,
+  rest, and the load worked out from the %.
+- You still approve every week, and can change any week's draft. The plan
+  itself stays as it was unless you edit it.
+- The AI week review compares the planned step with what the client logged and
+  suggests leaving the plan only for a reason: missed reps, pain, a health
+  entry, a skipped session.
+- 2-for-2 becomes an "ahead of plan" note, not an automatic load increase.
+- On a review week, "Week N draft is ready" is replaced by "Phase review is
+  ready". Nothing reaches the client until you save the review and approve
+  Week 1, the same as an unapproved draft today.
+- "Review now" closes a phase early (before travel, after an injury).
+- New clients: Phase 1 is Weeks 1 to 4 from the template, with typed loads.
+  Their first review, at Week 4, is where % loads begin.
+
+## What the client sees
+
+- The phase title and "Week n of 4", as now.
+- With Week 1: the phase note and the 3 to 5 targets.
+- On Profile, a "This phase" card: the targets, and for progressed lifts the
+  goal and where it stands ("Squat: volume +10%, at +6%").
+- Not shown: the % grid, maintain or progress labels, your notes.
+
+## What gets built
+
+1. **One clock. Built 11 Dec.** The review comes due when Week 4 of the phase
+   closes, read from the phase titles clients already see
+   (`lib/phase-clock.ts`, `lib/phase-reviews.ts`, `lib/cycle.ts`,
+   `lib/ai/auto.ts`). No database change: nothing needs saving that the titles
+   don't already say.
+   - A phase's last week is its Week 4, or the week before you change the
+     phase. It closes when the client taps "I'm done", or at 12:00 on the day
+     the next week starts.
+   - At that moment the AI review is drafted (once per phase) and you get
+     "…'s phase review is due".
+   - The review is finished when you save targets from the next phase's first
+     week. Until then it stays under "Phase reviews due" on Today and Plans.
+   - Plans shows each client's phase, week and expected review day. A draft
+     that starts a new phase before its review is done carries a "Phase review
+     due" banner. Nothing is blocked.
+   - "4-week review" is now "Phase review" on the client's Profile. The page
+     itself is still the old one until stage 2.
+   - Only phases closing on or after 11 Dec count, so nobody is overdue on
+     day one. First reviews, if weeks keep moving: 7 clients in the week of
+     14 Dec, 4 in the week of 21 Dec, 7 in the week of 28 Dec, 4 in the week
+     of 4 Jan.
+2. **The review, looking back (steps 1 to 9). Built 11 Dec.** A stepped page
+   built from what exists (`components/coach/phase-review.tsx`,
+   `lib/review-steps.ts`). No database change.
+   - Where: a client's Profile now has **Overview** (the old page) and
+     **Phase review** (the stepped page). Every "phase review due" link lands
+     on the stepped page. It shows the phase waiting for review, or, when none
+     is waiting, the current phase so far.
+   - Steps: 1 Consistency (added with stage 3). 2 Training (sessions done and
+     check-in scores per week, then each exercise's first logged week against
+     the last). 3 Weight and nutrition (weekly averages, pace against the
+     weight goal, calories and protein logged against the target). 4 Goals and
+     5 Challenges (the forced checklist, split in two). 6 Cardio (each
+     session, planned against done). 7 Mobility (routine, how many weeks
+     unchanged, logged days and check-in answers, flexibility tests). 8 Tests
+     (retest status, before and after). 9 Health and profile (each health
+     entry with a "Still right" button, level, sessions a week, main goal,
+     life events in the next 4 weeks). Then the plan (step 10, stage 3), the
+     AI draft and the targets editor (step 11).
+   - The header counts what is left to decide or confirm in each step.
+   - "Maintain or progress" for cardio and mobility, and "ask for the retest
+     or move it", came with stage 3 (they needed the saved plan).
+   - Retests follow the new rule everywhere (coach pages, the client's banner,
+     the reminder push, the AI's context): see "Confirmed 11 December".
+   - Found while building: 19 of 22 active clients are already overdue for a
+     fitness retest under the old rule; 10 of 22 have no calorie or protein
+     targets in the app, so step 2 cannot compare their logs with a target.
+   - Added with stage 3 (11 Dec): step 1 Consistency, and the cardio and
+     mobility verdicts and suggestions described in the step table.
+3. **The next-phase plan (step 10). Built 11 Dec.** `lib/phase-plan.ts`
+   (the rules), `lib/programming-tools.ts` (the tab from your workbooks),
+   `components/coach/phase-plan.tsx` (the grid), `app/actions/phase-plan.ts`
+   (saving), migration `0053_phase_plans.sql` (two tables: the plan, and one
+   record per 4-week block holding its sessions, cardio, mobility and retest
+   choice). Until 0053 is run the grid works but **Save the plan** is off.
+   - What is there: the grid; both est. 1RM figures with a pick per row and
+     one switch for all; pre-fill from the template for the level, phase and
+     days; % and weight, each following the other; the goal check; the
+     Programming Tools panel; three ways to start (current structure, a
+     template, your own by adding and removing sessions and rows); 4, 8 or 12
+     weeks, later blocks folded away; "Save as a template" and a list to
+     rename or remove the ones you saved; maintain or progress for each cardio
+     session; keep or progress for mobility; ask for the retest or move it.
+   - How it fills in (my choices, yours to change):
+     - The % is what the top of the week's rep range allows (Epley), pulled
+       inside the Programming Tools range when the reps are inside it.
+     - Loads stay on the client's own steps, counted from the weight
+       prescribed now, in the words the plan already uses, in the unit that
+       exercise is written in (a client on kg can train on lb plates).
+     - Every figure is in the terms the weight is written in: one dumbbell
+       for "in each hand", one side for "each side". Where a client logs the
+       pair (60 for "Barbell + 30 kg each side") the log is halved. A row's
+       est. 1RM comes only from weeks written the same way as now (per side
+       or hand, or a plain figure), because a plain "40 kg" can mean the pair
+       or one dumbbell. For "Barbell + X" the figure is the plates; the bar is
+       not counted, as in the phase table.
+     - A row with no est. 1RM (bodyweight, timed, band-assisted, "find your
+       10-rep weight") takes sets and rest from the template; reps and load
+       are set by hand.
+     - No goal is filled in for you. One box sets the same goal for every
+       progressed main lift; each row can differ.
+     - The goal check counts every set of Week 4 at the top of its rep range.
+       Volume is compared with the last logged week of the phase just
+       finished; est. 1RM with the chosen base.
+     - The amber range check and the one-goal box apply to the main movements
+       only. Accessory, core and rotation rows are not checked: the templates
+       themselves program those outside the phase's range.
+     - Muscular Endurance has one load figure per level in your sheet (65, 70,
+       75%); it is checked as 5 points either side.
+     - A row whose Week 1 is 30% or more away from the load prescribed now
+       carries a warning to check the est. 1RM.
+     - Maintenance sets every row to maintain. Rehab has a goal in words.
+   - Saved but not yet acted on: the retest choice (reminders still follow
+     the date). The plan itself writes the weekly drafts since stage 4.
+4. **The plan writes the weeks. Built 11 Dec.** `lib/plan-week.ts` (the
+   rules), `lib/week-draft.ts` (the draft reads the plan), `lib/cycle.ts`
+   (the review week), `app/actions/phase-plan.ts` (saving rebuilds a waiting
+   draft), `components/coach/week-editor.tsx` (the plan beside the draft),
+   `lib/ai/context.ts`, `lib/ai/rules.ts`, `lib/ai/tasks.ts` (the AI week
+   review). No new database update: it reads the two tables of 0053. Until
+   0053 is run, and for a client with no saved plan, drafts are made exactly
+   as before (checked: the old and new code write the same draft).
+   - **Week 1 of a plan** is built from the plan's own sessions and
+     exercises: sets, reps, rest and the load in the words the plan uses. An
+     exercise that was also in last week keeps its instructions, video,
+     warm-up sets and superset; one new in the plan takes its movement and
+     video from the library. The week's title is last week's when the phase
+     type is the same (so Hypertrophy runs on into the next numbered block),
+     the new type when you switched.
+   - **Weeks 2 to 4** keep last week's sessions and exercises, so what you
+     changed in a week stays, and take the plan's column for each exercise
+     the plan names. The plan itself is never changed by a week.
+   - **Swapped in a week, not in the plan:** the exercise stays, with the
+     plan's sets, reps and rest for that place and last week's load, and says
+     "The plan has X here … Change the plan if the swap stays."
+   - **Not in the plan:** copied from last week, marked "Not in the phase
+     plan". A plan row with no exercise in the week is named in a note.
+   - **Notes, never changes:** "Ahead of plan" (2-for-2 met; not on a
+     maintained row), "Missed reps last week" (every set under the bottom of
+     the range), "Not logged last week", "Last week left the plan (40 kg where
+     the plan had 45 kg). This week follows the plan again", and "Set by set
+     last week: the plan's sets, reps and load replace those targets."
+   - **Cardio** takes the plan's line for the week (matched by mode, in
+     order). **Mobility:** "progress" puts a note on Week 1; "keep" silences
+     the "unchanged for 4 weeks" note. The routine itself is still copied.
+   - **Template progression and the automatic 2-for-2 "increase the load"**
+     are off for a week the plan covers.
+   - **On the draft:** a banner ("Phase plan: Hypertrophy, Week 2 of 4 … 12
+     of 19 exercises are as planned: 6 changed from the plan, 1 not in the
+     plan"), a line under each exercise with the plan's values and Maintain
+     or Progress, "Use the plan" to put one exercise back, and "Rebuild from
+     the plan" for the whole draft (replaces its sessions and exercises; the
+     week's days, check-in questions and mobility stay).
+   - **The review week.** For a client on plans, when the plan runs out the
+     next draft is a copy of the last week, marked as waiting. It gets no AI
+     review and no "draft is ready": "phase review is due" is the note you
+     get. Saving the next-phase plan rebuilds that draft from the plan, runs
+     the AI review and sends "Week N draft is ready". A client with no plan
+     yet keeps both notes, as today.
+   - **A draft that was not waiting** (made before the client's first plan,
+     or the plan was changed after the draft) is never rebuilt by itself.
+     The grid says "Week 24's draft is not as this plan has it (6 exercises
+     differ)" with **Rebuild it from the plan**; the draft says the same.
+   - **A longer plan** (8 or 12 weeks): the next block's Week 1 is built
+     from the plan as saved when its week comes, reviewed and announced as
+     usual; the phase review is due beside it.
+   - **The AI week review** sees the plan on every exercise line ("plan: 4 x
+     10 · 25 kg (72%) · 2 minutes; progress") and follows a new rule: the
+     plan is the default; Progress or Hold with no new values when the logs
+     support the step; leave the plan only for missed reps, pain, a health
+     entry, a skipped session or a life event; 2-for-2 is "ahead of plan";
+     a maintained exercise is frozen unless there is pain or a health
+     conflict; an exercise you changed after the plan was applied is left
+     as you set it.
+   - Not built here: **"Review now"** (closing a phase early). The review
+     still plans from the phase's own Week 1, and the phase titles are
+     counted in fours from the title, so starting the same phase type early
+     would not show as "Week 1". It needs a decision on how the title is
+     counted. The **retest choice** (ask or move) is still only saved.
+   - **Tried on the live database, 11 Dec**, on the made-up client "Plan
+     Test" (a copy of one client's history; no email, no login, status
+     Completed; `import-output/plan_test_client.sql` makes it,
+     `delete_plan_test_client.sql` removes it). From the local preview:
+     saved a plan for weeks 29 to 32 with two exercises on Maintain; built
+     Week 29 (all 19 exercises as the plan's Week 1, set-by-set kept on the
+     maintained one); changed the plan and rebuilt the draft from the grid;
+     changed one exercise in the draft and put it back with "Use the plan";
+     published Week 29; built Week 30 (the plan's Week 2, with "Last week
+     left the plan (87.5 kg where the plan had 90 kg)"); rebuilt it from the
+     draft screen. Also read what the AI week review is sent for the draft:
+     the plan paragraph and "plan: ..." on every exercise and cardio line.
+   - Added after that test: a session skipped whole is said once on the
+     week ("... the plan moves on for their exercises anyway"), not on each
+     of its exercises; a week with nothing logged at all gets "Nothing was
+     logged in Week N. This draft takes week 2 of the plan anyway: hold it,
+     or repeat last week"; the "Build the next week" card says when the
+     draft will come from the plan.
+   - **Not tried: the AI week review itself.** The local preview has no AI
+     key, and the live app has not got this code yet. Try it on Plan Test's
+     Week 30 draft once this is pushed. Also not tried: the review-week
+     hold (it runs in the hourly job, for clients on the app) and "Save as
+     a template" (it would add to the real template list).
+   - Before the live test, checked with made-up weeks (33 checks of the
+     rules, 36 of whole drafts against an in-memory copy of the tables).
+
+5. **AI draft, targets, note, client card (step 11).** One "phase review"
+   draft replaces today's 4-week review draft, on the same 4-week rhythm.
+6. **Roll-out.** Test client first, then the clients whose Week 4 comes first.
+   Each client's first phase review falls at the end of their current Week 4;
+   the old 4-week review is switched off for a client at that point.
+
+Each stage is usable on its own and ends with something to check on the test
+client before the next begins.
+
+## Confirmed 11 December
+
+- **Clients see per-exercise goals** on the "This phase" card.
+- **Default load base** is the best est. 1RM of the phase just finished, with
+  best ever one tap away.
+- **Retests** move from "every 3 months" to Week 4 of every third phase
+  (12 weeks). A client's first one under the new rule is the first phase end
+  on or after their current due date. Built with stage 2 (`lib/retest.ts`):
+  tests done before 11 Dec keep "3 months later" as the date to reach; tests
+  done after count 70 days, so a retest done up to two weeks late still lands
+  on Week 4 of the third phase. The retest week is the last week of the first
+  phase that closes on or after that date; it is overdue once that phase has
+  closed with no new results.
+
+- **Heart-rate zones** (from your Training Zones sheet): five zones, each 10
+  points of maximum heart rate from 50%, maximum = 220 - age.
+- **Consistency ratings**: Consistent at 85% or more of the plan, Partly at
+  60% or more, over closed weeks only.
+- **Mobility is counted in days.** Question 3 of the weekly check-in is now
+  "On how many days did you do your mobility routine this week?" (0 to 7,
+  started from the days ticked in the app, with the days in the plan shown).
+  Built 11 Dec; needs database update `0054_mobility_days.sql`, and the old
+  yes / partly / no question keeps being asked until it is run.
+  - The review rates days done over days planned across the closed weeks
+    ("22 of 28 days (79%)"). More days than planned count as the planned
+    number. Check-ins from before the change keep their answer (partly counts
+    as half); a phase with both kinds is rated as a share of the plan.
+  - Yes / partly / no is still saved beside the days (all planned days = yes,
+    some = partly, none = no), so the charts, the check-in notification and
+    older screens keep working.
+  - A client whose plan has a routine but no mobility days set (2 of 22 on
+    11 Dec) can't be rated: the review says so and shows the days as given.
+
+- **A logged pair is halved in the phase table too** (your yes, 11 Dec). A
+  weight written per side or per hand and logged at 1.4 times the written
+  figure or more is taken as both sides added up and halved, so est. 1RM,
+  volume and the best set are in the terms the weight is written in. One rule
+  for every screen (`lib/logged-weight.ts`, see "Every screen agrees" below).
+  It does not touch a weight written plainly.
+
+- **Different machines are compared machine by machine** (your ask, 11 Dec).
+  The same exercise logged at very different weights is a different machine
+  (a cable curl at 65 kg on one stack, 13.5 kg on another).
+  - The rule (`lib/logged-weight.ts`): sessions are read in order. A session
+    whose usual weight is 2.5 times every machine's last weight or more (or
+    40% or less) is a new machine; otherwise it stays on the machine it has
+    been on, or goes to the nearest one when it has moved 1.5 times or more. 2.5 and not 2, so that one plate to two, a plain figure logged
+    as the pair, and lb typed as kg are not taken for a machine. A single odd
+    week never draws later weeks to it, and a week with reps and weight typed
+    the wrong way round decides nothing.
+  - Phase table: an exercise on more than one machine in a period has a row
+    for each ("Machine around 65 kg"), each compared only with itself. A
+    machine with one week in the period has nothing to compare. Free weights
+    read "Logged around ..." instead. On the long zooms the split is inside
+    each movement; the movement's own line still mixes them.
+  - Plan grid: est. 1RM, best ever, the load steps and last phase's volume
+    come from the machine used last. The row says so when another machine
+    was used in the phase under review, and the load warning says the weight
+    written now may be for the other machine.
+  - Not covered: machines less than 2.5 times apart.
+
+- **Pull-ups count body weight: plus the added weight, less the support**
+  (your asks, 11 Dec: "count weight + pull ups", then "assisted and
+  supported pull ups can count as body weight - support"). Pull-ups and
+  chin-ups only.
+  - Written as added ("Add 5 kg weight", "10 kg dumbbell (hold between
+    feet)", vest, belt, plate): the load is the client's body weight that
+    week plus what was logged.
+  - Written as support or assisted ("35 kg support", or the exercise is
+    named "Assisted ..."): the load is the body weight less what was logged.
+    A weight left blank takes the written figure, as everywhere.
+  - Body weight is the average of the weigh-ins in the 7 days up to the
+    session, else the nearest weigh-in.
+  - A plain "15 kg" is read from the weeks around it: added weight when the
+    last week of that exercise that said so was added weight, support when
+    it was support. When no week of it says either, it is left as typed.
+  - Once a client has a pull-up or chin-up week with added weight or a
+    written support figure, their bodyweight-only weeks count as body
+    weight too (across pull-ups and chin-ups, assisted or not), so assisted
+    to bodyweight to weighted is one line and not a jump from "kg" to "reps"
+    to "kg".
+  - Left as they were: support with no figure written and none logged (a
+    band, "appropriate support": the help is not known, so it stays a count
+    of reps), a client who never had added weight or a support figure
+    (still reps), and a client with no weigh-ins at all.
+  - Slips in typing: a minus sign before a weight ("-35" on "35 kg
+    support") is dropped. A support figure in kg at or above the client's
+    body weight is taken as pounds read off the machine (100 "kg" on a 74 kg
+    client is 100 lb). On added weight, a log of 60% of body weight or more
+    is the whole load typed in. Not caught: a figure typed in the wrong unit
+    that is still believable (26 kg of support logged as 26 lb).
+  - All of a client's body-weight sets of one exercise are one "machine":
+    going from 60 kg of support to none is progress, not another machine,
+    and none of them is thrown out as a typo for being far above the rest.
+  - On screen: est. 1RM and volume are of the whole load, the best set reads
+    "BW + 5 kg x 11" or "BW - 35 kg x 8", and the row says "Body weight +
+    added weight", "Body weight less support" or "Body weight counted". In
+    the plan grid a % of est. 1RM is the whole load and the weight written
+    is what gets there from the body weight now: the weight to add ("Add 15
+    kg weight") or the support to set ("13.5 kg support"), so a higher %
+    means less support. Changing a row's wording from support to added
+    weight (or back) reworks its loads.
+
+- **Every screen agrees** (your ask, 11 Dec). The pair rule and the pull-up
+  rule are applied once, where the logs are loaded, so every figure worked
+  out from them is the same everywhere. Different machines are kept apart
+  on each screen that compares weeks.
+  - Coach: phase review and phase table, plan grid, strength charts,
+    timeline milestones, weekly trends on the Progress tab, the Analysis
+    tab ("Training volume vs last time"), and the week editor's history
+    pop-up and trends.
+  - Client: Progress (weekly trends, session volume) and profile (strength
+    charts, milestones). In the week-by-week history the sets still read as
+    typed; only the "heavier than last week" mark follows the rules (on
+    support, less support is the heavier week).
+  - Strength charts: an exercise on two machines has a line for each, and a
+    single odd week at a very different weight is left out. Assisted
+    pull-ups are charted as body weight less support; other assisted work,
+    and a band with no figure, is not charted as a lift.
+  - Weekly trends: a week on another machine is not compared, and the row
+    says which weeks.
+  - Shown as typed, on purpose: the coach's week review, the client's
+    session logger and history, and what the AI reads.
+
+## Still an assumption
+
+- **Est. 1RM** uses the same rule as the phase table (sets of 12 reps or
+  fewer, odd sets left out).
+- The stage 3 fill-in rules listed under "What gets built".

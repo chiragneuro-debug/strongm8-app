@@ -1,9 +1,11 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { draftNextWeek } from "@/lib/week-draft";
+import { draftNextWeek, waitsForPlan } from "@/lib/week-draft";
+import { clientPhase } from "@/lib/phase-reviews";
 import { coachUserIds, notifyUser, settingsFor } from "@/lib/notify";
 import { aiConfigured } from "@/lib/ai/claude";
 import { lastWeekEmpty, notifyCoach as notifyCoachTask, reviewWeek } from "@/lib/ai/tasks";
+import { draftDuePhaseReviews } from "@/lib/ai/auto";
 
 // The weekly cycle (Chirag, 2026-12-01). Every client's plan moves on strictly
 // once a week. The plan day is the day their next week begins (current
@@ -19,6 +21,12 @@ import { lastWeekEmpty, notifyCoach as notifyCoachTask, reviewWeek } from "@/lib
 // The draft comes with the AI review (none if nothing at all was logged the
 // week before), and Chirag is told it's ready. Only
 // clients who have signed in to the app take part.
+// When the week that closed was the last of its phase (lib/phase-clock.ts),
+// the phase review is drafted too and Chirag is told it's due.
+// A draft is built from the saved phase plan when one covers the week
+// (lib/plan-week.ts). When a client's plan has run out and the review is due,
+// the draft is a copy with no AI review and no "draft is ready": saving the
+// next-phase plan rebuilds it, reviews it and sends that note.
 
 export const CUTOFF_HOUR = 12;
 
@@ -136,8 +144,24 @@ export async function makeDraft(admin: Admin, clientId: string, name: string, we
   const { count } = await admin.from("weeks").select("id", { count: "exact", head: true }).eq("program_id", w!.program_id).gt("week_number", weekNumber);
   if ((count ?? 0) > 0) return null;
   const newId = await draftNextWeek(admin, weekId);
-  await reviewAndNotify(admin, clientId, name, newId, weekNumber + 1);
+  // A client on phase plans whose plan ran out with this week: the draft is a copy that the
+  // next-phase plan rebuilds (lib/plan-week.ts). It gets its AI review and "draft is ready"
+  // then; until then the phase review's own note is the one Chirag gets.
+  if (!(await holdsForReview(admin, clientId, newId))) await reviewAndNotify(admin, clientId, name, newId, weekNumber + 1);
+  // If the week that just closed was the last of its phase, its review is due now
+  await draftDuePhaseReviews(admin, { clientId }).catch(() => []);
   return newId;
+}
+
+/** The draft waits for the next-phase plan, and the phase review that makes it is due. */
+async function holdsForReview(admin: Admin, clientId: string, draftId: string) {
+  try {
+    if (!(await waitsForPlan(admin, draftId))) return false;
+    const { data: c } = await admin.from("clients").select("timezone").eq("id", clientId).maybeSingle();
+    return !!(await clientPhase(admin, clientId, (c?.timezone as string | null) ?? null)).due;
+  } catch {
+    return false;
+  }
 }
 
 /**

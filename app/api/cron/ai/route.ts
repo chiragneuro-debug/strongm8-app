@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiConfigured } from "@/lib/ai/claude";
 import { draftCallPrep } from "@/lib/ai/tasks";
-import { catchUpPublished, rereviewWhenComplete } from "@/lib/ai/auto";
+import { catchUpPublished, draftDuePhaseReviews, rereviewWhenComplete } from "@/lib/ai/auto";
 import { collectBatches } from "@/lib/ai/batch";
 import { runWeeklyCycle } from "@/lib/cycle";
 import { askForFeedback } from "@/lib/app-feedback";
@@ -12,13 +12,15 @@ import { extractCallActions } from "@/lib/call-actions";
 // Hourly (vercel.json):
 //  - call prep for booked calls starting in the next 1-14 hours that don't
 //    have one yet, so it's ready the evening before a morning call
-//  - catch-up for weeks published in the last 2 days: weekly note and
-//    4-week review drafts that didn't get made when the week was published
+//  - catch-up for weeks published in the last 2 days: weekly note drafts
+//    that didn't get made when the week was published
 //  - Google Meet call notes (Gemini Docs on Calendar events) from the last 3 days
 //  - drafts reviewed before last week was complete, or before new call notes,
 //    get reviewed again
 //  - the weekly cycle (lib/cycle.ts): "plan due tomorrow" reminders,
 //    payment holds, and next week's draft at the noon cut-off
+//  - phase reviews (lib/phase-clock.ts): drafted, and Chirag told, for any
+//    client whose phase has closed (after the cycle, so none is made twice)
 //  - drafts queued at half price (lib/ai/batch.ts): finished ones saved, and
 //    any still waiting after 2 hours run straight away
 
@@ -34,7 +36,7 @@ export async function GET(req: Request) {
 
   // The cycle runs even without the AI key (drafts just come without the review)
   const [cycle, prep, catchUp, appFeedback, rereviewed, batches] = await Promise.all([
-    runWeeklyCycle(admin),
+    runWeeklyCycle(admin).then(async (c) => ({ ...c, phaseReviews: await draftDuePhaseReviews(admin).catch((e) => [`error: ${String(e).slice(0, 200)}`]) })),
     aiConfigured() ? callPrep(admin) : Promise.resolve({ prepared: 0, errors: [] as string[] }),
     aiConfigured() ? catchUpPublished(admin) : Promise.resolve([] as string[]),
     askForFeedback(admin).catch((e) => ({ asked: 0, error: String(e) })),

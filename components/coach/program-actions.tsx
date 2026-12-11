@@ -20,6 +20,7 @@ export default function ProgramActions({
   suggestedLevel,
   suggestedDays,
   unpaidSince,
+  plan,
 }: {
   clientId: string;
   latestWeek: { id: string; week_number: number; template_week: number | null } | null;
@@ -29,6 +30,8 @@ export default function ProgramActions({
   suggestedDays?: number | null;
   /** Paid till 14+ days ago: the automatic cycle is on hold for this client */
   unpaidSince?: string | null;
+  /** The saved phase plan for the week this draft is for: its week of the block, or that it ended with the latest week */
+  plan?: { phaseType: string; week: number; ended: boolean } | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,9 +62,17 @@ export default function ProgramActions({
         {latestWeek && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-paper p-3">
             <div className="min-w-0 flex-1 basis-60 text-sm">
-              <p className="font-semibold text-ink">Duplicate Week {latestWeek.week_number} as Week {latestWeek.week_number + 1}</p>
+              <p className="font-semibold text-ink">
+                {plan && !plan.ended ? `Build Week ${latestWeek.week_number + 1} from the phase plan` : `Duplicate Week ${latestWeek.week_number} as Week ${latestWeek.week_number + 1}`}
+              </p>
               <p className="text-muted">
-                {latestWeek.template_week && latestWeek.template_week < 4
+                {plan?.ended
+                  ? `The phase plan ended with Week ${latestWeek.week_number}, so this is a copy that waits for the next one. Save the next-phase plan in the phase review and the draft is rebuilt from it.`
+                  : plan && plan.week === 1
+                    ? `Week 1 of ${plan.phaseType} in the plan: its sessions, exercises, sets, reps, rest and loads. Notes say where last week's logs don't fit.`
+                    : plan
+                      ? `Keeps Week ${latestWeek.week_number}'s sessions and exercises and takes week ${plan.week} of ${plan.phaseType} from the plan: sets, reps, rest and loads. Notes say where last week's logs don't fit.`
+                      : latestWeek.template_week && latestWeek.template_week < 4
                   ? `Applies template week ${latestWeek.template_week + 1} of 4 sets/reps/rest, plus the 2-for-2 check and skipped-session reorder.`
                   : latestWeek.template_week === 4
                     ? "The 4-week block is finished, so this copies without template changes. Consider a new block."

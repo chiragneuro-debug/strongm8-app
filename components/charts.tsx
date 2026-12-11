@@ -181,8 +181,8 @@ export function CompareBars({
         {hasBefore && <span className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: LIGHT }} />{beforeLabel}</span>}
       </div>
       <ul className="flex flex-col gap-2.5">
-        {rows.map((r) => (
-          <li key={r.label}>
+        {rows.map((r, i) => (
+          <li key={`${r.label}-${i}`}>
             <p className="text-sm text-ink">{r.label}</p>
             {([["now", NAVY], ["before", LIGHT]] as const).filter(([k]) => k === "now" || hasBefore).map(([k, c]) => {
               const v = r[k];

@@ -8,7 +8,9 @@ import type { LastExercise } from "@/lib/last-week";
 import { LastExerciseSets } from "@/components/coach/last-week";
 
 /** "History" button on an exercise in the week editor, opening a swipeable sheet of its last 4 weeks. */
-export default function ExerciseHistory({ name, points, weeks, unit, last, lastWeekNumber }: { name: string; points: HistPoint[]; weeks: number[]; unit: string; last?: LastExercise[]; lastWeekNumber?: number }) {
+export default function ExerciseHistory({ name, points: every, weeks, unit, last, lastWeekNumber }: { name: string; points: HistPoint[]; weeks: number[]; unit: string; last?: LastExercise[]; lastWeekNumber?: number }) {
+  // The charts leave out a week on another machine; the list below them still has it
+  const points = every.filter((p) => !p.other);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const strip = useRef<HTMLDivElement>(null);
@@ -62,7 +64,7 @@ export default function ExerciseHistory({ name, points, weeks, unit, last, lastW
               <div className="min-w-0">
                 <p className="font-semibold text-ink">{name}</p>
                 <p className="text-xs text-muted">
-                  {points.length ? `Weeks ${points[0].week}–${points[points.length - 1].week} · swipe for more` : "No earlier weeks logged"}
+                  {every.length ? `Weeks ${every[0].week}–${every[every.length - 1].week} · swipe for more` : "No earlier weeks logged"}
                 </p>
               </div>
               <button onClick={() => setOpen(false)} className="text-sm text-muted" aria-label="Close">✕</button>
@@ -75,7 +77,7 @@ export default function ExerciseHistory({ name, points, weeks, unit, last, lastW
               </div>
             )}
 
-            {points.length > 0 && (<>
+            {every.length > 0 && (<>
             <div
               ref={strip}
               onScroll={(e) => setPage(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
@@ -101,12 +103,13 @@ export default function ExerciseHistory({ name, points, weeks, unit, last, lastW
             </div>
 
             <ul className="mt-3 divide-y divide-line rounded-xl bg-paper text-sm">
-              {points.map((p) => (
+              {every.map((p) => (
                 <li key={p.week} className="flex justify-between gap-3 px-3 py-1.5">
                   <span className="text-muted">Week {p.week}</span>
-                  <span className="text-ink">
+                  <span className="text-right text-ink">
                     {p.top ?? "–"} · {p.sets} set{p.sets === 1 ? "" : "s"}
                     {p.e1rm != null ? ` · e1RM ${p.e1rm}` : ""}
+                    {p.other && <span className="block text-xs text-muted">{p.other}: not in the charts</span>}
                   </span>
                 </li>
               ))}

@@ -2,6 +2,7 @@ import { requireClient } from "@/lib/auth";
 import { loadProgress, retestDue } from "@/lib/progress-data";
 import { defaultReportWeek, weekReport } from "@/lib/progress-calc";
 import { todayIn } from "@/lib/program";
+import { clockDay } from "@/lib/phase-clock";
 import { Card, PageHeader } from "@/components/ui";
 import WeekReportView from "@/components/progress/week-report";
 import WeekPicker from "@/components/progress/week-picker";
@@ -25,7 +26,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: { w
     <>
       <PageHeader title="Progress" eyebrow={report ? `Week ${report.week.week_number} check-in` : undefined} />
       <ProgressTabs active="week" />
-      <RetestBanner due={retestDue(assessments)} today={today} />
+      <RetestBanner retest={retestDue(assessments, data.weeks, client.timezone)} today={clockDay(client.timezone)} />
       {report ? (
         <>
           <WeekPicker weeks={data.weeks.map((w) => w.week_number)} selected={report.week.week_number} href={(n) => `/progress?week=${n}`} />

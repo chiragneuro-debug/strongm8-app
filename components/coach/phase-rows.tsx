@@ -44,16 +44,19 @@ function Cells({ r, grouped, weeks }: { r: Row; grouped: boolean; weeks: number 
   );
 }
 
+/** Under the name when the exercise was logged on more than one machine in the period. */
+const Machine = ({ r }: { r: Row }) => (r.machine ? <span className="block text-xs text-muted">{r.machine}</span> : null);
+
 /** The table body. On the long zooms a movement row opens to show its exercises. */
 export default function PhaseRows({ rows, grouped, weeks }: { rows: Row[]; grouped: boolean; weeks: number }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
     <tbody>
-      {rows.map((r) => {
+      {rows.map((r, ri) => {
         const parts = grouped ? r.parts ?? [] : [];
         const shown = !!open[r.name];
         return (
-          <Fragment key={r.name}>
+          <Fragment key={`${r.name}|${r.machine ?? ""}|${ri}`}>
             <tr className="border-t border-line align-top">
               <td className="px-3 py-2 text-ink">
                 {parts.length > 0 ? (
@@ -63,15 +66,21 @@ export default function PhaseRows({ rows, grouped, weeks }: { rows: Row[]; group
                     <span className="ml-1.5 text-xs text-muted">{parts.length} exercise{parts.length === 1 ? "" : "s"}</span>
                   </button>
                 ) : (
-                  r.name
+                  <>
+                    {r.name}
+                    <Machine r={r} />
+                  </>
                 )}
               </td>
               <Cells r={r} grouped={grouped} weeks={weeks} />
             </tr>
             {shown &&
-              parts.map((x) => (
-                <tr key={`${r.name}/${x.name}`} className="bg-paper align-top text-[13px]">
-                  <td className="py-1.5 pl-8 pr-3 text-ink">{x.name}</td>
+              parts.map((x, xi) => (
+                <tr key={`${r.name}/${x.name}/${x.machine ?? ""}/${xi}`} className="bg-paper align-top text-[13px]">
+                  <td className="py-1.5 pl-8 pr-3 text-ink">
+                    {x.name}
+                    <Machine r={x} />
+                  </td>
                   <Cells r={x} grouped={false} weeks={weeks} />
                 </tr>
               ))}
