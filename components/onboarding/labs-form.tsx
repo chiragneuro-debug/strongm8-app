@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { readLabFile, submitLabs } from "@/app/actions/assessments";
+import { unwrap } from "@/lib/action-result";
 import { LAB_TESTS } from "@/lib/tests-catalog";
 import UploadButton from "./upload-button";
 import AutoTextarea from "@/components/auto-textarea";
@@ -27,7 +28,7 @@ export default function LabsForm({ clientId, canSkip = true }: { clientId: strin
     setReading(name);
     setReadNote(null);
     try {
-      const r = await readLabFile(id);
+      const r = await unwrap(readLabFile(id));
       let n = 0;
       for (const x of r.results) {
         if (!x.value) continue;
@@ -46,12 +47,12 @@ export default function LabsForm({ clientId, canSkip = true }: { clientId: strin
     setBusy(true);
     setError(null);
     try {
-      await submitLabs({
+      await unwrap(submitLabs({
         skipped,
         note,
         files: files.map((f) => f.id),
         results: LAB_TESTS.map((t) => ({ section: t.section, name: t.name, value: vals[t.name]?.value ?? "", unit: vals[t.name]?.unit || t.unit || null, tested_on: vals[t.name]?.tested_on || null })),
-      });
+      }));
       router.push("/start");
       router.refresh();
     } catch (e) {

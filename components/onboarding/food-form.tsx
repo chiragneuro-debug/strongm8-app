@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { readFoodFile, submitFood } from "@/app/actions/assessments";
+import { unwrap } from "@/lib/action-result";
 import type { FoodDay } from "@/lib/onboarding";
 import UploadButton from "./upload-button";
 import AutoTextarea from "@/components/auto-textarea";
@@ -49,7 +50,7 @@ export default function FoodForm({ today, clientId }: { today: string; clientId:
     setReading(i);
     setMsg((m) => ({ ...m, [i]: "" }));
     try {
-      const r = await readFoodFile(id);
+      const r = await unwrap(readFoodFile(id));
       const got = r.calories != null;
       setDays((ds) =>
         ds.map((d, j) =>
@@ -114,7 +115,7 @@ export default function FoodForm({ today, clientId }: { today: string; clientId:
           setBusy(true);
           setError(null);
           try {
-            await submitFood(days);
+            await unwrap(submitFood(days));
             localStorage.removeItem(DRAFT);
             router.push("/start");
             router.refresh();

@@ -7,12 +7,15 @@
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { advance, ASSESSMENTS_OPEN, getOnboarding, isV2, labsOpen, type FoodDay } from "@/lib/onboarding";
+import { advance, ASSESSMENTS_EDITABLE, ASSESSMENTS_OPEN, getOnboarding, isV2, labsOpen, type FoodDay } from "@/lib/onboarding";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { readFoodLog, readLabReport, readWorkoutLog, type FoodReading, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
 import { aiConfigured } from "@/lib/ai/claude";
 import { parqProblem } from "@/lib/parq-check";
 import { missingTests, testsFor } from "@/lib/tests-catalog";
+import { attempt } from "@/lib/action-result";
+
+const ASSESSMENT_STAGES_PAST = ["post_assessment", "active"];
 
 async function me(opts: { labs?: boolean } = {}) {
   const viewer = await getViewer();
@@ -20,8 +23,13 @@ async function me(opts: { labs?: boolean } = {}) {
   const admin = createAdminClient();
   if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
   const { data: c } = await admin.from("clients").select("id, name, status").eq("id", viewer.client.id).single();
-  const open = ASSESSMENTS_OPEN.includes(c?.status as string) || (opts.labs && labsOpen(c?.status as string, await getOnboarding(admin as Admin, viewer.client.id)));
-  if (!open) throw new Error("Your assessments aren't open right now.");
+  const open = ASSESSMENTS_EDITABLE.includes(c?.status as string) || (opts.labs && labsOpen(c?.status as string, await getOnboarding(admin as Admin, viewer.client.id)));
+  if (!open)
+    throw new Error(
+      ASSESSMENT_STAGES_PAST.includes(c?.status as string)
+        ? "Chirag has already moved you on from this step, so it can't be sent from here. What you typed is kept on this phone: message Chirag if you'd like it added."
+        : "Your assessments aren't open right now."
+    );
   return { admin: admin as Admin, client: c as { id: string; name: string; status: string } };
 }
 
@@ -29,6 +37,11 @@ async function tellCoach(admin: Admin, clientId: string, title: string, body: st
   for (const uid of await coachUserIds(admin)) {
     await notifyUser(admin, uid, "messages", { title, body, url: `/coach/clients/${clientId}?tab=onboarding`, tag: `onb-${clientId}` }).catch(() => {});
   }
+}
+
+/** In-Assessment clients can still update a step: let Chirag know when they do. */
+async function tellIfUpdated(admin: Admin, client: { id: string; name: string; status: string }, what: string) {
+  if (client.status === "in_assessment") await tellCoach(admin, client.id, `${client.name} updated their ${what}`, "Their new answers replace the old ones: see the Onboarding and Profile tabs.");
 }
 
 const now = () => new Date().toISOString();
@@ -42,13 +55,14 @@ const num = (v: string) => {
 // ---------------------------------------------------------------------------
 export type ParqAnswers = { main: Record<string, { yes: boolean; note: string }>; followups: Record<string, boolean>; declaration: boolean };
 
-export async function submitParq(a: ParqAnswers) {
+async function submitParqRun(a: ParqAnswers) {
   const { admin, client } = await me();
   const problem = parqProblem(a);
   if (problem) throw new Error(problem);
   const flagged = Object.values(a.main).some((x) => x.yes);
   await admin.from("onboarding").update({ parq: a, parq_at: now(), parq_flagged: flagged, parq_cleared_at: null, updated_at: now() }).eq("client_id", client.id);
   if (flagged) await tellCoach(admin, client.id, `${client.name}: health questionnaire needs a look`, "They answered yes to one or more questions. Fitness tests unlock when you clear it.");
+  await tellIfUpdated(admin, client, "health questionnaire");
   await advance(admin, client.id);
   revalidatePath("/start");
 }
@@ -70,10 +84,11 @@ async function firstAssessmentId(admin: Admin, clientId: string, date: string) {
   return data.id as string;
 }
 
-async function saveResults(admin: Admin, clientId: string, date: string, results: Result[], sections: string[]) {
+async function saveResults(admin: Admin, clientId: string, date: string, results: Result[], sections: string[], onlyNames?: string[]) {
   const id = await firstAssessmentId(admin, clientId, date);
   // Re-submitting replaces this step's results only
-  await admin.from("assessment_results").delete().eq("assessment_id", id).in("section", sections);
+  const del = admin.from("assessment_results").delete().eq("assessment_id", id).in("section", sections);
+  await (onlyNames ? del.in("test_name", onlyNames) : del);
   const rows = results
     .filter((r) => r.value.trim())
     .map((r, i) => ({
@@ -88,34 +103,37 @@ async function saveResults(admin: Admin, clientId: string, date: string, results
 
 const TEST_SECTIONS = ["Vitals", "Muscular strength", "Power", "Muscular endurance", "Balance", "Flexibility", "Aerobic"];
 
-export async function submitTests(input: { testedOn: string; results: Result[] }) {
+async function submitTestsRun(input: { testedOn: string; results: Result[] }) {
   const { admin, client } = await me();
   const o = await getOnboarding(admin, client.id);
-  if (client.status !== "pre_assessment") throw new Error(isV2(o) ? "The fitness tests open once Chirag has checked your level." : "The fitness tests open after your onboarding call.");
+  if (client.status !== "pre_assessment" && client.status !== "in_assessment") throw new Error(isV2(o) ? "The fitness tests open once Chirag has checked your level." : "The fitness tests open after your onboarding call.");
   if (!o.parq_at || (o.parq_flagged && !o.parq_cleared_at)) throw new Error("The fitness tests open after your health questionnaire is reviewed.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn)) throw new Error("Pick the date you did the tests.");
   if (input.results.filter((r) => r.value.trim()).length < 3) throw new Error("Please enter your results (at least 3 tests).");
   // Every test for their level: a result, or a note saying why it was skipped
   const { data: lv } = await admin.from("clients").select("training_status").eq("id", client.id).single();
-  const missing = missingTests(testsFor((lv?.training_status as string) || "Beginner"), (name) => input.results.find((r) => r.name === name));
+  const levelTests = testsFor((lv?.training_status as string) || "Beginner");
+  const missing = missingTests(levelTests, (name) => input.results.find((r) => r.name === name));
   if (missing.length) throw new Error(`Still to do: ${missing.join(", ")}. Add a result, or say in the notes why you couldn't do it.`);
   // Height, weight and waist-to-hip sit under Body composition; the scan values come from the labs step
   const bodyNames = ["Height", "Weight", "Waist-to-hip ratio"];
   const { data: id } = await admin.from("assessments").select("id").eq("client_id", client.id).eq("number", 1).maybeSingle();
   if (id) await admin.from("assessment_results").delete().eq("assessment_id", id.id).eq("section", "Body composition").in("test_name", bodyNames);
-  await saveResults(admin, client.id, input.testedOn, input.results, TEST_SECTIONS);
+  // Only this level's tests are replaced: anything else Chirag added (other tests, an import) stays
+  await saveResults(admin, client.id, input.testedOn, input.results.filter((r) => levelTests.some((t) => t.name === r.name)), TEST_SECTIONS, levelTests.map((t) => t.name));
   await admin.from("onboarding").update({ tests_at: now(), updated_at: now() }).eq("client_id", client.id);
+  await tellIfUpdated(admin, client, "fitness test results");
   await advance(admin, client.id);
   revalidatePath("/start");
 }
 
-export async function readLabFile(mediaId: string): Promise<LabReading> {
+async function readLabFileRun(mediaId: string): Promise<LabReading> {
   const { admin, client } = await me({ labs: true });
   if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type the values in.");
   return readLabReport(admin, client.id, mediaId);
 }
 
-export async function submitLabs(input: { results: Result[]; files: string[]; skipped: boolean; note: string }) {
+async function submitLabsRun(input: { results: Result[]; files: string[]; skipped: boolean; note: string }) {
   const { admin, client } = await me({ labs: true });
   if (input.skipped && isV2(await getOnboarding(admin, client.id))) throw new Error("No need to skip: send them whenever you have them.");
   if (!input.skipped && !input.files.length && !input.results.some((r) => r.value.trim()))
@@ -141,13 +159,13 @@ export async function submitLabs(input: { results: Result[]; files: string[]; sk
 // ---------------------------------------------------------------------------
 const isWeekend = (d: string) => [0, 6].includes(new Date(d + "T12:00:00Z").getUTCDay());
 
-export async function readFoodFile(mediaId: string): Promise<FoodReading> {
+async function readFoodFileRun(mediaId: string): Promise<FoodReading> {
   const { admin, client } = await me();
   if (!aiConfigured()) throw new Error("Reading screenshots isn't switched on. Please type the totals in.");
   return readFoodLog(admin, client.id, mediaId);
 }
 
-export async function submitFood(days: FoodDay[]) {
+async function submitFoodRun(days: FoodDay[]) {
   const { admin, client } = await me();
   const good = days
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && (d.calories ?? 0) > 0)
@@ -162,6 +180,7 @@ export async function submitFood(days: FoodDay[]) {
     );
   }
   await admin.from("onboarding").update({ food_log: good, food_log_at: now(), updated_at: now() }).eq("client_id", client.id);
+  await tellIfUpdated(admin, client, "3-day food log");
   await advance(admin, client.id);
   revalidatePath("/start");
 }
@@ -169,19 +188,48 @@ export async function submitFood(days: FoodDay[]) {
 // ---------------------------------------------------------------------------
 // Recent workouts (typed, or read from screenshots)
 // ---------------------------------------------------------------------------
-export async function readWorkoutFile(mediaId: string): Promise<WorkoutReading> {
+async function readWorkoutFileRun(mediaId: string): Promise<WorkoutReading> {
   const { admin, client } = await me();
   if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type your workouts in.");
   return readWorkoutLog(admin, client.id, mediaId);
 }
 
-export async function submitWorkouts(input: { sessions: WorkoutReading["sessions"]; files: string[]; notes: string; none: boolean }) {
+async function submitWorkoutsRun(input: { sessions: WorkoutReading["sessions"]; files: string[]; notes: string; none: boolean }) {
   const { admin, client } = await me();
   if (!input.none && !input.sessions.length && !input.notes.trim()) throw new Error("Add your recent workouts, or tick that you haven't been training.");
   await admin
     .from("onboarding")
     .update({ workout_logs: { sessions: input.sessions, files: input.files, notes: input.notes.trim() || null, none: input.none }, workout_logs_at: now(), updated_at: now() })
     .eq("client_id", client.id);
+  await tellIfUpdated(admin, client, "recent workouts");
   await advance(admin, client.id);
   revalidatePath("/start");
+}
+
+// ---------------------------------------------------------------------------
+// What the forms call: errors come back as { error } (see lib/action-result)
+// ---------------------------------------------------------------------------
+export async function submitParq(...a: Parameters<typeof submitParqRun>) {
+  return attempt(() => submitParqRun(...a));
+}
+export async function submitTests(...a: Parameters<typeof submitTestsRun>) {
+  return attempt(() => submitTestsRun(...a));
+}
+export async function readLabFile(...a: Parameters<typeof readLabFileRun>) {
+  return attempt(() => readLabFileRun(...a));
+}
+export async function submitLabs(...a: Parameters<typeof submitLabsRun>) {
+  return attempt(() => submitLabsRun(...a));
+}
+export async function readFoodFile(...a: Parameters<typeof readFoodFileRun>) {
+  return attempt(() => readFoodFileRun(...a));
+}
+export async function submitFood(...a: Parameters<typeof submitFoodRun>) {
+  return attempt(() => submitFoodRun(...a));
+}
+export async function readWorkoutFile(...a: Parameters<typeof readWorkoutFileRun>) {
+  return attempt(() => readWorkoutFileRun(...a));
+}
+export async function submitWorkouts(...a: Parameters<typeof submitWorkoutsRun>) {
+  return attempt(() => submitWorkoutsRun(...a));
 }

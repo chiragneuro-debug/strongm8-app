@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { readWorkoutFile, submitWorkouts } from "@/app/actions/assessments";
+import { unwrap } from "@/lib/action-result";
 import type { WorkoutReading } from "@/lib/ai/extract";
 import UploadButton from "./upload-button";
 import AutoTextarea from "@/components/auto-textarea";
@@ -25,7 +26,7 @@ export default function WorkoutsForm({ clientId }: { clientId: string }) {
     setReading(name);
     setMsg(null);
     try {
-      const r = await readWorkoutFile(id);
+      const r = await unwrap(readWorkoutFile(id));
       setSessions((s) => [...s, ...r.sessions]);
       setMsg(r.sessions.length ? `Read ${r.sessions.length} session${r.sessions.length === 1 ? "" : "s"} from ${name}. Please check them below.` : `Couldn't read workouts from ${name}. Type them in the box instead.`);
     } catch (e) {
@@ -77,7 +78,7 @@ export default function WorkoutsForm({ clientId }: { clientId: string }) {
           setBusy(true);
           setError(null);
           try {
-            await submitWorkouts({ sessions, files: files.map((f) => f.id), notes, none });
+            await unwrap(submitWorkouts({ sessions, files: files.map((f) => f.id), notes, none }));
             router.push("/start");
             router.refresh();
           } catch (e) {

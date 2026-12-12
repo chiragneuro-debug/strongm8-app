@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { submitParq, type ParqAnswers } from "@/app/actions/assessments";
+import { unwrap } from "@/lib/action-result";
 
 // The Physical Activity Readiness Questionnaire, as on the Assessments sheet.
 export const MAIN: { key: string; q: string; note?: boolean }[] = [
@@ -150,7 +151,7 @@ export default function ParqForm({ initial }: { initial: ParqAnswers | null }) {
           setBusy(true);
           setError(null);
           try {
-            await submitParq({ main, followups: fu, declaration: decl });
+            await unwrap(submitParq({ main, followups: fu, declaration: decl }));
             router.push("/start");
             router.refresh();
           } catch (e) {

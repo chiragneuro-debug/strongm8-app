@@ -50,10 +50,12 @@ export function foodAverageNumbers(days: FoodDay[]) {
 
 /** Labs, food and workouts open as soon as they've registered; the fitness tests wait for the onboarding call (where the level is set). */
 export const ASSESSMENTS_OPEN = ["onboarded", "pre_assessment"];
+/** Once they're all in (In-Assessment), clients can still go back and update them until the call moves them on. */
+export const ASSESSMENTS_EDITABLE = [...ASSESSMENTS_OPEN, "in_assessment"];
 
 /** Bloods and DEXA: open with the other assessments, and on the new steps until they're sent (they're due by Week 4). */
 export function labsOpen(status: string, o: Pick<Onboarding, "pathway" | "labs_at">) {
-  if (ASSESSMENTS_OPEN.includes(status)) return true;
+  if (ASSESSMENTS_EDITABLE.includes(status)) return true;
   return isV2(o) && !o.labs_at && ["in_assessment", "post_assessment", "active"].includes(status);
 }
 
