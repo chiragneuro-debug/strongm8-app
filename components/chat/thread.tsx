@@ -200,30 +200,36 @@ export default function ChatThread({
   }, []);
   const lastId = messages[messages.length - 1]?.id;
   useLayoutEffect(() => {
-    // First open with unread messages: start at the first one and hold it
-    // there while photos above it load. Next.js scrolls a newly opened page
-    // to the top just after this runs, so it's re-applied every frame for a
-    // moment (until the reader scrolls).
-    if (!placed.current && firstUnread && !focusMediaId) {
+    // On first open, go to the video picked in the inbox, or else to the
+    // first unread message, and hold it there while photos and videos above
+    // it load. Next.js scrolls a newly opened page to the top just after this
+    // runs, so it's re-applied every frame for a moment (until the reader
+    // scrolls).
+    const holdAt = (el: Element, block: ScrollLogicalPosition) => {
+      el.scrollIntoView({ block });
+      anchor.current = { el, top: el.getBoundingClientRect().top, until: performance.now() + 5000 };
+      const tick = () => holdAnchor() && requestAnimationFrame(tick);
+      requestAnimationFrame(tick);
+    };
+    if (focusMediaId && !focused.current) {
+      const el = document.getElementById(`media-${focusMediaId}`);
+      if (el) {
+        focused.current = placed.current = true;
+        pinned.current = false;
+        // Near the top, so the whole video fits once it has loaded and grown
+        holdAt(el, "start");
+        return;
+      }
+    }
+    if (!placed.current && firstUnread) {
       placed.current = true;
       const el = document.getElementById("unread-start");
       if (el) {
-        el.scrollIntoView({ block: "start" });
-        anchor.current = { el, top: el.getBoundingClientRect().top, until: performance.now() + 5000 };
-        const tick = () => holdAnchor() && requestAnimationFrame(tick);
-        requestAnimationFrame(tick);
+        holdAt(el, "start");
         return;
       }
     }
     placed.current = true;
-    if (focusMediaId && !focused.current) {
-      const el = document.getElementById(`media-${focusMediaId}`);
-      if (el) {
-        el.scrollIntoView({ block: "center" });
-        focused.current = true;
-        return;
-      }
-    }
     // A new message at the end: show it (older ones loaded above don't move the view)
     pinned.current = true;
     toBottom();
@@ -401,7 +407,7 @@ export default function ChatThread({
               <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
                   id={md ? `media-${md.id}` : undefined}
-                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-[15px] ${
+                  className={`max-w-[85%] scroll-mt-24 rounded-2xl px-3 py-2 text-[15px] ${
                     mine ? "rounded-br-md bg-navy text-white" : unread.has(m.id) ? "rounded-bl-md border border-amber/50 bg-amber-tint text-ink" : "rounded-bl-md border border-line bg-white text-ink"
                   } ${md && focusMediaId === md.id ? "ring-2 ring-amber" : ""}`}
                 >
