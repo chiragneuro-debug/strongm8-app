@@ -1,5 +1,6 @@
-import { DailyBars, COLORS } from "@/components/charts";
-import type { DaySpend, Spend } from "@/lib/ai/spend";
+import type { Spend } from "@/lib/ai/spend";
+
+export { AiDailyChart } from "@/components/coach/ai-daily-chart";
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -46,20 +47,5 @@ export function AiSpendCard({ spend, cap }: { spend: Spend; cap: number }) {
         Last month: {usd(spend.lastMonth)}. {AI_SPEND_NOTE}
       </p>
     </details>
-  );
-}
-
-/** Last 30 days, one bar per day. */
-export function AiDailyChart({ days }: { days: DaySpend[] }) {
-  return (
-    <DailyBars
-      days={days.map((d) => ({ date: d.date, values: [d.askAi, d.drafts, d.other] }))}
-      parts={[
-        { name: "Ask AI", color: COLORS.NAVY },
-        { name: "Drafts and call prep", color: COLORS.LIGHT },
-        { name: "Other", color: COLORS.AMBER },
-      ]}
-      format={(n) => (n >= 10 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`)}
-    />
   );
 }

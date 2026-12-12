@@ -125,7 +125,6 @@ export default async function FinancesPage({ searchParams }: { searchParams: { y
                 </div>
               ))}
             </div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Per day, last 30 days</p>
             <AiDailyChart days={daily} />
             <details className="mt-3 text-sm">
               <summary className="cursor-pointer text-xs font-medium text-navy">This month by feature</summary>
