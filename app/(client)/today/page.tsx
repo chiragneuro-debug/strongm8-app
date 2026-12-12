@@ -1,6 +1,7 @@
 import Link from "next/link";
 import FreshData from "@/components/fresh-data";
 import { firstName, requireClient } from "@/lib/auth";
+import { hasPush } from "@/lib/notify";
 import { createClient } from "@/lib/supabase/server";
 import { dayOfWeek, getCurrentWeek, getWeekProgress, sessionDone, sessionPartial, todayIn } from "@/lib/program";
 import { Callout, Card, PageHeader, SectionTitle } from "@/components/ui";
@@ -23,7 +24,7 @@ import { clientRetest } from "@/lib/phase-reviews";
 import RetestBanner from "@/components/progress/retest-banner";
 
 export default async function TodayPage() {
-  const { client } = await requireClient();
+  const { client, viewingAs } = await requireClient();
   const supabase = createClient();
   const today = todayIn(client.timezone);
   const plusDays = (date: string, n: number) => {
@@ -49,6 +50,24 @@ export default async function TodayPage() {
       return null;
     }
   };
+  // The tile checks the phone it is open on. When the coach is viewing as a
+  // client that is the coach's phone, so look at the client's own devices instead.
+  let pushTile = <PushSetup flag />;
+  if (viewingAs) {
+    let off = false;
+    if (admin) {
+      const { data: row } = await admin.from("clients").select("auth_user_id").eq("id", client.id).maybeSingle();
+      off = !row?.auth_user_id || !(await hasPush(admin, row.auth_user_id).catch(() => true));
+    }
+    pushTile = off ? (
+      <div className="mb-4 rounded-2xl border border-amber/60 bg-amber/10 px-4 py-3">
+        <p className="text-sm font-semibold text-ink">Notifications are off</p>
+        <p className="mt-0.5 text-sm text-muted">Turn them on so you hear about replies from Chirag, your new week and reminders.</p>
+      </div>
+    ) : (
+      <></>
+    );
+  }
   const greeting = `Hey ${firstName(client.name)}`;
   // Questions Chirag has asked this client (migration 0052; none until it is run)
   const asks: Ask[] = admin
@@ -125,7 +144,7 @@ export default async function TodayPage() {
     return (
       <>
         <PageHeader eyebrow={greeting} title="Today" />
-        <PushSetup flag />
+        {pushTile}
         <div className="flex flex-col gap-4">
           {paused}
           {billing}
@@ -246,7 +265,7 @@ export default async function TodayPage() {
         aside={<p className="pt-1 text-right text-sm text-muted">{dateLabel}</p>}
       />
       <FreshData renderedAt={Date.now()} />
-      <PushSetup flag />
+      {pushTile}
 
       <div className="flex flex-col gap-4">
         {restDay && (
