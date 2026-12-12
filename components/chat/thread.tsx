@@ -139,7 +139,13 @@ export default function ChatThread({
   // Photos and videos grow once they load, so while the reader is at the
   // bottom the thread keeps itself pinned there; scrolling up lets go.
   const focused = useRef(false);
-  const pinned = useRef(!focusMediaId);
+  // Messages that were unread when the chat opened: they keep their colour
+  // while it's open (they're marked read straight away), and the chat opens
+  // at the first of them instead of at the bottom.
+  const [unread] = useState(() => new Set(initialMessages.filter((m) => m.sender !== me && !m.read_at).map((m) => m.id)));
+  const firstUnread = initialMessages.find((m) => unread.has(m.id))?.id;
+  const placed = useRef(false);
+  const pinned = useRef(!focusMediaId && !firstUnread);
   const anchor = useRef<{ el: Element; top: number; until: number } | null>(null);
   function holdAnchor() {
     const a = anchor.current;
@@ -194,6 +200,22 @@ export default function ChatThread({
   }, []);
   const lastId = messages[messages.length - 1]?.id;
   useLayoutEffect(() => {
+    // First open with unread messages: start at the first one and hold it
+    // there while photos above it load. Next.js scrolls a newly opened page
+    // to the top just after this runs, so it's re-applied every frame for a
+    // moment (until the reader scrolls).
+    if (!placed.current && firstUnread && !focusMediaId) {
+      placed.current = true;
+      const el = document.getElementById("unread-start");
+      if (el) {
+        el.scrollIntoView({ block: "start" });
+        anchor.current = { el, top: el.getBoundingClientRect().top, until: performance.now() + 5000 };
+        const tick = () => holdAnchor() && requestAnimationFrame(tick);
+        requestAnimationFrame(tick);
+        return;
+      }
+    }
+    placed.current = true;
     if (focusMediaId && !focused.current) {
       const el = document.getElementById(`media-${focusMediaId}`);
       if (el) {
@@ -205,7 +227,16 @@ export default function ChatThread({
     // A new message at the end: show it (older ones loaded above don't move the view)
     pinned.current = true;
     toBottom();
-  }, [lastId, focusMediaId]);
+    // Same for the bottom: keep it there through Next.js's scroll-to-top
+    const until = performance.now() + 1000;
+    const tick = () => {
+      if (!pinned.current || performance.now() > until) return;
+      const mark = bottom.current?.getBoundingClientRect();
+      if (mark && mark.bottom > window.innerHeight + 1) toBottom();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, [lastId, focusMediaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keeps the message you were reading in place when older ones load above
   // it, including while their photos and videos arrive and grow (iPhones
@@ -360,11 +391,18 @@ export default function ChatThread({
           return (
             <li key={m.id} data-msg className="flex flex-col">
               {showDay && <p className="my-2 text-center text-xs font-medium text-muted">{d}</p>}
+              {m.id === firstUnread && (
+                <p id="unread-start" className="my-2 flex scroll-mt-24 items-center gap-2 text-xs font-semibold text-[#9A5419]">
+                  <span className="h-px flex-1 bg-amber/50" />
+                  {unread.size === 1 ? "1 new message" : `${unread.size} new messages`}
+                  <span className="h-px flex-1 bg-amber/50" />
+                </p>
+              )}
               <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
                   id={md ? `media-${md.id}` : undefined}
                   className={`max-w-[85%] rounded-2xl px-3 py-2 text-[15px] ${
-                    mine ? "rounded-br-md bg-navy text-white" : "rounded-bl-md border border-line bg-white text-ink"
+                    mine ? "rounded-br-md bg-navy text-white" : unread.has(m.id) ? "rounded-bl-md border border-amber/50 bg-amber-tint text-ink" : "rounded-bl-md border border-line bg-white text-ink"
                   } ${md && focusMediaId === md.id ? "ring-2 ring-amber" : ""}`}
                 >
                   {about && (
