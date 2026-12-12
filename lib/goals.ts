@@ -2,7 +2,7 @@
 // Pure: no database access. A goal with no measure (metric null) is an old,
 // unmeasured goal and only carries its typed status.
 
-import { addDays, adherence, epley, exerciseKey, outlierSets, toUnit, weeklyWeights, type ProgressData } from "@/lib/progress-calc";
+import { adherence, epley, exerciseKey, outlierSets, toUnit, weekOpen, weeklyWeights, type ProgressData } from "@/lib/progress-calc";
 import type { AssessmentRow } from "@/lib/progress-data";
 
 export type GoalMetric = "weight" | "body_fat" | "lean_mass" | "lift" | "test" | "workouts" | "manual";
@@ -132,7 +132,7 @@ export function goalViews(goals: Goal[], d: ProgressData, assessments: Assessmen
       missing = "No weigh-ins yet";
     } else if (g.metric === "workouts") {
       // Finished weeks only: a week in progress would count its sessions still to come as missed
-      const finished = d.weeks.filter((w) => w.start_date && addDays(w.start_date, 6) < today);
+      const finished = d.weeks.filter((w) => w.start_date && !weekOpen(w, today));
       current = adherence(finished.length ? { ...d, weeks: finished } : d, 4).sessions.pct;
       missing = "No live weeks yet";
     } else if (g.metric === "lift") {

@@ -10,7 +10,8 @@
 // takes whatever is left over (10 weeks = 4 + 6).
 // Fixed zooms count weeks strictly from the first live week; a last period
 // that is short says so. A week still in progress is not used as the "last"
-// week while the period has a finished one.
+// week while the period has a finished one. A week the client has marked
+// finished is finished, even before its 7 days are up.
 // From 8 weeks up, exercises change too often to compare one by one, so rows
 // are grouped by movement.
 // The sets come as they count (lib/logged-weight.ts): a weight written per
@@ -22,7 +23,7 @@
 
 import { bodyLabel, loadText, machineLabel, machines } from "@/lib/logged-weight";
 import { phaseName } from "@/lib/phase-week";
-import { addDays, epley, exerciseKey, outlierSets, toUnit, type ProgressData, type PSet, type PWeek } from "@/lib/progress-calc";
+import { addDays, epley, exerciseKey, outlierSets, toUnit, weekOpen, type ProgressData, type PSet, type PWeek } from "@/lib/progress-calc";
 
 export const ZOOMS = ["weekly", "biweekly", "phase", "8", "16", "24"] as const;
 export type Zoom = (typeof ZOOMS)[number];
@@ -189,7 +190,7 @@ export function phaseTable(d: ProgressData, zoom: Zoom, today: string, only?: { 
         }
     });
     const lastWeekNo = last.week_number;
-    const open = new Set(g.weeks.filter((w) => addDays(w.start_date!, 6) >= today).map((w) => w.week_number));
+    const open = new Set(g.weeks.filter((w) => weekOpen(w, today)).map((w) => w.week_number));
     // exercises from the latest week first, in program order; dropped ones after
     const inOrder = Array.from(buckets.values()).sort((a, b) => {
       const al = a.byWeek.has(lastWeekNo) ? 0 : 1;

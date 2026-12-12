@@ -3,7 +3,7 @@
 // same rules as the rest of Progress, so the numbers match across the app.
 // Pure: no database access.
 
-import { addDays, weeklyWeights, type PCardioLog, type ProgressData, type PWeek } from "@/lib/progress-calc";
+import { addDays, weekOpen, weeklyWeights, type PCardioLog, type ProgressData, type PWeek } from "@/lib/progress-calc";
 import { phaseTable, type Period } from "@/lib/phase-table";
 import { liveWeightGoal, type Goal } from "@/lib/goals";
 import type { AssessmentRow } from "@/lib/progress-data";
@@ -22,7 +22,7 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 const weeksOf = (d: ProgressData, s: Span) =>
   d.weeks.filter((w) => w.start_date && w.week_number >= s.fromWeek && w.week_number <= s.toWeek).sort((a, b) => a.week_number - b.week_number);
 /** A week still running: its figures are part-way, so they're shown but not counted as missed. */
-const isOpen = (w: PWeek, today: string) => addDays(w.start_date!, 6) >= today;
+const isOpen = weekOpen;
 const inWeek = (date: string, w: PWeek) => w.start_date! <= date && date <= addDays(w.start_date!, 6);
 
 // ---------------------------------------------------------------------------

@@ -20,6 +20,8 @@ export type PWeek = {
   phase_label: string | null;
   nutrition_phase?: string | null;
   start_date: string | null;
+  /** when the client marked the week finished (they can do so before its 7 days are up) */
+  client_completed_at?: string | null;
   client_note: string | null;
   sessions: PSession[];
   cardio_prescriptions: PCardio[];
@@ -83,10 +85,17 @@ function index(weeks: PWeek[]) {
   return ex;
 }
 
+/**
+ * A week still running: its 7 days aren't up and the client hasn't marked it
+ * finished. The phase clock (lib/phase-clock.ts) closes a week the same way,
+ * so a review that falls due early still counts its last week.
+ */
+export const weekOpen = (w: Pick<PWeek, "start_date" | "client_completed_at">, today: string) => !w.client_completed_at && addDays(w.start_date!, 6) >= today;
+
 /** The latest week that has finished (or the current one if none has). */
 export function defaultReportWeek(weeks: PWeek[], today: string) {
   const ws = sorted(weeks);
-  const done = ws.filter((w) => addDays(w.start_date!, 6) < today);
+  const done = ws.filter((w) => !weekOpen(w, today));
   return (done[done.length - 1] ?? ws[ws.length - 1]) || null;
 }
 
