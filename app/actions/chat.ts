@@ -9,6 +9,7 @@ import { getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { coachUserIds, notifyUser, preview, sendPushDetailed } from "@/lib/notify";
+import { dayOffReply } from "@/lib/day-off";
 
 import { MEDIA_COLS, MSG_COLS, type MediaRow, type MessageRow, type NotificationSettings } from "@/lib/chat";
 
@@ -68,6 +69,7 @@ export async function sendMessage(input: { clientId?: string; body?: string; med
       coach: `/coach/inbox/${clientId}`,
     })
   );
+  if (role === "client") await safely(async () => { const a = createAdminClient(); if (a) await dayOffReply(a, clientId); });
   return data as MessageRow;
 }
 
@@ -131,6 +133,7 @@ export async function registerUpload(input: {
         coach: `/coach/inbox/${clientId}`,
       })
     );
+    if (input.notify !== false) await safely(async () => { const a = createAdminClient(); if (a) await dayOffReply(a, clientId); });
   }
   return { media, message };
 }

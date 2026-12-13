@@ -2,6 +2,7 @@ import "server-only";
 import * as webpush from "web-push";
 import { createHash } from "crypto";
 import type { Admin } from "@/lib/supabase/admin";
+import { isCoachDayOff } from "@/lib/day-off";
 
 // Push notifications (Web Push) with an email fallback (Resend).
 //
@@ -170,6 +171,11 @@ export async function notifyUser(
   const log = { userId, kind, title: payload.title, body: payload.body, url: payload.url };
   if (!settings[kind]) {
     await logNotification(admin, { ...log, outcome: "off" });
+    return { push: 0, email: false };
+  }
+  // Sunday is Chirag's day off: nothing reaches a coach (the inbox still shows it on Monday)
+  if (isCoachDayOff() && (await coachUserIds(admin)).includes(userId)) {
+    await logNotification(admin, { ...log, outcome: "off", error: "Sunday: no coach notifications" });
     return { push: 0, email: false };
   }
   if (opts.once && !(await claimOnce(admin, userId, kind, opts.once, "push"))) return { push: 0, email: false };

@@ -13,6 +13,7 @@ import { addDays, BLOCKER_TEXT, canReactivate, selfPauseOn } from "@/lib/pause";
 import { localNow } from "@/lib/cycle";
 import { niceDate } from "@/lib/dates";
 import { coachUserIds, notifyUser, preview } from "@/lib/notify";
+import { dayOffReply } from "@/lib/day-off";
 
 function admin(): Admin {
   const a = createAdminClient();
@@ -106,6 +107,7 @@ export async function askForBreak(input: { from: string; to: string; reason: str
   if (error) throw new Error(error.message);
   const first = viewer.client.name.trim().split(/\s+/)[0];
   for (const uid of await coachUserIds(db)) await notifyUser(db, uid, "messages", { title: `${first} is asking for a break`, body: preview(body), url: `/coach/inbox/${viewer.client.id}`, tag: "chat" }).catch(() => {});
+  await dayOffReply(db, viewer.client.id).catch(() => {});
   revalidatePath("/chat");
 }
 

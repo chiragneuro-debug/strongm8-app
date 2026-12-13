@@ -15,6 +15,7 @@ import { runPauses } from "@/lib/pause-server";
 import { allPhases } from "@/lib/phase-reviews";
 import { clockDay } from "@/lib/phase-clock";
 import { retestState, retestWhen } from "@/lib/retest";
+import { isCoachDayOff } from "@/lib/day-off";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
 // Runs every 15 minutes (vercel.json). Two jobs:
@@ -70,6 +71,8 @@ export async function GET(req: Request) {
 
     for (const msgs of Array.from(groups.values())) {
       const first = msgs[0];
+      // Sunday: no emails to the coach. Left unmarked, so Monday's run emails them if still unread.
+      if (first.sender === "client" && isCoachDayOff()) continue;
       const recipients = first.sender === "coach" ? [first.clients.auth_user_id].filter(Boolean) as string[] : coaches;
       const settings = await settingsFor(admin, recipients);
       for (const uid of recipients) {
