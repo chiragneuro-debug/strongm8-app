@@ -580,7 +580,7 @@ client before the next begins.
 
 ## Changed 14 December: how a phase is read
 
-Not live yet: built and checked on 14 December, not pushed.
+Built, checked and pushed live on 14 December. No database update needed.
 
 The first version of step 2 put each exercise's first logged week next to its
 last. That reads the template, not the client: the templates bring the reps
