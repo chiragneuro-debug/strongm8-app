@@ -8,7 +8,9 @@
 // The rules, in one place:
 //   - Est. 1RM is the phase table's figure: Epley from weighted sets of 12
 //     reps or fewer, odd sets left out. "Last" is the best of the phase just
-//     finished, "best" the best ever. Assisted exercises have none: their
+//     finished, the figure the phase review shows for it (bestE1rm, shared
+//     with lib/phase-analysis.ts): after a Strength phase it comes from sets
+//     of 6 reps or fewer when there are any. "Best" is the best ever. Assisted exercises have none: their
 //     weight is help, not load. A row with no est. 1RM takes only sets and
 //     rest from the template; its reps and load are set by hand.
 //   - Pre-fill: sets, reps and rest from the template for the level, phase
@@ -45,7 +47,7 @@
 //   - The goal check counts every set at the top of its rep range: the plan
 //     done in full.
 
-import { epley, exerciseKey, outlierSets, toUnit, type ProgressData, type PSet, type Unit } from "@/lib/progress-calc";
+import { bestE1rm, epley, exerciseKey, outlierSets, toUnit, type ProgressData, type PSet, type Unit } from "@/lib/progress-calc";
 import { bodyWeightNow, freeWeight, helped, helpOnly, machines, perOne, saysSupport, unitIn } from "@/lib/logged-weight";
 import { clampPct, outside, parseReps, type Tools } from "@/lib/programming-tools";
 import { clientReps, type TemplateSlot, type TemplateStructure } from "@/lib/progression";
@@ -449,7 +451,8 @@ const KG_STEP = { min: 0.5, max: 5, usual: 2.5 };
 const LB_STEP = { min: 1, max: 10, usual: 5 };
 
 /** Est. 1RM and the load ladder for every exercise the client has logged, by exercise name, in the unit they log it in. */
-export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek: number } | null): Record<string, Figures> {
+export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek: number; title?: string | null } | null): Record<string, Figures> {
+  const strength = /strength/i.test(ref?.title ?? "");
   const rx = new Map<string, { name: string; week: number; text: string | null }>();
   for (const w of d.weeks) for (const s of w.sessions) for (const e of s.exercise_prescriptions) rx.set(e.id, { name: e.exercise_name, week: w.week_number, text: e.prescribed_weight ?? null });
   const mach = machines(d);
@@ -483,7 +486,8 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
       const others = Array.from(new Set(pool.filter((x) => x.week >= from).map((x) => x.m))).filter((m) => m !== used);
       const usual = (m: number) => round1(toUnit(mach.levels.get(k)?.[m] ?? 0, "kg", unit));
       const machine: FigMachine | null = every.some((x) => x.m !== used) ? { n: used, level: usual(used), others: others.map(usual), free: freeWeight(a.name, latest.text) } : null;
-      let last: number | null = null, best: number | null = null;
+      let best: number | null = null;
+      const inRef: { weight: number; reps: number }[] = [];
       const weights: { w: number; date: string; kit: string }[] = [];
       // on a pull-up: what the set had on top of the body weight, below zero for support taken off it
       const onTop = (s: PSet) => (s.bodyweight == null ? null : Math.round(toUnit(Number(s.weight_logged) - s.bodyweight, s.weight_unit, unit) * 100) / 100);
@@ -500,7 +504,7 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
         if (helpOnly(a.name, text, s) || !s.reps_logged || s.reps_logged < 1 || s.reps_logged > 12) continue;
         const est = epley(wt, s.reps_logged);
         if (best == null || est > best) best = est;
-        if (ref && week >= ref.fromWeek && week <= ref.toWeek && (last == null || est > last)) last = est;
+        if (ref && week >= ref.fromWeek && week <= ref.toWeek) inRef.push({ weight: wt, reps: s.reps_logged });
       }
       const recent = weights.sort((x, y) => (x.date < y.date ? 1 : -1));
       // The usual step: the smallest gap between the weights of the last 60 sets
@@ -548,6 +552,7 @@ export function exerciseFigures(d: ProgressData, ref: { fromWeek: number; toWeek
         for (let i = 1; i <= 6 && low - i * down > 0; i++) if (!off(r2(low - i * down))) ladder.unshift(r2(low - i * down));
       } else ladder.length = 0;
       // With no ladder the smallest gap can't be trusted either (it may be between two kinds of equipment): the usual step
+      const last = bestE1rm(inRef, strength)?.e1rm ?? null;
       return { last: last != null ? round1(last) : null, best: best != null ? round1(best) : null, step: ladder.length ? step : lim.usual, anchor: recent[0]?.w ?? null, ladder, machine, body: latestOn != null ? bodyNow(unit) : null, support };
     };
     const latest = a.sets.reduce((m, x) => (x.week > m.week ? x : m), a.sets[0]);

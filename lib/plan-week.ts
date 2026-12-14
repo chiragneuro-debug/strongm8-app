@@ -13,6 +13,11 @@
 //    week, not in the plan), the exercise stays with the plan's sets, reps and
 //    rest and last week's load, and the draft says so.
 //  - An exercise the plan doesn't have is copied from last week and says so.
+//  - The last week of a block ticks "Rep test (last set)" on the main lifts
+//    being progressed (Chirag, 2026-12-14): the phase review reads the phase
+//    by its best est. 1RM, and the next phase's loads start from it, so the
+//    last heavy week ends on a tested set. Not on maintained rows, timed
+//    work, or outside Muscular Endurance, Hypertrophy and Strength.
 //  - 2-for-2 is an "ahead of plan" note, never a change. Missed reps, a week
 //    not logged, and a week that left the plan are notes too. A maintained
 //    row is frozen and gets no "ahead" note.
@@ -23,7 +28,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { exerciseKey } from "@/lib/units";
-import { phaseTypeOf, weightText, type Aim, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession } from "@/lib/phase-plan";
+import { isMain, phaseTypeOf, weightText, type Aim, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession } from "@/lib/phase-plan";
 import { firstNum, topOfRange, twoForTwo } from "@/lib/progression";
 
 /** One 4-week block of a saved plan. */
@@ -268,6 +273,8 @@ export type DraftRow = Prescribed & {
   aim: Aim | null;
   /** nothing about the row changed, so last week's set-by-set targets still fit */
   keepSetPlan: boolean;
+  /** the last set is a rep test: the block's last week, on a main lift being progressed */
+  rep_test?: boolean;
   suggestion: string | null;
 };
 export type DraftSess = { /** last week's session it carries on */ from: string | null; rows: DraftRow[] };
@@ -320,14 +327,24 @@ function noteFor(row: PlanRow, index: number, src: SrcEx | null, now: Planned, f
  * A week's sessions and exercises from the plan. `source` is last week, its
  * sessions in the order the new week will have them.
  */
+/** The phases whose last week ends on a rep test: the ones built on a load that steps up. */
+const TESTED = new Set(["muscular endurance", "hypertrophy", "strength"]);
+export const REP_TEST_NOTE = "Rep test on the last set: this is the phase's last week, and the phase review and the next phase's loads read from its best set. Untick it to leave it out.";
+/** A block's last week tests the main lifts it is progressing. */
+export function repTestDue(phase: Pick<SavedPhase, "phaseType" | "toWeek">, weekNumber: number, row: Pick<PlanRow, "aim" | "pattern">, pattern: string | null | undefined, reps: string | null) {
+  return weekNumber === phase.toWeek && TESTED.has(phaseTypeOf(phase.phaseType).toLowerCase()) && row.aim === "progress" && isMain(pattern ?? row.pattern) && !TIMED.test(reps ?? "") && topOfRange(reps) != null;
+}
+
 export function draftFromPlan(phase: SavedPhase, weekNumber: number, source: SrcSess[], facts: LastWeekFacts): PlanDraft {
   const index = Math.min(Math.max(weekNumber - phase.fromWeek, 0), 3);
   const fromPlan = index === 0;
   const pair = pairWithPlan(source, phase.sessions);
   const notes: string[] = [];
+  const withTest = (note: string | null, test: boolean) => [note, test ? REP_TEST_NOTE : null].filter(Boolean).join(" ") || null;
 
   const followed = (row: PlanRow, src: SrcEx | null): DraftRow => {
     const now = planned(row, index, src);
+    const test = repTestDue(phase, weekNumber, row, src?.pattern, now.reps);
     return {
       from: src?.id ?? null,
       exercise_name: src?.exercise_name ?? row.exercise.trim(),
@@ -336,7 +353,8 @@ export function draftFromPlan(phase: SavedPhase, weekNumber: number, source: Src
       planned: true,
       aim: row.aim,
       keepSetPlan: !!src && sameLoad(src, now),
-      suggestion: noteFor(row, index, src, now, facts),
+      rep_test: test,
+      suggestion: withTest(noteFor(row, index, src, now, facts), test),
     };
   };
 
@@ -364,12 +382,14 @@ export function draftFromPlan(phase: SavedPhase, weekNumber: number, source: Src
         if (f) {
           // Another exercise in the plan row's place: its sets, reps and rest, last week's load
           const now = planned(f.row, index, e);
+          const test = repTestDue(phase, weekNumber, f.row, e.pattern, now.reps);
           return {
             from: e.id, exercise_name: e.exercise_name, pattern: e.pattern,
             prescribed_sets: now.sets, prescribed_reps: now.reps, prescribed_weight: e.prescribed_weight, prescribed_rest: now.rest,
             planned: true, aim: f.row.aim,
             keepSetPlan: (e.prescribed_sets ?? null) === (now.sets ?? null) && norm(e.prescribed_reps) === norm(now.reps),
-            suggestion: `The plan has ${f.row.exercise.trim()} here. Kept ${e.exercise_name.trim()} with the plan's sets, reps and rest, and last week's load. Change the plan if the swap stays.`,
+            rep_test: test,
+            suggestion: withTest(`The plan has ${f.row.exercise.trim()} here. Kept ${e.exercise_name.trim()} with the plan's sets, reps and rest, and last week's load. Change the plan if the swap stays.`, test),
           };
         }
         return {

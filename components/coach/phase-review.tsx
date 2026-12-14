@@ -36,7 +36,7 @@ import { inOrder, phaseAt, planGap, planView, type PlanRecord } from "@/lib/plan
 import { niceDate } from "@/lib/dates";
 import { KIND_NAME, type LifeEvent } from "@/lib/life-events";
 import { Card } from "@/components/ui";
-import { PeriodRows } from "@/components/coach/phase-table";
+import PhaseAnalysisTable from "@/components/coach/phase-analysis";
 import ReviewChecklist from "@/components/coach/review-checklist";
 import ReviewHealth, { type HealthItem } from "@/components/coach/review-health";
 import ProfileReviewCard from "@/components/coach/profile-review";
@@ -485,16 +485,16 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         />
         <p className="text-xs text-muted">Sessions with at least one set logged. The three scores are the client&apos;s check-in answers, out of 5.</p>
         <div>
-          <Label>Each exercise: first logged week against the last</Label>
-          {tr.period?.rows.length ? (
-            <div className="-mx-3 mt-1">
-              <PeriodRows p={tr.period} unit={unit} />
+          <Label>Each exercise: the phase against its own plan</Label>
+          {tr.analysis?.rows.length ? (
+            <div className="mt-1.5">
+              <PhaseAnalysisTable a={tr.analysis} unit={unit} />
             </div>
           ) : (
-            <p className="mt-1 text-sm text-muted">No sets logged in this phase.</p>
+            <p className="mt-1 text-sm text-muted">No exercises in this phase.</p>
           )}
         </div>
-        <More href={`${base}&view=overview#phases`}>Earlier phases, and other zooms</More>
+        <More href={`${base}&view=overview#phases`}>Earlier phases, week by week</More>
       </Step>
 
       <Step n={3} ai={aiStep("weight_nutrition")} title="Weight and nutrition" aside={wt.change != null ? `${sign(wt.change)} ${unit}` : undefined}>

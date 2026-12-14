@@ -81,7 +81,7 @@ Coach → client → Profile → **Phase review** (replaces "4-week review").
 | Step | What you see | What you decide |
 |---|---|---|
 | 1. Consistency | How much of the plan was done over the closed weeks of the phase: strength sessions, cardio, mobility, check-ins, food logging and weigh-ins, each rated Consistent (85% or more), Partly (60% or more) or Not consistent, with the weeks that fell short. | Nothing to save; it tells you how far to trust the numbers in the steps after it. |
-| 2. Training | This phase's table: each exercise's first and last logged week (est. 1RM, volume, best set), and from the second review on, the goal you set and whether it was met. Sessions done. | Nothing to save; it feeds step 10. |
+| 2. Training | Each exercise against the phase's own plan (changed 14 December, see "Changed 14 December: how a phase is read"): a mark for every week against what that week prescribed, sets done of planned, volume against the plan done in full, and the phase's best est. 1RM against the last phase of the same kind. A row opens to show each week's plan and logs. Sessions done. | Nothing to save; it feeds step 10. |
 | 3. Weight and nutrition | Weekly average weight across the phase against the weight goal's pace. Calories and protein logged against targets, and days logged. | Nutrition phase for the next 4 weeks; new targets if they change. |
 | 4. Goals | Each live goal with its verdict (on track, behind, reached). | Keep, met, replaced or dropped; add a new one. |
 | 5. Challenges | Each open challenge with the check-in trend. | Trend or resolved. |
@@ -577,6 +577,76 @@ client before the next begins.
     says which weeks.
   - Shown as typed, on purpose: the coach's week review, the client's
     session logger and history, and what the AI reads.
+
+## Changed 14 December: how a phase is read
+
+Not live yet: built and checked on 14 December, not pushed.
+
+The first version of step 2 put each exercise's first logged week next to its
+last. That reads the template, not the client: the templates bring the reps
+down and the load up from Week 1 to Week 4 on purpose (Hypertrophy 3 × 10-12
+to 5 × 6-8, Strength 3 × 4-6 to 4 × 1-3), so volume "falls" and load "rises"
+in every phase done exactly as written. Step 2 now asks three questions of
+each exercise instead (the rules are in `lib/phase-analysis.ts`):
+
+1. **Was it done as written?** Each week's logs against that week's own
+   prescription, one mark a week:
+   - **On plan**: every planned set logged, at the written load or more, reps
+     in the range or above it.
+   - **Ahead**: on plan, and heavier than written or every set at the top of
+     the range.
+   - **Just short**: every set logged at the written load, with a set or more
+     under the range (11, 10, 9 against 10 to 12). On real logs this is the
+     most common mark: loads are set at the edge of what the client can do.
+   - **Behind**: a set missing, a lighter load, or no set in the range (the
+     weekly draft's "missed reps" rule).
+   - **Not done**: nothing logged in a week that has finished. A week still
+     running is marked on what is logged so far and left out of the totals.
+   Only the planned sets are marked. Where the load isn't a figure
+   (Bodyweight, RPE 8) only sets and reps count.
+2. **Is the client better than before?** The phase's best est. 1RM against
+   the best of the last phase **of the same kind**, on the same machine:
+   Hypertrophy against Hypertrophy, Strength against Strength. Across kinds
+   the estimates don't compare (sets of 10 and sets of 3 give different
+   figures), so a Hypertrophy phase after a Strength phase would always look
+   like a drop. With no earlier phase of the kind, this phase's own first
+   week stands in and is marked with a star: an easy week, so the change reads
+   high. Within 3% counts as held: one rep more or less on the best set moves
+   the estimate by 2.4 to 3%.
+3. **Did the phase do its own job?**
+   - **Strength**: the est. 1RM, taken from sets of 6 reps or fewer when
+     there are any.
+   - **Hypertrophy**: the work, as sets done of sets planned by movement.
+     Four weeks of lifting can't show muscle growth, so the check is that the
+     work was done and est. 1RM held or rose; growth is read from body weight
+     and measurements over several phases.
+   - **Muscular endurance**: the reps done at the written load. No est. 1RM:
+     its sets run past 12 reps.
+
+**Volume** is what was lifted against the plan done in full (every planned set
+at the top of its rep range, at the written load: the plan grid's own rule).
+85 to 100% is a phase done.
+
+**Rep test.** A draft built from a saved phase plan ticks "Rep test (last
+set)" by itself on the block's last week, on the main lifts being progressed,
+so the phase ends on a tested set. Not on maintained rows, timed work, or in
+Power, Rehab or Maintenance phases. It is a tick in the week: untick it to
+leave it out. A week drafted without a saved plan never gets it.
+
+**The next phase's base.** The plan grid's "last phase" est. 1RM is now the
+same figure the review shows (one shared rule), so after a Strength phase it
+comes from sets of 6 reps or fewer.
+
+**The AI** gets the same figures with its phase review, and a standing rule
+not to judge a phase by its first week against its last.
+
+Left as it was: the "By phase" table and the other zooms on Progress still
+show first logged week against last. They cover any stretch of weeks, not one
+phase with its plan.
+
+Open: in a Muscular endurance phase a rep test gives sets above 12 reps, which
+the est. 1RM doesn't read, so the next phase's base still comes from the 10 to
+12 rep weeks.
 
 ## Still an assumption
 

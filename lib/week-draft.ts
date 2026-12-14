@@ -94,6 +94,8 @@ type DraftedRow = {
   exercise_name: string; pattern: string | null;
   prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null;
   keepSetPlan: boolean; suggestion: string | null;
+  /** from the phase plan: the last set is a rep test (lib/plan-week.ts) */
+  rep_test?: boolean;
 };
 
 /**
@@ -282,6 +284,8 @@ export async function draftNextWeek(sb: SB, weekId: string, opts: { into?: { id:
         // Set-by-set targets carry over unless the sets, reps or (with a plan) the load change
         set_plan: e?.set_plan && r.keepSetPlan ? e.set_plan : null,
         warmup_sets: e?.warmup_sets ?? [], superset: e?.superset ?? null,
+        // never carried from last week: the plan ticks it on a block's last week only
+        rep_test: !!r.rep_test,
         coach_suggestion: r.suggestion,
         progressed_fields: progressedFields(e ?? undefined, next),
       };

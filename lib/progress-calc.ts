@@ -11,7 +11,7 @@ import { exerciseKey, toUnit, type Unit } from "@/lib/units";
 
 export { exerciseKey, toUnit };
 export type { Unit };
-export type PEx = { id: string; pattern: string | null; exercise_name: string; order_index: number; prescribed_weight?: string | null; added_by_client?: boolean; prescribed_sets?: number | null; set_plan?: unknown[] | null };
+export type PEx = { id: string; pattern: string | null; exercise_name: string; order_index: number; prescribed_weight?: string | null; added_by_client?: boolean; prescribed_sets?: number | null; prescribed_reps?: string | null; rep_test?: boolean | null; set_plan?: unknown[] | null };
 export type PSession = { id: string; label: string; order_index: number; exercise_prescriptions: PEx[] };
 export type PCardio = { id: string; mode: string; duration: string | null; order_index: number; intensity?: string | null };
 export type PWeek = {
@@ -34,6 +34,7 @@ export type PSet = {
   weight_unit: Unit;
   duration_seconds: number | null;
   session_date: string;
+  set_number?: number | null;
   /** weighted pull-ups: the body weight counted into weight_logged, in weight_unit */
   bodyweight?: number;
 };
@@ -72,6 +73,25 @@ export function setVolume(s: PSet) {
 }
 export function epley(weight: number, reps: number) {
   return reps === 1 ? weight : weight * (1 + reps / 30);
+}
+/** An est. 1RM is read from sets of this many reps or fewer. */
+export const E1RM_MAX_REPS = 12;
+/** In a Strength phase, from sets of this many or fewer when there are any: Epley reads high from longer sets. */
+export const STRENGTH_MAX_REPS = 6;
+/**
+ * The best est. 1RM of a group of sets, and the set it came from. One rule
+ * for the phase review and for the base of the next phase's loads
+ * (lib/phase-analysis.ts, lib/phase-plan.ts), so both show the same figure.
+ */
+export function bestE1rm<T extends { weight: number; reps: number }>(sets: T[], strength: boolean): { e1rm: number; set: T } | null {
+  const ok = sets.filter((s) => s.weight > 0 && s.reps >= 1 && s.reps <= E1RM_MAX_REPS);
+  const heavy = strength ? ok.filter((s) => s.reps <= STRENGTH_MAX_REPS) : [];
+  let best: { e1rm: number; set: T } | null = null;
+  for (const s of heavy.length ? heavy : ok) {
+    const e = epley(s.weight, s.reps);
+    if (!best || e > best.e1rm) best = { e1rm: e, set: s };
+  }
+  return best;
 }
 
 function sorted(weeks: PWeek[]) {

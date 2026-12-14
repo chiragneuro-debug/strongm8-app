@@ -4,7 +4,7 @@
 // Pure: no database access.
 
 import { addDays, weekOpen, weeklyWeights, type PCardioLog, type ProgressData, type PWeek } from "@/lib/progress-calc";
-import { phaseTable, type Period } from "@/lib/phase-table";
+import { phaseAnalysis, type PhaseAnalysis } from "@/lib/phase-analysis";
 import { liveWeightGoal, type Goal } from "@/lib/goals";
 import type { AssessmentRow } from "@/lib/progress-data";
 import { VERDICT_LABEL, type GoalView } from "@/lib/goals";
@@ -212,8 +212,8 @@ export function consistencyStep(d: ProgressData, span: Span, today: string): Con
 // 1. Training
 // ---------------------------------------------------------------------------
 export type TrainingStep = {
-  /** this phase's table: each exercise's first logged week against its last */
-  period: Period | null;
+  /** each exercise against the phase's own plan and the last phase of the same kind (lib/phase-analysis.ts) */
+  analysis: PhaseAnalysis | null;
   weeks: { week: number; done: number; of: number; open: boolean; performance: number | null; sleep: number | null; energy: number | null }[];
   /** sessions done of planned, over the weeks that have finished */
   done: number;
@@ -236,7 +236,7 @@ export function trainingStep(d: ProgressData, span: Span, today: string): Traini
   });
   const counted = weeks.some((w) => !w.open) ? weeks.filter((w) => !w.open) : weeks;
   return {
-    period: phaseTable(d, "phase", today, { title: span.title, from: span.fromWeek, to: span.toWeek })[0] ?? null,
+    analysis: phaseAnalysis(d, span, today),
     weeks,
     done: counted.reduce((a, w) => a + w.done, 0),
     of: counted.reduce((a, w) => a + w.of, 0),

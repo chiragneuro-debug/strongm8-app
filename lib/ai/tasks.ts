@@ -3,6 +3,7 @@ import type { Admin } from "@/lib/supabase/admin";
 import { AI_MODEL_LIGHT, arr, nullableInt, nullableStr, obj, oneOf, runJson, str, submitBatchJson, type JsonSchema } from "./claude";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { buildContext, istWhen, type ContextOpts } from "./context";
+import { phaseFiguresText } from "./phase-figures";
 import { SYSTEM } from "./rules";
 import { syncCallNotes } from "@/lib/call-notes";
 import { asQuestions, newQuestionId, type CheckinQuestion } from "@/lib/checkin";
@@ -417,12 +418,14 @@ export async function draftProfileReview(
   const what = phase
     ? `It's time for this client's phase review: ${phase.title} (${phase.fromWeek === phase.toWeek ? `week ${phase.toWeek}` : `weeks ${phase.fromWeek} to ${phase.toWeek}`}) has just finished.`
     : `Chirag has asked for a review of this client's last 4 weeks. Their current phase may not be finished yet.`;
+  // The review page's own Training figures, so the draft reads the phase the same way
+  const figures = phase ? await phaseFiguresText(admin, clientId, phase) : null;
   return runDraft<ProfileReview>(
     admin,
     // The phase's last week is saved with the draft, so each phase gets one automatic review
     { client_id: clientId, kind: "profile", week_id: phase?.lastWeekId ?? null },
     { weeksBack: 4, focusWeekId: phase?.lastWeekId },
-    `${what} Chirag does this review on his own, step by step: consistency, training, weight and nutrition, goals, challenges, cardio, mobility, tests, health, then the plan for the next phase, then the targets and a short note for the client. Score each current block target against the data, summarise the phase for Chirag, give your suggestion for each step, say whether to continue this phase type or switch and which exercises you would hold on Maintain, propose the targets for the next 4 weeks, and draft the phase note. You only suggest: Chirag sets the plan himself.`,
+    `${what} Chirag does this review on his own, step by step: consistency, training, weight and nutrition, goals, challenges, cardio, mobility, tests, health, then the plan for the next phase, then the targets and a short note for the client. Score each current block target against the data, summarise the phase for Chirag, give your suggestion for each step, say whether to continue this phase type or switch and which exercises you would hold on Maintain, propose the targets for the next 4 weeks, and draft the phase note. You only suggest: Chirag sets the plan himself.${figures ? `\n\n${figures}` : ""}`,
     PROFILE_SCHEMA,
     { model: AI_MODEL_LIGHT, ...run }
   );
