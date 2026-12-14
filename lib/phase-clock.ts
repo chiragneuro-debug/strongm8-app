@@ -5,7 +5,8 @@
 //
 //  - A phase's last week is its Week 4, or the week before a new phase starts
 //    (the label changed), however many weeks it ran.
-//  - That week is closed once the client marks it finished, or at the 12:00
+//  - That week is closed once the client marks it finished (or sends their
+//    check-in, migration 0056), or at the 12:00
 //    cut-off on the day the next week starts (see clockDay).
 //  - Only phases that close on or after PHASE_CLOCK_FROM count. Earlier ones
 //    belonged to the old 4-week review, so nobody is overdue on day one.

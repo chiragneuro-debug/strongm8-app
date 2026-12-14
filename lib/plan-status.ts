@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export type PlanRow = {
   client: { id: string; name: string; current_week: number | null; signedIn: boolean };
-  /** completedAt: when the client marked the week finished ("I'm done with this week") */
+  /** completedAt: when the client marked the week finished ("I'm done with this week", or their check-in: migration 0056) */
   live: { id: string; week_number: number; start_date: string | null; completedAt: string | null } | null;
   /** The live week before it (last week, once a new one has started) */
   prev: { week_number: number; completedAt: string | null } | null;
