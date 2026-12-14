@@ -59,6 +59,8 @@ export default async function StartPage() {
   const STAGES = v2 ? STAGES_V2 : STAGES_V1;
   const stageIx = STAGES.findIndex((s) => s.keys.includes(client.status));
   const currency = (c?.currency as string) || "INR";
+  // About you shows until their answers are saved, whatever the status (a status set by hand mustn't hide it)
+  const needsAboutYou = !!o.fee_paid_at && !o.registration_at && ["waitlisted", "onboarded", "pre_assessment", "in_assessment"].includes(client.status);
 
   let fee: { label: string; inr: string } | null = null;
   if (!o.fee_paid_at) {
@@ -109,7 +111,7 @@ export default async function StartPage() {
             </Card>
           </>
         )}
-        {client.status === "waitlisted" && o.fee_paid_at && !o.registration_at && (
+        {needsAboutYou && (
           <>
             <Done>Onboarding fee paid. Thank you!</Done>
             <Card>
@@ -125,7 +127,7 @@ export default async function StartPage() {
         )}
 
         {/* 2–4. One checklist from registration to the assessment call */}
-        {["onboarded", "pre_assessment", "in_assessment"].includes(client.status) && (
+        {!needsAboutYou && ["onboarded", "pre_assessment", "in_assessment"].includes(client.status) && (
           <Steps clientId={client.id} status={client.status} o={o} today={today} timeZone={client.timezone} />
         )}
 

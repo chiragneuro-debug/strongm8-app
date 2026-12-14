@@ -107,8 +107,10 @@ export async function advance(admin: Admin, clientId: string) {
   const [{ data: c }, o] = await Promise.all([admin.from("clients").select("id, name, status, auth_user_id").eq("id", clientId).single(), getOnboarding(admin, clientId)]);
   if (!c) return;
   const first = (c.name as string).trim().split(/\s+/)[0];
-  if (c.status === "waitlisted" && o.fee_paid_at && o.registration_at) {
-    await admin.from("clients").update({ status: "onboarded" }).eq("id", clientId);
+  // Also when the status was set to Onboarded by hand before About you came in: they still need a suggested level
+  const late = c.status === "onboarded" && isV2(o) && !o.suggested_level && !o.level_confirmed_at;
+  if ((c.status === "waitlisted" || late) && o.fee_paid_at && o.registration_at) {
+    if (c.status === "waitlisted") await admin.from("clients").update({ status: "onboarded" }).eq("id", clientId);
     if (isV2(o)) {
       const s = suggestLevel((o.registration ?? {}) as Record<string, string>);
       await admin.from("onboarding").update({ suggested_level: s.level, suggested_level_why: s.why, updated_at: new Date().toISOString() }).eq("client_id", clientId);

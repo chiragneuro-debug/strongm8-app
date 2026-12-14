@@ -91,7 +91,7 @@ async function StepsV2({ clientId, status, o, today, timeZone }: { clientId: str
       <Card>
         <SectionTitle>Your steps</SectionTitle>
         <ol className="divide-y divide-line">
-          <Row done title="Onboarding fee and About you" />
+          <Row done={!!o.fee_paid_at && !!o.registration_at} title="Onboarding fee and About you" />
           <Row done={levelDone} now={!levelDone} title="Chirag checks your level" sub={levelDone ? undefined : "Usually within a day. It decides which fitness tests you get."} />
           {tasks.map((t) => (
             <Row
@@ -183,7 +183,7 @@ async function StepsV1({ clientId, status, o, today, timeZone }: { clientId: str
       <Card>
         <SectionTitle>Your steps</SectionTitle>
         <ol className="divide-y divide-line">
-          <Row done title="Onboarding fee and About you" />
+          <Row done={!!o.fee_paid_at && !!o.registration_at} title="Onboarding fee and About you" />
           <Row
             done={status !== "onboarded"}
             now={status === "onboarded"}
