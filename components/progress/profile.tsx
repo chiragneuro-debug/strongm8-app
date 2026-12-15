@@ -317,21 +317,24 @@ export function TestsCard({ client, assessments, coach = false, skip = [], bare 
   const today = new Date().toISOString().slice(0, 10);
   const sex: Sex = client.sex === "male" || client.sex === "female" ? client.sex : (client.sex ?? "").toLowerCase().startsWith("m") ? "male" : (client.sex ?? "").toLowerCase().startsWith("f") ? "female" : null;
   const age = ageOn(client.date_of_birth, today);
-  const latestFor = (test: string) => {
+  const latestFor = (test: string, from: AssessmentRow) => {
     for (const a of [...assessments].reverse()) {
-      if (a === baseline) break;
+      if (a === from) break;
       const r = a.assessment_results.find((x) => x.test_name === test && (x.value ?? "").trim());
       if (r) return { a, r };
     }
     return null;
   };
   const rated = (x: Result, on: string | null) => rateResult(x.test_name, x.value, x.value_numeric, x.unit, ageOn(client.date_of_birth, on ?? today), sex);
-  const rows = baseline.assessment_results
-    .filter((r) => (r.value ?? "").trim() && !skip.includes(r.section))
-    .sort((a, b) => a.order_index - b.order_index)
-    .map((r) => {
-      const l = latestFor(r.test_name);
-      const rBase = rated(r, r.tested_on ?? baseline.data_entry_date);
+  // Each test's first result, wherever it is: a blood test or scan first sent after Assessment #1 still shows
+  const firsts = new Map<string, { a: AssessmentRow; r: Result }>();
+  for (const a of assessments)
+    for (const r of [...a.assessment_results].sort((x, y) => x.order_index - y.order_index))
+      if ((r.value ?? "").trim() && !skip.includes(r.section) && !firsts.has(r.test_name)) firsts.set(r.test_name, { a, r });
+  const rows = Array.from(firsts.values())
+    .map(({ a: base, r }) => {
+      const l = latestFor(r.test_name, base);
+      const rBase = rated(r, r.tested_on ?? base.data_entry_date);
       const rNow = l ? rated(l.r, l.r.tested_on ?? l.a.data_entry_date) : null;
       // Blood results are rated for the coach only: a label like "diabetes range" needs a conversation, not a badge.
       const shown = !coach && r.section === "Bloods" ? null : rNow ?? rBase;

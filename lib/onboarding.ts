@@ -59,6 +59,9 @@ export function labsOpen(status: string, o: Pick<Onboarding, "pathway" | "labs_a
   return isV2(o) && !o.labs_at && ["in_assessment", "post_assessment", "active"].includes(status);
 }
 
+/** After onboarding: clients can send a new blood test or DEXA report whenever they get one (/progress/labs). */
+export const LATER_LABS_STATUSES = ["in_assessment", "post_assessment", "active", "paused"];
+
 export async function getOnboarding(admin: Admin, clientId: string): Promise<Onboarding> {
   const { data } = await admin.from("onboarding").select("*").eq("client_id", clientId).maybeSingle();
   if (data) return data as Onboarding;

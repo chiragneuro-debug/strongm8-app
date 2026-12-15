@@ -7,23 +7,26 @@
 import { revalidatePath } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { advance, ASSESSMENTS_EDITABLE, ASSESSMENTS_OPEN, getOnboarding, isV2, labsOpen, type FoodDay } from "@/lib/onboarding";
+import { advance, ASSESSMENTS_EDITABLE, ASSESSMENTS_OPEN, getOnboarding, isV2, LATER_LABS_STATUSES, labsOpen, type FoodDay } from "@/lib/onboarding";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { readFoodLog, readLabReport, readWorkoutLog, type FoodReading, type LabReading, type WorkoutReading } from "@/lib/ai/extract";
 import { aiConfigured } from "@/lib/ai/claude";
 import { parqProblem } from "@/lib/parq-check";
-import { missingTests, testsFor } from "@/lib/tests-catalog";
+import { LAB_TESTS, missingTests, testsFor } from "@/lib/tests-catalog";
 import { attempt } from "@/lib/action-result";
 
 const ASSESSMENT_STAGES_PAST = ["post_assessment", "active"];
 
-async function me(opts: { labs?: boolean } = {}) {
+async function me(opts: { labs?: boolean; later?: boolean } = {}) {
   const viewer = await getViewer();
   if (!viewer || viewer.role !== "client") throw new Error("Please sign in again.");
   const admin = createAdminClient();
   if (!admin) throw new Error("Something isn't set up on the server. Please message Chirag.");
   const { data: c } = await admin.from("clients").select("id, name, status").eq("id", viewer.client.id).single();
-  const open = ASSESSMENTS_EDITABLE.includes(c?.status as string) || (opts.labs && labsOpen(c?.status as string, await getOnboarding(admin as Admin, viewer.client.id)));
+  const open =
+    ASSESSMENTS_EDITABLE.includes(c?.status as string) ||
+    (opts.later && LATER_LABS_STATUSES.includes(c?.status as string)) ||
+    (opts.labs && labsOpen(c?.status as string, await getOnboarding(admin as Admin, viewer.client.id)));
   if (!open)
     throw new Error(
       ASSESSMENT_STAGES_PAST.includes(c?.status as string)
@@ -128,7 +131,7 @@ async function submitTestsRun(input: { testedOn: string; results: Result[] }) {
 }
 
 async function readLabFileRun(mediaId: string): Promise<LabReading> {
-  const { admin, client } = await me({ labs: true });
+  const { admin, client } = await me({ labs: true, later: true });
   if (!aiConfigured()) throw new Error("Reading files isn't switched on. Please type the values in.");
   return readLabReport(admin, client.id, mediaId);
 }
@@ -150,6 +153,54 @@ async function submitLabsRun(input: { results: Result[]; files: string[]; skippe
   if (!ASSESSMENTS_OPEN.includes(client.status)) await tellCoach(admin, client.id, `${client.name} sent their bloods and DEXA`, "Saved with Assessment #1: see the Profile tab.");
   await advance(admin, client.id);
   revalidatePath("/start");
+}
+
+/**
+ * A blood test or DEXA report sent any time after onboarding: saved as its own
+ * assessment dated by the report, so the profile compares it with the first.
+ * Bloods and scans alone don't count as a fitness retest (is_full_fitness false).
+ */
+async function submitLaterLabsRun(input: { testedOn: string; results: Result[]; files: string[]; note: string }) {
+  const { admin, client } = await me({ later: true });
+  // A day's slack: the server runs on UTC, clients are often ahead (IST)
+  const today = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn) || input.testedOn > today) throw new Error("Pick the date on the report.");
+  const labNames = new Set(LAB_TESTS.map((t) => t.name));
+  const results = input.results.filter((r) => labNames.has(r.name) && r.value.trim());
+  const note = input.note.trim().slice(0, 2000);
+  if (!results.length && !input.files.length) throw new Error("Upload a report or type in at least one value first.");
+
+  let number: number | null = null;
+  if (results.length) {
+    const { data: last } = await admin.from("assessments").select("number").eq("client_id", client.id).order("number", { ascending: false }).limit(1).maybeSingle();
+    number = ((last?.number as number | undefined) ?? 0) + 1;
+    const { data: a, error } = await admin
+      .from("assessments")
+      .insert({ client_id: client.id, number, data_entry_date: input.testedOn, is_full_fitness: false, submitted_by: "client", notes: ["Blood test / DEXA report sent by the client", note].filter(Boolean).join(". ") })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    const rows = results.map((r, i) => ({
+      assessment_id: a.id, section: r.section, test_name: r.name, value: r.value.trim().slice(0, 200), value_numeric: num(r.value), unit: r.unit,
+      tested_on: r.tested_on && /^\d{4}-\d{2}-\d{2}$/.test(r.tested_on) && r.tested_on <= today ? r.tested_on : input.testedOn, order_index: i,
+    }));
+    const { error: e2 } = await admin.from("assessment_results").insert(rows);
+    if (e2) {
+      await admin.from("assessments").delete().eq("id", a.id);
+      throw new Error(e2.message);
+    }
+  }
+  const what = [results.length && `${results.length} value${results.length === 1 ? "" : "s"} (Assessment #${number})`, input.files.length && `${input.files.length} file${input.files.length === 1 ? "" : "s"}`].filter(Boolean).join(", ");
+  for (const uid of await coachUserIds(admin)) {
+    await notifyUser(admin, uid, "messages", {
+      title: `${client.name} sent a blood test / DEXA report`,
+      body: `${what}. Report files: Profile → Onboarding.${note ? ` Note: ${note.slice(0, 200)}` : ""}`,
+      url: `/coach/clients/${client.id}?tab=profile&view=onboarding`,
+      tag: `labs-${client.id}`,
+    }).catch(() => {});
+  }
+  revalidatePath("/progress/profile");
+  return { number };
 }
 
 // ---------------------------------------------------------------------------
@@ -220,6 +271,9 @@ export async function readLabFile(...a: Parameters<typeof readLabFileRun>) {
 }
 export async function submitLabs(...a: Parameters<typeof submitLabsRun>) {
   return attempt(() => submitLabsRun(...a));
+}
+export async function submitLaterLabs(...a: Parameters<typeof submitLaterLabsRun>) {
+  return attempt(() => submitLaterLabsRun(...a));
 }
 export async function readFoodFile(...a: Parameters<typeof readFoodFileRun>) {
   return attempt(() => readFoodFileRun(...a));
