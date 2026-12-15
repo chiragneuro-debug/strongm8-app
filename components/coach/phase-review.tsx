@@ -7,7 +7,7 @@ import { goalViews } from "@/lib/goals";
 import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
 import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
 import { PHASE_LENGTH, clockDay } from "@/lib/phase-clock";
-import { lastFitnessTest, retestState, retestWhen, type Retest } from "@/lib/retest";
+import { missingText, retestRound, retestState, type Retest } from "@/lib/retest";
 import {
   CALL_LABEL,
   PARTLY,
@@ -144,13 +144,15 @@ function Suggestion({ call, why }: { call: Call; why: string }) {
 function retestLines(r: Retest | null, today: string): { aside: string; warn: boolean; text: string } {
   if (!r) return { aside: "No fitness tests yet", warn: false, text: "No fitness tests on record, so there is nothing to repeat yet." };
   const state = retestState(r, today);
-  const last = `Last fitness tests ${day(r.last)}.`;
-  if (state === "overdue") return { aside: "Retest overdue", warn: true, text: `${last} The retest was due by ${day(r.by)} and no new results are in. The client sees a reminder on Today until they enter them.` };
-  if (state === "this_week") return { aside: "Retest this week", warn: true, text: `${last} This is the retest week: the results should be in by ${day(r.by)}. The client has a reminder on Today.` };
+  const last = `Last full retest ${day(r.last)}.`;
+  const todo = r.missing?.length ? missingText(r.missing) : "";
+  const sofar = r.started ? `Part of it is in; still to do: ${todo}.` : `No new results are in yet${todo ? ` (needed: ${todo})` : ""}.`;
+  if (state === "overdue") return { aside: r.started ? "Retest part done" : "Retest overdue", warn: true, text: `${last} The retest was due by ${day(r.by)}. ${sofar} The client sees a reminder on Today until every part is in.` };
+  if (state === "this_week") return { aside: "Retest this week", warn: true, text: `${last} This is the retest week: the results should be in by ${day(r.by)}. ${sofar} The client has a reminder on Today.` };
   return {
     aside: r.week ? `Retest in week ${r.week}` : `Retest ${day(r.weekStart)}`,
     warn: false,
-    text: `${last} The next retest is ${r.week ? `in week ${r.week}, ` : ""}the week of ${day(r.weekStart)}: the last week of that phase, so the results are in for its review. The client is reminded from the week before.`,
+    text: `${last} The next retest is ${r.week ? `in week ${r.week}, ` : ""}the week of ${day(r.weekStart)}: the last week of that phase, so the results are in for its review.${r.labsDue ? " Bloods and DEXA are due with it." : ""} The client is reminded from the week before.`,
   };
 }
 
@@ -246,7 +248,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
   const cardioSaid = lastSaid("cardio_comment");
   const mobilitySaid = lastSaid("mobility_comment");
   const clockToday = clockDay(client.timezone);
-  const retest = phase ? retestWhen(phase.clock, lastFitnessTest(assessments), clockToday) : null;
+  const retest = phase ? retestRound(phase.clock, assessments, clockToday) : null;
   const rt = retestLines(retest, clockToday);
 
   // The grid's starting point: the structure of the phase just finished, with each exercise's figures

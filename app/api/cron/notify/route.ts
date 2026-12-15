@@ -14,7 +14,8 @@ import { collectBatches } from "@/lib/ai/batch";
 import { runPauses } from "@/lib/pause-server";
 import { allPhases } from "@/lib/phase-reviews";
 import { clockDay } from "@/lib/phase-clock";
-import { retestState, retestWhen } from "@/lib/retest";
+import { missingText, retestRound, retestState } from "@/lib/retest";
+import { retestAssessments } from "@/lib/retest-data";
 import { isCoachDayOff } from "@/lib/day-off";
 import { coachUserIds, emailConfigured, emailOf, hasPush, notifyUser, preview, sendEmail, settingsFor, logNotification } from "@/lib/notify";
 
@@ -264,31 +265,31 @@ export async function GET(req: Request) {
   //    in the morning once the retest week has started
   // -------------------------------------------------------------------------
   try {
-    const { data: tested } = await admin.from("assessment_retest_due").select("client_id, last_fitness_test, retest_due_on, clients!inner ( status, timezone, auth_user_id )");
-    const morning = ((tested ?? []) as unknown as { client_id: string; last_fitness_test: string | null; retest_due_on: string; clients: { status: string; timezone: string; auth_user_id: string | null } }[]).filter(
-      (r) => r.clients.auth_user_id && r.clients.status === "active" && r.last_fitness_test && localParts(r.clients.timezone || "Asia/Kolkata").hour === 9
-    );
-    // The phase clocks are only read in the hour someone could be due a push
+    const { data: people } = await admin.from("clients").select("id, timezone, auth_user_id").eq("status", "active").not("auth_user_id", "is", null);
+    const morning = ((people ?? []) as { id: string; timezone: string | null; auth_user_id: string }[]).filter((c) => localParts(c.timezone || "Asia/Kolkata").hour === 9);
+    // The phase clocks and tests are only read in the hour someone could be due a push
     const clocks = morning.length ? new Map((await allPhases(admin)).map((p) => [p.clientId, p.clock])) : null;
-    for (const r of morning) {
-      const clock = clocks!.get(r.client_id);
+    const tested = morning.length ? await retestAssessments(admin, morning.map((c) => c.id)) : null;
+    for (const c of morning) {
+      const clock = clocks!.get(c.id);
       if (!clock) continue;
-      const day = clockDay(r.clients.timezone);
-      const retest = retestWhen(clock, r.last_fitness_test, day);
+      const day = clockDay(c.timezone);
+      const retest = retestRound(clock, tested!.get(c.id) ?? [], day);
       const state = retest ? retestState(retest, day) : "later";
-      if (state !== "overdue" && state !== "this_week") continue;
+      if (!retest || (state !== "overdue" && state !== "this_week")) continue;
+      const part = retest.started && retest.missing?.length;
       await notifyUser(
         admin,
-        r.clients.auth_user_id!,
+        c.auth_user_id,
         "reminders",
         {
-          title: state === "this_week" ? "This is your fitness test week" : "Time to redo your fitness tests",
-          body: "Repeat your fitness tests and enter the results to see how far you've come.",
+          title: part ? "Finish your retest" : state === "this_week" ? "This is your fitness test week" : "Time to redo your fitness tests",
+          body: part ? `Thanks for the first results. Still to do: ${missingText(retest.missing!)}.` : "Repeat your fitness tests and enter the results to see how far you've come.",
           url: "/progress/retest",
           tag: "retest",
         },
-        // Keyed by the round of tests (the view's date), so nobody already reminded is reminded again
-        { once: `retest:${r.retest_due_on}` }
+        // Once per round, and once more after part of it is in
+        { once: `retest:${retest.by}${part ? ":part" : ""}` }
       );
     }
   } catch (e) {

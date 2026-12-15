@@ -2,6 +2,10 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { niceDate } from "@/lib/dates";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
+import { clockDay } from "@/lib/phase-clock";
+import { allPhases } from "@/lib/phase-reviews";
+import { missingText, retestRound, retestState } from "@/lib/retest";
+import { retestAssessments } from "@/lib/retest-data";
 
 // "Needs a push": rule-based signals for active clients, worked out fresh
 // each time the coach opens Today. No AI involved.
@@ -15,8 +19,8 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 
 export async function needsAPush(today = new Date().toISOString().slice(0, 10)): Promise<PushFlag[]> {
   const sb = createClient();
-  const { data: clients } = await sb.from("clients").select("id, name, start_date").eq("status", "active").eq("app_access", true);
-  const list = (clients ?? []) as { id: string; name: string; start_date: string | null }[];
+  const { data: clients } = await sb.from("clients").select("id, name, start_date, timezone").eq("status", "active").eq("app_access", true);
+  const list = (clients ?? []) as { id: string; name: string; start_date: string | null; timezone: string | null }[];
   if (!list.length) return [];
   const ids = list.map((c) => c.id);
   const since60 = new Date(Date.parse(today) - 60 * 86400000).toISOString();
@@ -25,7 +29,8 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
   const [feedback, bookings, retests, lastLogs, paidTill, subsRes] = await Promise.all([
     sb.from("weekly_feedback").select("client_id, submitted_at, performance, sleep, energy").in("client_id", ids).gte("submitted_at", since60).order("submitted_at"),
     sb.from("bookings").select("client_id, status, starts_at").in("client_id", ids).gte("starts_at", since21).order("starts_at"),
-    sb.from("assessment_retest_due").select("client_id, retest_due_on").in("client_id", ids),
+    // The retest (lib/retest.ts): the phase clock and every assessment
+    Promise.all([allPhases(sb).catch(() => []), retestAssessments(sb, ids).catch(() => new Map())]),
     Promise.all(
       list.map(async (c) => {
         const [s, w, n] = await Promise.all([
@@ -92,9 +97,12 @@ export async function needsAPush(today = new Date().toISOString().slice(0, 10)):
     if (paid?.paid_till && paid.paid_till <= new Date(Date.parse(today) - 14 * 86400000).toISOString().slice(0, 10) && subbed.has(c.id))
       signals.push(`Unpaid since ${niceDate(paid.paid_till)}: next week's plan on hold`);
     // 5. Retest overdue
-    const rt = ((retests.data ?? []) as { client_id: string; retest_due_on: string | null }[]).find((r) => r.client_id === c.id);
     const later: string[] = [];
-    if (rt?.retest_due_on && rt.retest_due_on < today) later.push(`Fitness retest due since ${niceDate(rt.retest_due_on)}`);
+    const clock = retests[0].find((p) => p.clientId === c.id)?.clock;
+    const clockToday = clockDay(c.timezone);
+    const rt = clock ? retestRound(clock, retests[1].get(c.id) ?? [], clockToday) : null;
+    if (rt && retestState(rt, clockToday) === "overdue")
+      later.push(`Fitness retest due since ${niceDate(rt.by)}${rt.started && rt.missing?.length ? `: part sent, still to do ${missingText(rt.missing)}` : ""}`);
 
     if (signals.length || later.length) out.push({ clientId: c.id, name: c.name, signals, later, quiet });
   }

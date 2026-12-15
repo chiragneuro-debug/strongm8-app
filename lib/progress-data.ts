@@ -8,7 +8,7 @@ import { fillBlankWeights } from "@/lib/blank-weight";
 import { countedSets } from "@/lib/logged-weight";
 import type { Goal } from "@/lib/goals";
 import { clockDay, phaseClock } from "@/lib/phase-clock";
-import { lastFitnessTest, retestWhen } from "@/lib/retest";
+import { retestRound } from "@/lib/retest";
 
 // Loads everything the progress and profile screens need for one client,
 // with the signed-in person's own access (a client only gets their own live
@@ -145,5 +145,5 @@ export const loadProgress = cache(async (clientId: string) => {
 /** When the fitness retest falls: Week 4 of every third phase (lib/retest.ts), from the live weeks and the test dates. */
 export function retestDue(assessments: AssessmentRow[], weeks: PWeek[], tz: string | null | undefined) {
   const today = clockDay(tz);
-  return retestWhen(phaseClock(weeks.map((w) => ({ ...w, status: "live" })), today), lastFitnessTest(assessments), today);
+  return retestRound(phaseClock(weeks.map((w) => ({ ...w, status: "live" })), today), assessments, today);
 }

@@ -8,13 +8,14 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 
-export async function submitRetest(input: { testedOn: string; results: { section: string; test_name: string; value: string; unit: string | null }[] }) {
+// A test they couldn't do comes as `note` with no value: it still counts towards the retest (lib/retest.ts).
+export async function submitRetest(input: { testedOn: string; results: { section: string; test_name: string; value: string; unit: string | null; note?: string }[] }) {
   const viewer = await getViewer();
   if (viewer?.role !== "client") throw new Error("Please sign in again.");
   const admin = createAdminClient();
   if (!admin) throw new Error("Not set up on the server yet.");
   const clientId = viewer.client.id;
-  const results = input.results.map((r) => ({ ...r, value: r.value.trim() })).filter((r) => r.value);
+  const results = input.results.map((r) => ({ ...r, value: r.value.trim(), note: r.value.trim() ? "" : (r.note ?? "").trim().slice(0, 500) })).filter((r) => r.value || r.note);
   if (!results.length) throw new Error("Enter at least one result.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.testedOn) || input.testedOn > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) throw new Error("Check the test date.");
 
@@ -29,7 +30,8 @@ export async function submitRetest(input: { testedOn: string; results: { section
 
   const { data: last } = await admin.from("assessments").select("number").eq("client_id", clientId).order("number", { ascending: false }).limit(1).maybeSingle();
   const number = (last?.number ?? 0) + 1;
-  const full = clean.some((r) => !["Bloods", "Body composition"].includes(r.section));
+  // Vitals alone (or bloods) aren't a fitness test
+  const full = clean.some((r) => r.value && !["Bloods", "Body composition", "Vitals"].includes(r.section));
   const { data: a, error } = await admin
     .from("assessments")
     .insert({ client_id: clientId, number, data_entry_date: input.testedOn, is_full_fitness: full, submitted_by: "client", notes: "Entered by the client in the app" })
@@ -41,14 +43,17 @@ export async function submitRetest(input: { testedOn: string; results: { section
     return m ? Number(m[0]) : null;
   };
   const { error: e2 } = await admin.from("assessment_results").insert(
-    clean.map((r, i) => ({ assessment_id: a.id, section: r.section, test_name: r.test_name, value: r.value, value_numeric: num(r.value), unit: r.unit, tested_on: input.testedOn, order_index: i }))
+    clean.map((r, i) => ({
+      assessment_id: a.id, section: r.section, test_name: r.test_name, value: r.value || null, value_numeric: r.value ? num(r.value) : null, unit: r.unit, tested_on: input.testedOn,
+      notes: r.note ? `Couldn't do it: ${r.note}` : null, order_index: i,
+    }))
   );
   if (e2) {
     await admin.from("assessments").delete().eq("id", a.id);
     throw new Error(e2.message);
   }
   for (const uid of await coachUserIds(admin)) {
-    await notifyUser(admin, uid, "messages", { title: viewer.client.name, body: `Entered retest results (Assessment #${number}, ${clean.length} tests)`, url: `/coach/clients/${clientId}?tab=athlete`, tag: `retest-${clientId}` }).catch(() => {});
+    await notifyUser(admin, uid, "messages", { title: viewer.client.name, body: `Entered retest results (Assessment #${number}, ${clean.filter((r) => r.value).length} tests${clean.some((r) => !r.value) ? `, ${clean.filter((r) => !r.value).length} couldn't do` : ""})`, url: `/coach/clients/${clientId}?tab=athlete`, tag: `retest-${clientId}` }).catch(() => {});
   }
   revalidatePath("/progress/profile");
   revalidatePath("/today");

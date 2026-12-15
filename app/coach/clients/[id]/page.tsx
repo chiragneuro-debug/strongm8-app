@@ -15,7 +15,8 @@ import { CoachProgressTab, CoachProfileTab } from "@/components/coach/progress-t
 import PhaseReview from "@/components/coach/phase-review";
 import { clockDay, phaseClock } from "@/lib/phase-clock";
 import { loadPlanPhase, weekOfPhase } from "@/lib/plan-week";
-import { retestState, retestWhen } from "@/lib/retest";
+import { missingText, retestRound, retestState } from "@/lib/retest";
+import { clientRetestAssessments } from "@/lib/retest-data";
 import CallPrepCard from "@/components/coach/call-prep";
 import WeekPicker from "@/components/progress/week-picker";
 import { niceDate, relDay } from "@/lib/dates";
@@ -57,7 +58,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const [client, { program, weeks }, { data: retest }, { data: consents }, { data: subs }] = await Promise.all([
     getCoachClient(params.id),
     getProgram(params.id),
-    sb.from("assessment_retest_due").select("last_fitness_test").eq("client_id", params.id).maybeSingle(),
+    clientRetestAssessments(sb, params.id).then((data) => ({ data })),
     sb.from("guardian_consents").select("guardian_name, guardian_email, relationship, method, note, version, consented_at").eq("client_id", params.id).order("consented_at", { ascending: false }).limit(5),
     sb.from("subscriptions").select(SUB_COLS).eq("client_id", params.id),
   ]);
@@ -78,7 +79,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
   const overdue = !!client.paid_till && client.paid_till < today;
   // Fitness retest: Week 4 of every third phase (lib/retest.ts). Flagged from its week until results are in.
   const clockToday = clockDay(client.timezone);
-  const retestOn = retestWhen(phaseClock(weeks, clockToday), (retest as { last_fitness_test: string | null } | null)?.last_fitness_test ?? null, clockToday);
+  const retestOn = retestRound(phaseClock(weeks, clockToday), retest ?? [], clockToday);
   const retestAt = retestOn && client.status === "active" ? retestState(retestOn, clockToday) : null;
   const retestFlag = retestAt === "overdue" || retestAt === "this_week";
 
@@ -126,6 +127,7 @@ export default async function CoachClientPage({ params, searchParams }: { params
               {retestAt === "overdue"
                 ? `Fitness retest overdue: it was due by ${niceDate(retestOn!.by, { weekday: false })}. Ask on your next call.`
                 : `Fitness retest this week: results due by ${niceDate(retestOn!.by, { weekday: false })}.`}
+              {retestOn!.started && retestOn!.missing?.length ? ` Part sent; still to do: ${missingText(retestOn!.missing)}.` : ""}
             </p>
           )}
         </div>

@@ -20,7 +20,7 @@ import ChallengesCard from "@/components/coach/challenges";
 import { goalOptions, goalViews, liveWeightGoal } from "@/lib/goals";
 import { CHALLENGE_COLS, type Challenge } from "@/lib/challenges";
 import { checklistRows } from "@/lib/review-steps";
-import { lastFitnessTest, retestState, retestWhen } from "@/lib/retest";
+import { missingText, retestRound, retestState } from "@/lib/retest";
 import PhaseTable from "@/components/coach/phase-table";
 import PinnedMilestonesCard from "@/components/coach/pinned-milestones";
 import { asZoom } from "@/lib/phase-table";
@@ -82,7 +82,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
   const lastLog = [...data.sets.map((s) => s.session_date), ...data.weights.map((w) => w.log_date), ...data.nutrition.map((n) => n.log_date)].sort().pop() ?? null;
   // The fitness retest: Week 4 of every third phase (lib/retest.ts)
   const clockToday = clockDay(client.timezone);
-  const retest = phase ? retestWhen(phase.clock, lastFitnessTest(assessments), clockToday) : null;
+  const retest = phase ? retestRound(phase.clock, assessments, clockToday) : null;
   const retestAt = retest ? retestState(retest, clockToday) : null;
 
   // Data checks
@@ -201,7 +201,8 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
               ["Last message from them", fmt(lastMsg?.created_at ?? null), false] as const,
               [
                 "Next fitness retest",
-                !retest ? "No fitness tests yet" : retestAt === "overdue" ? `Overdue since ${fmt(retest.by)}` : retestAt === "this_week" ? "This week" : `${retest.week ? `Week ${retest.week}, from ` : ""}${fmt(retest.weekStart)}`,
+                (!retest ? "No fitness tests yet" : retestAt === "overdue" ? `Overdue since ${fmt(retest.by)}` : retestAt === "this_week" ? "This week" : `${retest.week ? `Week ${retest.week}, from ` : ""}${fmt(retest.weekStart)}`) +
+                  (retest?.started && retest.missing?.length ? `: part sent, still to do ${missingText(retest.missing)}` : ""),
                 retestAt === "overdue",
               ] as const,
             ].map(([k, v, warn]) => (

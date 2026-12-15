@@ -1,6 +1,7 @@
 import "server-only";
 import { clockDay, phaseClock } from "@/lib/phase-clock";
-import { retestWhen } from "@/lib/retest";
+import { missingText, retestRound } from "@/lib/retest";
+import { clientRetestAssessments } from "@/lib/retest-data";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import type { Admin } from "@/lib/supabase/admin";
 import { formComments, videoExercise } from "@/lib/form-checks";
@@ -111,7 +112,7 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
     admin.from("nutrition_logs").select("log_date, calories, protein, carbs, fat, fiber").eq("client_id", clientId).gte("log_date", d(daysAgo(14))).order("log_date"),
     admin.from("messages").select("sender, body, created_at, media_upload_id, reply_to_media_id, about:media_uploads!reply_to_media_id ( caption, form_exercise )").eq("client_id", clientId).not("body", "is", null).gte("created_at", daysAgo(14)).order("created_at").limit(120),
     admin.from("coach_notes").select("id, kind, body, note_date, source, resolved_at").eq("client_id", clientId).order("note_date", { ascending: false }).limit(40),
-    admin.from("assessment_retest_due").select("last_fitness_test, retest_due_on").eq("client_id", clientId).maybeSingle(),
+    clientRetestAssessments(admin, clientId),
     admin.from("bookings").select("call_type, starts_at, status").eq("client_id", clientId).gte("starts_at", daysAgo(35)).order("starts_at"),
     opts.library ? admin.from("exercise_library").select("name, pattern, movement, library_tab").order("name") : Promise.resolve({ data: null }),
     draft?.template_id ? admin.from("templates").select("name, level, phase, days_per_week").eq("id", draft.template_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -318,7 +319,6 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
   push(fd.length ? fd.map((n) => `${n.log_date}: ${n.calories ?? "?"} kcal, P ${n.protein ?? "?"}, C ${n.carbs ?? "?"}, F ${n.fat ?? "?"}, fibre ${n.fiber ?? "?"}`).join("\n") : "None.");
 
   // --- Retest, calls
-  const rt = retest.data as { last_fitness_test: string | null; retest_due_on: string | null } | null;
   push("\n## Google Meet call notes (Gemini), newest first. Decisions Chirag made on a call take priority over your own suggestions.");
   const cn = (callNotes.data ?? []) as { call_title: string | null; call_at: string; body: string }[];
   if (cn.length) for (const n of cn) push(`### ${n.call_title ?? "Call"}, ${istDate(n.call_at)}\n${clean(n.body.slice(0, 6000))}`);
@@ -336,13 +336,14 @@ export async function buildContext(admin: Admin, clientId: string, opts: Context
 
   push("\n## Fitness retest (Week 4 of every third phase, about every 12 weeks)");
   const clockToday = clockDay(c.timezone);
-  const next = rt?.last_fitness_test ? retestWhen(phaseClock(weeks, clockToday), rt.last_fitness_test, clockToday) : null;
+  const next = retestRound(phaseClock(weeks, clockToday), retest, clockToday);
+  const todo = next?.missing?.length ? missingText(next.missing) : "";
   push(
     !next
       ? "No fitness tests recorded."
       : next.overdue
-        ? `Last full fitness test ${next.last}. The retest is overdue: it was due by ${next.by} and no new results are in.`
-        : `Last full fitness test ${next.last}. The retest is ${next.week ? `in week ${next.week}, ` : ""}the week starting ${next.weekStart} (results due by ${next.by}).`
+        ? `Last complete retest ${next.last}. The retest is overdue: it was due by ${next.by}. ${next.started ? `Part of it is in; still to do: ${todo}.` : "No new results are in."}`
+        : `Last complete retest ${next.last}. The retest is ${next.week ? `in week ${next.week}, ` : ""}the week starting ${next.weekStart} (results due by ${next.by})${next.labsDue ? ", with bloods and DEXA" : ""}.${next.started && todo ? ` Part is in; still to do: ${todo}.` : ""}`
   );
   const bk = (bookings.data ?? []) as { call_type: string; starts_at: string; status: string }[];
   push("\n## Calls (last 5 weeks and upcoming)");

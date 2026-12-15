@@ -1,7 +1,8 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
 import { clockDay, phaseClock, reviewDue, type ClockWeek, type Phase, type PhaseClock } from "@/lib/phase-clock";
-import { retestWhen, type Retest } from "@/lib/retest";
+import { retestRound, type Retest } from "@/lib/retest";
+import { clientRetestAssessments } from "@/lib/retest-data";
 
 // Where each client stands on the phase clock (lib/phase-clock.ts): which week
 // of which phase they are in, and whether a phase has closed with its review
@@ -76,11 +77,10 @@ export const phaseSpan = (p: { fromWeek: number; toWeek: number }) => (p.fromWee
  */
 export async function clientRetest(sb: Db, clientId: string, tz?: string | null): Promise<{ retest: Retest | null; day: string }> {
   const day = clockDay(tz);
-  const [weeks, last] = await Promise.all([
+  const [weeks, assessments] = await Promise.all([
     sb.from("weeks").select(`${WEEK_COLS}, programs!inner ( client_id, is_active )`).eq("programs.client_id", clientId).eq("programs.is_active", true).order("week_number"),
-    sb.from("assessment_retest_due").select("last_fitness_test").eq("client_id", clientId).maybeSingle(),
+    clientRetestAssessments(sb, clientId),
   ]);
-  const tested = (last.data as { last_fitness_test: string | null } | null)?.last_fitness_test ?? null;
-  if (weeks.error || !tested) return { retest: null, day };
-  return { retest: retestWhen(phaseClock((weeks.data ?? []) as unknown as ClockWeek[], day), tested, day), day };
+  if (weeks.error) return { retest: null, day };
+  return { retest: retestRound(phaseClock((weeks.data ?? []) as unknown as ClockWeek[], day), assessments, day), day };
 }
