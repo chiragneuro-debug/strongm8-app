@@ -730,7 +730,7 @@ function ExerciseLogger({
         </p>
       )}
       <FormLine ex={ex} compact={false} />
-      <div className="mt-1 flex flex-wrap gap-3 text-sm">
+      <div className="mt-1 flex flex-col items-start gap-1 text-sm">
         {ex.video_link && (
           <a href={ex.video_link} target="_blank" rel="noreferrer" className="font-medium text-navy underline underline-offset-2">
             Exercise demo

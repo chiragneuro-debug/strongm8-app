@@ -11,8 +11,8 @@ import * as tus from "tus-js-client";
 import { createClient } from "@/lib/supabase/client";
 
 const BUCKET = "client-media";
-import { MAX_UPLOAD_MB, MAX_VIDEO_SECONDS, VIDEO_LIMIT_TEXT, fmtDuration } from "@/lib/video-limits";
-export { MAX_UPLOAD_MB, MAX_VIDEO_SECONDS, VIDEO_LIMIT_TEXT, fmtDuration };
+import { MAX_UPLOAD_MB, MAX_VIDEO_SECONDS, VIDEO_LIMIT_TEXT, fmtDuration, fmtDurationShort } from "@/lib/video-limits";
+export { MAX_UPLOAD_MB, MAX_VIDEO_SECONDS, VIDEO_LIMIT_TEXT, fmtDuration, fmtDurationShort };
 
 /** A clear message when a video runs longer than the limit, else null. */
 export async function tooLong(file: File): Promise<string | null> {

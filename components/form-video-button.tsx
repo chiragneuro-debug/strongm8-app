@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { fmtDuration, MAX_VIDEO_SECONDS } from "@/lib/upload";
+import { fmtDurationShort, MAX_VIDEO_SECONDS } from "@/lib/upload";
 import VideoPicker, { type PickerExercise, type SetInfo } from "@/components/video-picker";
 
 // "Send a video" on an exercise: pick one or more clips (record, or several
@@ -34,10 +34,12 @@ export default function FormVideoButton({
 
   return (
     <>
-      <button onClick={() => (approvedWeek ? setAsking(true) : input.current?.click())} className={`font-medium ${highlight ? "text-amber" : "text-navy"}`}>
-        {highlight ? "● Record a video" : "Send a video"}
-      </button>
-      <span className="text-[11px] text-muted">Up to {fmtDuration(MAX_VIDEO_SECONDS)}</span>
+      <span>
+        <button onClick={() => (approvedWeek ? setAsking(true) : input.current?.click())} className={`font-medium ${highlight ? "text-amber" : "text-navy"}`}>
+          {highlight ? "● Record a video" : "Send a video"}
+        </button>{" "}
+        <span className="text-xs text-muted">(up to {fmtDurationShort(MAX_VIDEO_SECONDS)})</span>
+      </span>
       {asking && (
         <span role="alertdialog" aria-label="Form already approved" className="block w-full rounded-xl border border-done/30 bg-done-tint px-3 py-2.5 text-sm text-ink">
           Chirag has approved your form{approvedWeek?.week ? ` (Week ${approvedWeek.week})` : ""} and currently doesn&apos;t need to see a video for this exercise. Do you still

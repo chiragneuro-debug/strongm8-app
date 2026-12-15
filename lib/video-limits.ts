@@ -12,4 +12,9 @@ export function fmtDuration(secs: number) {
   return `${secs} seconds`;
 }
 
+/** 90 → "90s", 120 → "2 min": short form for tight spaces */
+export function fmtDurationShort(secs: number) {
+  return secs >= 60 && secs % 60 === 0 ? `${secs / 60} min` : `${secs}s`;
+}
+
 export const VIDEO_LIMIT_TEXT = `Videos can be up to ${fmtDuration(MAX_VIDEO_SECONDS)} long.`;
