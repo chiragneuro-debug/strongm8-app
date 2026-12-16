@@ -1,7 +1,7 @@
 import { currentPhaseNote, standings, standingText, type PhaseNote } from "@/lib/phase-card";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import { LineChart, ScoreStrips, COLORS } from "@/components/charts";
-import { adherence, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
+import { adherence, firstWeighIn, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
 import { ageOn, rateResult, type Rating, type Sex } from "@/lib/norms";
 import type { AssessmentRow, ClientMeta } from "@/lib/progress-data";
 import type { ProgressData } from "@/lib/progress-calc";
@@ -18,24 +18,32 @@ const toneClass: Record<Rating["tone"], string> = { good: "bg-navy-tint text-nav
 const fmtDate = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const firstLast = (assessments: AssessmentRow[], match: (t: string) => boolean) => {
   const vals = assessments
-    .flatMap((a) => a.assessment_results.filter((r) => match(r.test_name.toLowerCase()) && r.value_numeric != null).map((r) => ({ n: a.number, v: Number(r.value_numeric), unit: r.unit })))
+    .flatMap((a) => a.assessment_results.filter((r) => match(r.test_name.toLowerCase()) && r.value_numeric != null).map((r) => ({ n: a.number, v: Number(r.value_numeric), unit: r.unit, on: r.tested_on ?? a.data_entry_date })))
     .sort((a, b) => a.n - b.n);
   return vals.length ? { first: vals[0], last: vals[vals.length - 1] } : null;
 };
 
-function Tile({ label, from, to, unit, goodWhenDown }: { label: string; from: number; to: number; unit: string; goodWhenDown?: boolean }) {
-  const d = Math.round((to - from) * 10) / 10;
+const shortDate = (d: string) => {
+  const x = new Date(d + "T12:00:00Z");
+  return x.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(x.getUTCFullYear() !== new Date().getUTCFullYear() ? { year: "numeric" } : {}) });
+};
+
+/** `on`: when the current value was measured; `since`: when the starting value was */
+function Tile({ label, from, to, unit, goodWhenDown, on, since }: { label: string; from: number; to: number; unit: string; goodWhenDown?: boolean; on?: string | null; since?: string | null }) {
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  const d = r1(to - from);
   const good = goodWhenDown === undefined ? null : goodWhenDown ? d < 0 : d > 0;
   return (
     <div className="rounded-xl bg-paper p-3">
       <p className="text-xs text-muted">{label}</p>
       <p className="mt-0.5 text-lg font-bold text-ink">
-        {to}
+        {r1(to)}
         <span className="text-sm font-medium text-muted"> {unit}</span>
       </p>
       <p className="text-xs" style={{ color: d === 0 || good === null ? COLORS.MUTED : good ? COLORS.NAVY : COLORS.AMBER }}>
-        {d === 0 ? "No change" : `${d > 0 ? "+" : ""}${d} since start (${from})`}
+        {d === 0 ? "No change" : `${d > 0 ? "+" : ""}${d} since ${since ? shortDate(since) : "start"} (${r1(from)})`}
       </p>
+      {on && <p className="text-xs text-muted">{on}</p>}
     </div>
   );
 }
@@ -95,7 +103,10 @@ export default function ProfileView({
   const unit = data.unit;
   const weekly = weeklyWeights(data);
   const start = startWeight(data);
-  const now = weekly[weekly.length - 1]?.avg ?? null;
+  const latestWeek = weekly[weekly.length - 1] ?? null;
+  const now = latestWeek?.avg ?? null;
+  const startOn = firstWeighIn(data)?.log_date ?? null;
+  const measured = (d: string | null) => (d ? `Measured ${shortDate(d)}` : null);
   const panels = strengthPanels(data);
   const adh = adherence(data);
   const wb = wellbeing(data);
@@ -149,10 +160,10 @@ export default function ProfileView({
           </div>
         )}
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {start != null && now != null && <Tile label="Weight (weekly avg)" from={start} to={now} unit={unit} goodWhenDown={data.targetWeight != null ? data.targetWeight < start : undefined} />}
-          {bf && bf.first.n !== bf.last.n && <Tile label="Body fat" from={bf.first.v} to={bf.last.v} unit="%" goodWhenDown />}
-          {lean && lean.first.n !== lean.last.n && <Tile label="Lean mass" from={lean.first.v} to={lean.last.v} unit={lean.last.unit ?? "kg"} goodWhenDown={false} />}
-          {visceral && visceral.first.n !== visceral.last.n && <Tile label="Visceral fat" from={visceral.first.v} to={visceral.last.v} unit={visceral.last.unit ?? ""} goodWhenDown />}
+          {start != null && now != null && <Tile label="Weight (weekly avg)" from={start} to={now} unit={unit} goodWhenDown={data.targetWeight != null ? data.targetWeight < start : undefined} since={startOn} on={latestWeek ? `Week ${latestWeek.week}, last weigh-in ${shortDate(latestWeek.last)}` : null} />}
+          {bf && bf.first.n !== bf.last.n && <Tile label="Body fat" from={bf.first.v} to={bf.last.v} unit="%" goodWhenDown since={bf.first.on} on={measured(bf.last.on)} />}
+          {lean && lean.first.n !== lean.last.n && <Tile label="Lean mass" from={lean.first.v} to={lean.last.v} unit={lean.last.unit ?? "kg"} goodWhenDown={false} since={lean.first.on} on={measured(lean.last.on)} />}
+          {visceral && visceral.first.n !== visceral.last.n && <Tile label="Visceral fat" from={visceral.first.v} to={visceral.last.v} unit={visceral.last.unit ?? ""} goodWhenDown since={visceral.first.on} on={measured(visceral.last.on)} />}
           {adh.sessions.pct != null && (
             <div className="rounded-xl bg-paper p-3">
               <p className="text-xs text-muted">Workouts done</p>

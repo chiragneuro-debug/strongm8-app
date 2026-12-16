@@ -126,15 +126,21 @@ function inWeek(date: string, w: PWeek) {
 export function weeklyWeights(d: ProgressData) {
   return sorted(d.weeks)
     .map((w) => {
-      const ws = d.weights.filter((x) => inWeek(x.log_date, w)).map((x) => toUnit(Number(x.weight), x.unit, d.unit));
-      return { week: w.week_number, avg: ws.length ? round1(ws.reduce((a, b) => a + b, 0) / ws.length) : null, n: ws.length };
+      const logs = d.weights.filter((x) => inWeek(x.log_date, w));
+      const ws = logs.map((x) => toUnit(Number(x.weight), x.unit, d.unit));
+      const last = logs.reduce<string | null>((m, x) => (m === null || x.log_date > m ? x.log_date : m), null);
+      return { week: w.week_number, avg: ws.length ? round1(ws.reduce((a, b) => a + b, 0) / ws.length) : null, n: ws.length, last };
     })
-    .filter((x) => x.avg !== null) as { week: number; avg: number; n: number }[];
+    .filter((x) => x.avg !== null) as { week: number; avg: number; n: number; last: string }[];
 }
 
 export function startWeight(d: ProgressData) {
-  const first = [...d.weights].sort((a, b) => (a.log_date < b.log_date ? -1 : 1))[0];
+  const first = firstWeighIn(d);
   return first ? round1(toUnit(Number(first.weight), first.unit, d.unit)) : null;
+}
+
+export function firstWeighIn(d: ProgressData) {
+  return [...d.weights].sort((a, b) => (a.log_date < b.log_date ? -1 : 1))[0] ?? null;
 }
 
 function weekHasData(d: ProgressData, w: PWeek, ix: ReturnType<typeof index>) {
