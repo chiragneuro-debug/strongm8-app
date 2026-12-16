@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui";
 import ProfileView from "@/components/progress/profile";
 import ProgressTabs from "@/components/progress/progress-tabs";
 import RetestBanner from "@/components/progress/retest-banner";
+import SharedAssessmentLinks from "@/components/assessment/shared-links";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function ProfilePage() {
       <PageHeader title={client.name} eyebrow="Your profile" />
       <ProgressTabs active="profile" />
       <RetestBanner retest={retestDue(p.assessments, p.data.weeks, client.timezone)} today={clockDay(client.timezone)} />
+      <SharedAssessmentLinks clientId={client.id} className="mb-4" />
       <ProfileView client={p.client} data={p.data} assessments={p.assessments} goals={p.goals} blockTargets={p.blockTargets.filter((t) => t.status)} phaseNotes={p.phaseNotes} pins={p.pins} />
       {LATER_LABS_STATUSES.includes(client.status) && (
         <Link href="/progress/labs" className="mt-4 block rounded-2xl border border-line bg-white px-4 py-3">

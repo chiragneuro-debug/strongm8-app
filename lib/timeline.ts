@@ -22,6 +22,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const BODY: [RegExp, string, string][] = [
   [/body fat/i, "Body fat", "%"],
   [/lean (body )?mass/i, "Lean mass", "kg"],
+  [/bone mineral density z/i, "Bone density Z-score", ""],
   [/bone mineral|bone density/i, "Bone density", ""],
   [/visceral/i, "Visceral fat", ""],
 ];

@@ -5,8 +5,8 @@
 export type Sex = "male" | "female" | null;
 export type Rating = { label: string; tone: "good" | "ok" | "low"; source: string };
 
-const GOOD = new Set(["Excellent", "Very good", "Good", "Optimal", "Normal", "Above average", "Sufficient", "Athlete", "Fitness", "Low risk"]);
-const tone = (label: string): Rating["tone"] => (GOOD.has(label) ? "good" : /fair|average|elevated|borderline|insufficient|near/i.test(label) ? "ok" : "low");
+const GOOD = new Set(["Excellent", "Very good", "Good", "Optimal", "Normal", "Above average", "Sufficient", "Athlete", "Fitness", "Low risk", "Within expected for age"]);
+const tone = (label: string): Rating["tone"] => (GOOD.has(label) ? "good" : /fair|average|elevated|borderline|insufficient|near|use the z/i.test(label) ? "ok" : "low");
 const rate = (label: string, source: string): Rating => ({ label, tone: tone(label), source });
 
 function band(age: number) {
@@ -45,7 +45,19 @@ function num(v: string | null | undefined) {
   return m ? Number(m[0]) : null;
 }
 
-export function rateResult(testName: string, value: string | null, numeric: number | null, unit: string | null, age: number | null, sex: Sex): Rating | null {
+// YMCA 3-minute step test: 1-minute recovery heart rate, upper bound of each band
+// [Excellent, Good, Above average, Average, Below average, Poor], above → Very poor.
+// Age bands 18–25, 26–35, 36–45, 46–55, 56–65, 66+. YMCA Fitness Testing and Assessment Manual (as tabled by TotalWellness 2018).
+const STEP: Record<"male" | "female", number[][]> = {
+  male: [[77, 85, 93, 100, 108, 121], [77, 86, 94, 102, 111, 123], [77, 88, 95, 106, 114, 126], [84, 93, 101, 111, 119, 128], [81, 95, 101, 109, 117, 129], [83, 92, 102, 111, 119, 127]],
+  female: [[82, 94, 102, 111, 120, 132], [82, 93, 102, 111, 120, 131], [86, 97, 105, 113, 121, 134], [92, 102, 111, 118, 124, 134], [94, 104, 111, 118, 127, 137], [93, 102, 113, 121, 126, 133]],
+};
+const STEP_LABELS = ["Excellent", "Good", "Above average", "Average", "Below average", "Poor", "Very poor"];
+
+/** Other results from the same round that some norms need (6-minute walk: height and weight). */
+export type RateContext = { heightCm?: number | null; weightKg?: number | null };
+
+export function rateResult(testName: string, value: string | null, numeric: number | null, unit: string | null, age: number | null, sex: Sex, ctx: RateContext = {}): Rating | null {
   const t = testName.toLowerCase();
   const v = numeric ?? num(value);
   if (v === null) return null;
@@ -88,6 +100,27 @@ export function rateResult(testName: string, value: string | null, numeric: numb
     return rate(label, `Springer et al. 2007 one-leg stand norms (age average ${m} s, eyes ${closed ? "closed" : "open"})`);
   }
 
+  if (t.includes("bone mineral density") || t.includes("bmd")) {
+    // Z-score (age-matched) under 50, T-score from 50: ISCD official positions; WHO T-score categories
+    const isZ = /z/.test(t) || /z-?score/.test(u);
+    if (isZ) {
+      if (age !== null && age >= 50) return rate(v <= -2 ? "Below expected for age" : "Within expected for age", "ISCD: Z-score; from 50 the T-score decides");
+      return rate(v <= -2 ? "Below expected for age" : "Within expected for age", "ISCD: Z-score ≤ −2.0 is below the expected range for age (used under 50)");
+    }
+    if (age !== null && age < 50) return rate(v <= -2.5 ? "Low (check Z-score)" : "Use the Z-score under 50", "ISCD: under 50 (and premenopausal women) the Z-score is used, not the T-score");
+    return rate(v <= -2.5 ? "Osteoporosis range" : v <= -1 ? "Osteopenia range" : "Normal", "WHO T-score: ≤ −1 osteopenia, ≤ −2.5 osteoporosis");
+  }
+  if (t.includes("visceral")) {
+    const area = /cm/.test(u);
+    const vat = (high: boolean, source: string): Rating => ({ label: high ? "Elevated" : "Normal", tone: high ? "low" : "good", source });
+    if (area) return vat(v > 100, "Visceral fat area > 100 cm² (DXA/CT) is elevated");
+    if (/\bg\b|gram/.test(u) || v > 50) return vat(v > 1000, "Visceral fat mass > ~1000 g (approx. equivalent of 100 cm²)");
+    return null; // a scanner "level" (e.g. InBody 1–20) isn't rated
+  }
+  if (t.includes("resting heart rate")) {
+    return rate(v > 100 ? "High" : v > 80 ? "Elevated" : v >= 60 ? "Normal" : "Good", "Normal 60–100 bpm (AHA); above 80 bpm carries higher cardiovascular risk (Zhang et al., CMAJ 2016)");
+  }
+
   if (!s) return null; // everything below depends on sex
   if (t.includes("% body fat") || t === "body fat" || t.includes("body fat %")) {
     const cuts = s === "male" ? [6, 14, 18, 25] : [14, 21, 25, 32];
@@ -97,6 +130,23 @@ export function rateResult(testName: string, value: string | null, numeric: numb
   if (t.includes("waist-to-hip")) return rate(v >= (s === "male" ? 0.9 : 0.85) ? "Higher risk" : "Low risk", "World Health Organization");
 
   if (age === null) return null; // fitness tests below depend on age
+  if (t.includes("step test")) {
+    if (age < 18) return null;
+    const b = age <= 25 ? 0 : age <= 35 ? 1 : age <= 45 ? 2 : age <= 55 ? 3 : age <= 65 ? 4 : 5;
+    const cut = STEP[s][b];
+    const i = cut.findIndex((c) => v <= c);
+    return rate(STEP_LABELS[i === -1 ? 6 : i], "YMCA 3-minute step test norms (1-minute recovery HR)");
+  }
+  if (t.includes("6-minute walk") || t.includes("6 minute walk")) {
+    // Enright & Sherrill 1998 reference equations (healthy adults 40–80); lower limit of normal = predicted − 153 m (men), − 139 m (women)
+    const h = ctx.heightCm, w = ctx.weightKg;
+    if (!h || !w || age < 18) return null;
+    const pred = s === "male" ? 7.57 * h - 5.02 * age - 1.76 * w - 309 : 2.11 * h - 2.29 * w - 5.78 * age + 667;
+    const lln = pred - (s === "male" ? 153 : 139);
+    const pct = Math.round((v / pred) * 100);
+    const label = v >= pred ? "Good" : v >= lln ? "Fair" : "Below normal";
+    return rate(label, `Enright & Sherrill 1998: ${pct}% of predicted (${Math.round(pred)} m; lower limit ${Math.round(lln)} m)`);
+  }
   if (t.startsWith("push-up") || t === "push ups" || t === "push-ups") {
     if (age < 15 || age >= 70) return null;
     return rate(byCutoffs(v, PUSHUPS[s][band(age)]), `CSEP push-up norms (${s === "male" ? "full" : "knee"} push-ups)`);
@@ -124,4 +174,14 @@ export function ageOn(dob: string | null, on: string) {
   let age = b.getUTCFullYear() - a.getUTCFullYear();
   if (b.getUTCMonth() < a.getUTCMonth() || (b.getUTCMonth() === a.getUTCMonth() && b.getUTCDate() < a.getUTCDate())) age--;
   return age;
+}
+
+/**
+ * BMI with the Asian Indian cut-offs (Misra et al. 2009 consensus; WHO Asia-Pacific):
+ * most StrongM8 clients are South Asian. The WHO international category is named in the source.
+ */
+export function rateBmi(bmi: number): Rating {
+  const asian = bmi < 18.5 ? "Underweight" : bmi < 23 ? "Normal" : bmi < 25 ? "Overweight" : "Obese";
+  const who = bmi < 18.5 ? "underweight" : bmi < 25 ? "normal" : bmi < 30 ? "overweight" : "obese";
+  return { label: asian, tone: asian === "Normal" ? "good" : asian === "Overweight" ? "ok" : "low", source: `Asian Indian cut-offs (23 / 25); WHO international: ${who}` };
 }

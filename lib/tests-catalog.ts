@@ -171,6 +171,7 @@ export const LAB_TESTS: { section: string; name: string; unit?: string }[] = [
   { section: "Bloods", name: "Serum testosterone (if applicable)", unit: "ng/dL" },
   { section: "Body composition", name: "% Body fat", unit: "%" },
   { section: "Body composition", name: "Bone mineral density", unit: "T-score" },
+  { section: "Body composition", name: "Bone mineral density Z-score", unit: "Z-score" },
   { section: "Body composition", name: "Lean body mass", unit: "kg" },
   { section: "Body composition", name: "Visceral adipose tissue", unit: "g" },
 ];

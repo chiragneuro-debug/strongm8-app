@@ -110,7 +110,7 @@ const EARLY_DAYS = 14;
 /** Bloods and DEXA are asked for once the last report is this old: every other retest. */
 const LABS_EVERY_DAYS = 140;
 
-export const DEXA_NAMES = ["% Body fat", "Bone mineral density", "Lean body mass", "Visceral adipose tissue"];
+export const DEXA_NAMES = ["% Body fat", "Bone mineral density", "Bone mineral density Z-score", "Lean body mass", "Visceral adipose tissue"];
 const isDexa = (name: string) => DEXA_NAMES.includes(name) || /visceral/i.test(name);
 const norm = (x: string) => x.trim().toLowerCase();
 /** Retired tests (YMCA bench, Star Excursion): no longer offered */

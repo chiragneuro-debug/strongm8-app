@@ -1,4 +1,5 @@
 import Link from "next/link";
+import SharedAssessmentLinks from "@/components/assessment/shared-links";
 import { redirect } from "next/navigation";
 import { requireClient } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -137,6 +138,7 @@ export default async function StartPage() {
         )}
 
         {/* 5. Post-assessment: plan in progress, then subscribe */}
+        {["in_assessment", "post_assessment"].includes(client.status) && <SharedAssessmentLinks clientId={client.id} />}
         {client.status === "post_assessment" && <PlanStep clientId={client.id} planReady={!!o.plan_ready_at} today={today} currency={currency} />}
 
         {client.status !== "waitlisted" && (

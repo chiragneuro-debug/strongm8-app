@@ -13,7 +13,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   try {
     await supabase.from("coach_view_log").insert({ coach_id: viewer.coach.id, client_id: client.id });
   } catch {}
-  const res = NextResponse.redirect(new URL("/today", req.url));
+  // Optional landing page inside the client app (e.g. their shared assessment)
+  const to = req.nextUrl.searchParams.get("to") ?? "";
+  const res = NextResponse.redirect(new URL(/^\/progress\/[a-z0-9/-]+$/i.test(to) ? to : "/today", req.url));
   res.cookies.set(VIEW_AS_COOKIE, client.id, { httpOnly: true, sameSite: "lax", secure: true, path: "/", maxAge: 60 * 60 * 2 });
   return res;
 }

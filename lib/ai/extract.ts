@@ -27,7 +27,7 @@ export async function readLabReport(admin: Admin, clientId: string, mediaId: str
     system: SYSTEM,
     file: await fileFor(admin, clientId, mediaId),
     log: { admin, what: "lab report" },
-    task: `Find these values in the report: ${names.join("; ")}. For DEXA scans: % Body fat (total), Bone mineral density (the total T-score), Lean body mass (total, kg) and Visceral adipose tissue (grams). Use exactly these names. Give the value as printed with its unit separately, and the test or report date as YYYY-MM-DD if shown. Put anything else important (e.g. a flagged abnormal result not in the list) in notes, briefly.`,
+    task: `Find these values in the report: ${names.join("; ")}. For DEXA scans: % Body fat (total), Bone mineral density (the total T-score), Bone mineral density Z-score (the total Z-score), Lean body mass (total, kg) and Visceral adipose tissue (VAT mass in g, or VAT area in cm² if only the area is given: unit "g" or "cm²"). Use exactly these names. Give the value as printed with its unit separately, and the test or report date as YYYY-MM-DD if shown. Put anything else important (e.g. a flagged abnormal result not in the list) in notes, briefly.`,
     schema: obj({
       results: arr(obj({ name: { type: "string", enum: names }, value: str(), unit: nullableStr(), tested_on: nullableStr("YYYY-MM-DD") })),
       notes: nullableStr(),

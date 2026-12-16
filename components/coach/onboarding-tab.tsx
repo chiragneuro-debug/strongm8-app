@@ -80,6 +80,13 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   const workouts = o.workout_logs as { sessions: { date: string | null; title: string | null; exercises: { name: string; sets: string }[] }[]; notes: string | null; none: boolean } | null;
 
   return (
+    <>
+    {["pre_assessment", "in_assessment", "post_assessment"].includes(status) && (
+      <Link href={`/coach/clients/${clientId}/assessment`} className="mb-4 flex items-center justify-between rounded-xl bg-navy px-4 py-3 text-sm text-white">
+        <span><b>Assessment page</b> · what&apos;s missing, results against norms, nutrition, set up and share</span>
+        <span className="font-semibold">Open ›</span>
+      </Link>
+    )}
     <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card>
@@ -209,5 +216,6 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
         )}
       </div>
     </div>
+    </>
   );
 }
