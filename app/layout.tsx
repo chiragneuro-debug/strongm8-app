@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import RegisterServiceWorker from "./register-sw";
+import SelectOnTap from "@/components/select-on-tap";
 
 export const metadata: Metadata = {
   title: "StrongM8",
@@ -30,6 +31,7 @@ export default function RootLayout({
       <body className="min-h-screen font-sans antialiased">
         {children}
         <RegisterServiceWorker />
+        <SelectOnTap />
       </body>
     </html>
   );

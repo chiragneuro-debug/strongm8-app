@@ -14,12 +14,16 @@ import { retestRound } from "@/lib/retest";
 // with the signed-in person's own access (a client only gets their own live
 // weeks; the coach gets everything). Long tables are read in pages of 1,000.
 
+// Pages are asked for three at a time: a long-standing client has ~3,000 sets,
+// and one page after another made every Progress screen slow.
 async function paged<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown[] | null }>) {
   const out: T[] = [];
-  for (let from = 0; from < 50000; from += 1000) {
-    const { data } = await build(from, from + 999);
-    out.push(...((data ?? []) as T[]));
-    if (!data || data.length < 1000) break;
+  for (let from = 0; from < 50000; from += 3000) {
+    const pages = await Promise.all([0, 1000, 2000].map((o) => build(from + o, from + o + 999)));
+    for (const { data } of pages) {
+      out.push(...((data ?? []) as T[]));
+      if (!data || data.length < 1000) return out;
+    }
   }
   return out;
 }
@@ -67,7 +71,8 @@ async function loadGoals(sb: ReturnType<typeof createClient>, clientId: string):
 
 export const loadProgress = cache(async (clientId: string) => {
   const sb = createClient();
-  const [{ data: client }, { data: weeks }] = await Promise.all([
+  // Both groups of reads go out together
+  const head = Promise.all([
     sb
       .from("clients")
       .select("id, name, status, phase, nutrition_phase, current_week, weight_unit, timezone, date_of_birth, sex, target_weight, main_goal, start_date, paid_till, profession, location")
@@ -84,7 +89,7 @@ export const loadProgress = cache(async (clientId: string) => {
       .order("week_number"),
   ]);
 
-  const [sets, weights, nutrition, cardioLogs, feedbackRows, mobilityDays, mobilityLogs, targets, assessments, goals, blockTargets, pins, phaseNotes] = await Promise.all([
+  const rest = Promise.all([
     paged<PSet>((a, b) =>
       sb.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, duration_seconds, session_date").eq("client_id", clientId).order("id").range(a, b)
     ),
@@ -110,6 +115,7 @@ export const loadProgress = cache(async (clientId: string) => {
     // The phase note and the plan's goals for the client's "This phase" card (migration 0055; empty before it)
     sb.from("phase_notes").select("from_week, note, goals").eq("client_id", clientId).order("from_week", { ascending: false }).limit(12),
   ]);
+  const [[{ data: client }, { data: weeks }], [sets, weights, nutrition, cardioLogs, feedbackRows, mobilityDays, mobilityLogs, targets, assessments, goals, blockTargets, pins, phaseNotes]] = await Promise.all([head, rest]);
 
   const meta = client as ClientMeta;
   const daysByWeek = new Map(mobilityDays.map((r) => [r.week_id, r.mobility_days]));

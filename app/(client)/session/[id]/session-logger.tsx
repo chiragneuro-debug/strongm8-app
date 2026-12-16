@@ -341,7 +341,18 @@ function ExerciseLogger({
       })
     );
   }, [ex.id, timed]);
-  const editWarm = (k: number, patch: Partial<WarmDraft>) => setWarm((ws) => ws.map((w, j) => (j === k ? { ...w, ...patch, saved: patch.saved ?? false } : w)));
+  // As for sets: editing a logged warm-up keeps its tick, saved on leaving the box
+  const warmEdited = useRef(new Set<number>());
+  const editWarm = (k: number, patch: Partial<WarmDraft>) => {
+    if (patch.saved === undefined) warmEdited.current.add(k);
+    else warmEdited.current.delete(k);
+    setWarm((ws) => ws.map((w, j) => (j === k ? { ...w, ...patch, saved: patch.saved ?? w.saved } : w)));
+  };
+  const finishWarm = (k: number) => {
+    if (!warmEdited.current.has(k) || !warm[k]?.saved) return;
+    warmEdited.current.delete(k);
+    saveWarm(k);
+  };
   function saveWarm(k: number) {
     const w = warm[k];
     const amount = num(w.amount);
@@ -466,17 +477,46 @@ function ExerciseLogger({
       return rest;
     });
 
-  // Editing a value un-ticks the set until it's saved again.
+  // Editing a logged set keeps its tick: the new numbers are saved when the
+  // client leaves the box (Chetan, 15 Dec: a changed RIR un-ticked the set and
+  // it had to be ticked again). `before` holds a logged set's numbers from
+  // before the edit, to go back to if the reps are cleared.
+  const before = useRef<Record<number, Draft>>({});
   const update = (i: number, patch: Partial<Draft>) => {
-    if ((["amount", "weight", "rir"] as const).some((k) => k in patch)) clearCheck(i);
-    setRows((rs) =>
-      rs.map((r, j) => {
-        if (j !== i) return r;
-        const edited = (["amount", "weight", "rir"] as const).some((k) => k in patch);
-        return { ...r, ...patch, saved: patch.saved ?? (edited ? false : r.saved) };
-      })
-    );
+    const edited = (["amount", "weight", "rir"] as const).some((k) => k in patch);
+    if (edited) clearCheck(i);
+    if (edited && patch.saved === undefined && rows[i]?.saved && !(i in before.current)) before.current[i] = rows[i];
+    if (patch.saved !== undefined) delete before.current[i];
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch, saved: patch.saved ?? r.saved } : r)));
   };
+
+  // Leaving a box of a logged set that was changed: save the new numbers
+  function finishEdit(i: number) {
+    const prev = before.current[i];
+    const r = rows[i];
+    if (!prev || !r?.saved) return;
+    if (r.amount === prev.amount && r.weight === prev.weight && r.rir === prev.rir) {
+      delete before.current[i];
+      return;
+    }
+    if (num(r.amount) == null) {
+      update(i, { amount: prev.amount, weight: prev.weight, rir: prev.rir, saved: true });
+      return;
+    }
+    save(i);
+  }
+
+  // Leaving the screen mid-edit (the box may never lose focus): save as typed
+  const flushEdits = useRef(() => {});
+  flushEdits.current = () => {
+    for (const k of Object.keys(before.current)) {
+      const i = Number(k);
+      const r = rows[i];
+      if (!r?.saved || num(r.amount) == null) continue;
+      saveRow("logged_sets", rowFor(i, r, r.weight, r.notes.trim() || null), "exercise_prescription_id,set_number", setKey(ex.id, i + 1));
+    }
+  };
+  useEffect(() => () => flushEdits.current(), []);
 
   // The set the +/− bar sits under: the one last tapped, else the next to do
   const [picked, setPicked] = useState<number | null>(null);
@@ -557,6 +597,8 @@ function ExerciseLogger({
         previousWeight: previousWeight(i),
       });
       if (check) {
+        // A logged set with doubtful new numbers: un-ticked until answered
+        if (rows[i].saved) update(i, { saved: false });
         setChecks((c) => ({ ...c, [i]: check }));
         return;
       }
@@ -790,6 +832,7 @@ function ExerciseLogger({
                   value={w.amount}
                   placeholder={placeholderAmount(planWarm[k]?.reps ?? null)}
                   onChange={(e) => editWarm(k, { amount: e.target.value })}
+                  onBlur={() => finishWarm(k)}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
@@ -798,6 +841,7 @@ function ExerciseLogger({
                   value={w.weight}
                   placeholder={planWarmWeight(k) || "–"}
                   onChange={(e) => editWarm(k, { weight: e.target.value })}
+                  onBlur={() => finishWarm(k)}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 {!w.saved && k >= planWarm.length ? (
@@ -843,6 +887,7 @@ function ExerciseLogger({
                     if (!r.amount && suggestedAmount(i)) update(i, { amount: suggestedAmount(i) });
                   }}
                   onChange={(e) => update(i, { amount: e.target.value })}
+                  onBlur={() => finishEdit(i)}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
@@ -856,6 +901,7 @@ function ExerciseLogger({
                     if (!r.weight && suggestedWeight(i)) update(i, { weight: suggestedWeight(i) });
                   }}
                   onChange={(e) => update(i, { weight: e.target.value })}
+                  onBlur={() => finishEdit(i)}
                   className="w-full rounded-lg border border-line bg-white px-2 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 <input
@@ -864,6 +910,7 @@ function ExerciseLogger({
                   value={r.rir}
                   placeholder="–"
                   onChange={(e) => update(i, { rir: e.target.value })}
+                  onBlur={() => finishEdit(i)}
                   className="w-full rounded-lg border border-line bg-white px-1 py-2 text-center text-base outline-none placeholder:text-muted/35 focus:border-navy"
                 />
                 {r.saved ? (
