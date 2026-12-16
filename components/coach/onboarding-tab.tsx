@@ -31,7 +31,8 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   const daysLeft = deadline ? daysBetween(localDate(new Date(), tz), deadline) : null;
   // Height and weight from their fitness tests, for the call notes
   const { data: a1 } = await admin.from("assessments").select("id, assessment_results ( test_name, value, unit )").eq("client_id", clientId).eq("number", 1).maybeSingle();
-  const tested = new Map(((a1?.assessment_results ?? []) as { test_name: string; value: string; unit: string | null }[]).map((r) => [r.test_name, `${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}`]));
+  // A result can have no value (only a note, e.g. "needs to be redone"): those are left out
+  const tested = new Map(((a1?.assessment_results ?? []) as { test_name: string; value: string | null; unit: string | null }[]).filter((r) => r.value?.trim()).map((r) => [r.test_name, `${r.value}${r.unit && !r.value!.includes(r.unit) ? ` ${r.unit}` : ""}`]));
   const [{ data: firstRow }, videos, redos] = await Promise.all([
     sb.from("assessments").select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( id, section, test_name, value, value_numeric, unit, tested_on, notes, order_index )").eq("client_id", clientId).eq("number", 1).maybeSingle(),
     testVideos(sb, clientId).catch(() => ({})),

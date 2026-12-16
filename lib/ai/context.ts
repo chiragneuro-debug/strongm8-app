@@ -408,12 +408,12 @@ async function onboardingSection(admin: Admin, clientId: string, who: { age: num
   const notes = Object.entries(intake).filter(([, v]) => v?.trim());
   if (notes.length) L.push(`Chirag's call notes: ${notes.map(([k, v]) => `${k.replace(/_/g, " ")}: ${clean(v)}`).join(" | ")}`);
   const { rateResult } = await import("@/lib/norms");
-  const rs = ((a1?.assessment_results ?? []) as { section: string; test_name: string; value: string; value_numeric: number | null; unit: string | null; notes: string | null }[]);
+  const rs = ((a1?.assessment_results ?? []) as { section: string; test_name: string; value: string | null; value_numeric: number | null; unit: string | null; notes: string | null }[]);
   if (rs.length) {
     L.push("Assessment #1 results (rating against norms where one exists):");
     for (const r of rs) {
       const rating = rateResult(r.test_name, r.value, r.value_numeric, r.unit, who.age, who.sex);
-      L.push(`- ${r.section} · ${r.test_name}: ${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}${rating ? ` → ${rating.label} (${rating.source})` : ""}${r.notes ? ` ("${clean(r.notes)}")` : ""}`);
+      L.push(`- ${r.section} · ${r.test_name}: ${r.value ?? "no result"}${r.value && r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}${rating ? ` → ${rating.label} (${rating.source})` : ""}${r.notes ? ` ("${clean(r.notes)}")` : ""}`);
     }
   } else L.push(o.tests_at ? "Assessment #1: submitted, no values." : "Assessment #1: fitness tests not done yet.");
   const food = (o.food_log ?? []) as { date: string; calories: number | null; protein: number | null }[];
