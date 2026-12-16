@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { askRedo, cancelRedo } from "@/app/actions/test-redos";
+import type { OpenRedo } from "@/lib/test-redos";
 import { Card, SectionTitle } from "@/components/ui";
 import { input, label, SaveRow, useSave } from "@/components/coach/client-forms";
 import { niceDate } from "@/lib/dates";
@@ -44,6 +47,7 @@ export default function AssessmentResultsEditor({
   clientId,
   assessments,
   videos = {},
+  redos = [],
   title = "Edit test results",
   intro = "Fix a typo, a date or a note, enter your verdict on a video, or add a test that's missing. The profile, goals and retest checks use what's saved here.",
   openFirst = false,
@@ -52,6 +56,8 @@ export default function AssessmentResultsEditor({
   clientId: string;
   assessments: AssessmentRow[];
   videos?: TestVideos;
+  /** tests the client has been asked to redo (migration 0057) */
+  redos?: OpenRedo[];
   title?: string;
   intro?: string;
   /** open the newest assessment straight away */
@@ -71,18 +77,20 @@ export default function AssessmentResultsEditor({
       <ul className="flex flex-col divide-y divide-line">
         {list.map((a, i) => (
           // keyed by contents so a save (or another device's) starts the drafts afresh
-          <AssessmentBlock key={`${a.id}-${a.assessment_results.length}`} a={a} videos={a.number === 1 ? videos : {}} open={openFirst && i === 0} />
+          <AssessmentBlock key={`${a.id}-${a.assessment_results.length}`} a={a} videos={a.number === 1 ? videos : {}} redos={redos.filter((r) => r.assessment_id === a.id)} open={openFirst && i === 0} />
         ))}
       </ul>
     </Card>
   );
 }
 
-function AssessmentBlock({ a, videos, open }: { a: AssessmentRow; videos: TestVideos; open: boolean }) {
+function AssessmentBlock({ a, videos, redos, open }: { a: AssessmentRow; videos: TestVideos; redos: OpenRedo[]; open: boolean }) {
   const rows = [...a.assessment_results].sort((x, y) => (x.section === y.section ? x.order_index - y.order_index : SECTIONS.indexOf(x.section) - SECTIONS.indexOf(y.section)));
   const [date, setDate] = useState(a.data_entry_date ?? "");
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(rows.map((r) => [r.id, draftOf(r)])));
   const [addFor, setAddFor] = useState<string | null>(null);
+  // Asking the client to redo some tests: the ticked results, and why
+  const [redo, setRedo] = useState<{ ids: string[]; reason: string } | null>(null);
   const { busy, error, saved, run } = useSave();
   const set = (id: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
   const changed = rows.filter((r) => {
@@ -151,11 +159,25 @@ function AssessmentBlock({ a, videos, open }: { a: AssessmentRow; videos: TestVi
                     return (
                       <li key={r.id} className={`rounded-xl p-2.5 ${awaiting ? "bg-amber-tint" : "bg-paper"} ${d.removed ? "opacity-50" : ""}`}>
                         <div className="mb-1.5 flex items-start justify-between gap-2">
-                          <span className={`min-w-0 text-sm font-medium text-ink ${d.removed ? "line-through" : ""}`}>
+                          {redo && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Ask to redo ${r.test_name}`}
+                              className="mt-1 h-4 w-4 shrink-0 accent-navy"
+                              checked={redo.ids.includes(r.id)}
+                              onChange={(e) => setRedo({ ...redo, ids: e.target.checked ? [...redo.ids, r.id] : redo.ids.filter((x) => x !== r.id) })}
+                            />
+                          )}
+                          <span className={`min-w-0 flex-1 text-sm font-medium text-ink ${d.removed ? "line-through" : ""}`}>
                             {r.test_name}
                             {r.unit ? <span className="font-normal text-muted"> ({r.unit})</span> : null}
                             {awaiting && <span className="block text-xs font-normal text-[#9A5419]">Waiting for your verdict: replace &quot;Video sent&quot; with it</span>}
                             <Videos list={videos[r.test_name]} />
+                            {redos
+                              .filter((x) => x.result_id === r.id)
+                              .map((x) => (
+                                <RedoLine key={x.id} x={x} />
+                              ))}
                           </span>
                           <button type="button" onClick={() => set(r.id, { removed: !d.removed })} className="shrink-0 text-xs font-medium text-muted">
                             {d.removed ? "Keep" : "Remove"}
@@ -187,6 +209,16 @@ function AssessmentBlock({ a, videos, open }: { a: AssessmentRow; videos: TestVi
             <SaveRow busy={busy} error={error} saved={saved} label={`Save${changed.length ? ` ${changed.length} change${changed.length === 1 ? "" : "s"}` : ""}`} />
           )}
         </form>
+
+        {redo ? (
+          <RedoForm assessmentId={a.id} redo={redo} setRedo={setRedo} names={rows.filter((r) => redo.ids.includes(r.id)).map((r) => r.test_name)} />
+        ) : (
+          rows.length > 0 && (
+            <button type="button" onClick={() => setRedo({ ids: [], reason: "" })} className="mt-3 block text-sm font-semibold text-navy">
+              Ask them to redo some tests
+            </button>
+          )
+        )}
 
         {orphans.length > 0 && addFor === null && (
           <div className="mt-3 rounded-xl bg-amber-tint p-2.5 text-sm">
@@ -372,5 +404,85 @@ function NewAssessment({ clientId, number, onDone }: { clientId: string; number:
       })}
       <SaveRow busy={busy} error={error} label={`Save #${number}${filled.length ? ` (${filled.length} result${filled.length === 1 ? "" : "s"})` : ""}`} onCancel={onDone} />
     </form>
+  );
+}
+
+/** An open ask to redo a test, under the test, with a way to take it back. */
+function RedoLine({ x }: { x: OpenRedo }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <span className="mt-1 block rounded-lg bg-amber-tint px-2 py-1 text-xs font-normal text-[#9A5419]">
+      Asked to redo {niceDate(x.asked_at.slice(0, 10))}
+      {x.reason ? `: ${x.reason}` : ""}{" "}
+      <button
+        type="button"
+        disabled={busy}
+        className="font-semibold text-navy"
+        onClick={async () => {
+          if (!confirm("Take back this ask? It goes off their screen.")) return;
+          setBusy(true);
+          const r = await cancelRedo(x.id);
+          setBusy(false);
+          if (!r.ok) alert(r.error);
+          else router.refresh();
+        }}
+      >
+        Take back
+      </button>
+    </span>
+  );
+}
+
+/** Tick tests above, say why, send: the client gets a push and a tile. */
+function RedoForm({ assessmentId, redo, setRedo, names }: { assessmentId: string; redo: { ids: string[]; reason: string }; setRedo: (r: { ids: string[]; reason: string } | null) => void; names: string[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="mt-3 flex flex-col gap-2 rounded-xl border border-navy/30 p-3">
+      <p className="text-sm text-ink">
+        {names.length ? (
+          <>
+            <b>Redo:</b> {names.join(", ")}
+          </>
+        ) : (
+          "Tick the tests above that they should redo."
+        )}
+      </p>
+      <label className={label}>
+        Why (they read this)
+        <textarea
+          className={`${input} min-h-[4rem]`}
+          maxLength={500}
+          value={redo.reason}
+          onChange={(e) => setRedo({ ...redo, reason: e.target.value })}
+          placeholder="The pull-ups weren't from a full dead hang. Film from the side and straighten your arms fully at the bottom of each rep."
+        />
+      </label>
+      <p className="text-xs text-muted">Their new result replaces the old one in this assessment; the old value is kept in the note.</p>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex items-center justify-end gap-3">
+        <button type="button" onClick={() => setRedo(null)} className="text-sm text-muted">
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy || !names.length || !redo.reason.trim()}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            const r = await askRedo({ assessmentId, resultIds: redo.ids, reason: redo.reason });
+            setBusy(false);
+            if (!r.ok) return setError(r.error);
+            setRedo(null);
+            router.refresh();
+          }}
+          className="rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {busy ? "Sending…" : `Ask to redo${names.length ? ` (${names.length})` : ""}`}
+        </button>
+      </div>
+    </div>
   );
 }

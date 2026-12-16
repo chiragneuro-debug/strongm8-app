@@ -14,6 +14,9 @@ import PayFee from "@/components/onboarding/pay-fee";
 import AboutYouForm from "@/components/onboarding/about-you-form";
 import Steps from "@/components/onboarding/steps";
 import CheckoutButton from "@/components/billing/checkout-button";
+import RedoTile from "@/components/redo-tile";
+import { openRedos } from "@/lib/test-redos";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -43,11 +46,12 @@ export default async function StartPage() {
   const admin = createAdminClient();
   if (!admin) return <Card className="text-sm text-muted">Something isn&apos;t set up on the server. Please message Chirag.</Card>;
   const today = todayIn(client.timezone);
-  const [o, { data: c }, { data: lead }] = await Promise.all([
+  const [o, { data: c }, { data: lead }, redos] = await Promise.all([
     getOnboarding(admin, client.id),
     admin.from("clients").select("email, phone, currency").eq("id", client.id).single(),
     // What they wrote on the waitlist form starts the goals answer
     admin.from("waitlist_leads").select("goals").eq("client_id", client.id).not("goals", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    openRedos(createClient(), client.id),
   ]);
   // The 48 hours to pay the onboarding fee, from Chirag's invite
   const { data: win } = !o.fee_paid_at && client.status === "waitlisted"
@@ -87,6 +91,7 @@ export default async function StartPage() {
       </ol>
 
       <div className="flex flex-col gap-4">
+        <RedoTile names={redos.map((r) => r.test_name)} />
         {/* 1. Waitlisted: read the guide, pay, register */}
         {client.status === "waitlisted" && !o.fee_paid_at && (
           <>

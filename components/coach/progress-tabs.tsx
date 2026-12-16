@@ -25,6 +25,7 @@ import PhaseTable from "@/components/coach/phase-table";
 import PinnedMilestonesCard from "@/components/coach/pinned-milestones";
 import AssessmentResultsEditor from "@/components/coach/assessment-results-editor";
 import { testVideos } from "@/lib/test-videos";
+import { openRedos } from "@/lib/test-redos";
 import { asZoom } from "@/lib/phase-table";
 import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
 import { PHASE_LENGTH, clockDay } from "@/lib/phase-clock";
@@ -66,7 +67,7 @@ export async function CoachProgressTab({ clientId, week }: { clientId: string; w
 export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zoom?: string }) {
   const p = await loadProgress(clientId);
   const sb = createClient();
-  const [{ data: lastMsg }, { data: bookings }, { data: msgs }, { data: events }, push, challenges, phase, videos] = await Promise.all([
+  const [{ data: lastMsg }, { data: bookings }, { data: msgs }, { data: events }, push, challenges, phase, videos, redos] = await Promise.all([
     sb.from("messages").select("created_at").eq("client_id", clientId).eq("sender", "client").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     sb.from("bookings").select("status, starts_at").eq("client_id", clientId).gte("starts_at", new Date(Date.now() - 56 * 86400000).toISOString()),
     sb.from("messages").select("sender, created_at").eq("client_id", clientId).gte("created_at", new Date(Date.now() - 60 * 86400000).toISOString()).order("created_at").limit(400),
@@ -76,6 +77,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
     // Where they are in their phase, and whether a phase has closed with its review still to do
     clientPhase(sb, clientId, p.client.timezone).catch(() => null),
     testVideos(sb, clientId).catch(() => ({})),
+    openRedos(sb, clientId),
   ]);
   // Measured goals and "Working through" need migration 0050; until it's run the old read-only goals show
   const ready = !challenges.error;
@@ -165,7 +167,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           coach
           events={lifeEvents}
           pins={p.pins}
-          coachExtras={<AssessmentResultsEditor clientId={clientId} assessments={assessments} videos={videos} />}
+          coachExtras={<AssessmentResultsEditor clientId={clientId} assessments={assessments} videos={videos} redos={redos} />}
           goalsSlot={
             ready ? (
               <>

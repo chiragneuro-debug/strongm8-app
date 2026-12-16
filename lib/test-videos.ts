@@ -21,7 +21,8 @@ export async function testVideos(sb: ReturnType<typeof createClient>, clientId: 
     if (!href) continue;
     const name = f.caption.replace(/^Assessment: /, "");
     const list = (out[name] ??= []);
-    list.push({ href, label: `${f.mime_type?.startsWith("image") ? "Photo" : "Video"}${list.length ? ` ${list.length + 1}` : ""}` });
+    const day = new Date(f.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+    list.push({ href, label: `${f.mime_type?.startsWith("image") ? "Photo" : "Video"} ${day}` });
   }
   return out;
 }

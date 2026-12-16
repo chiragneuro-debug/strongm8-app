@@ -22,6 +22,8 @@ import { niceDate } from "@/lib/dates";
 import { RestToday } from "@/components/rest-day";
 import { clientRetest } from "@/lib/phase-reviews";
 import RetestBanner from "@/components/progress/retest-banner";
+import RedoTile from "@/components/redo-tile";
+import { openRedos } from "@/lib/test-redos";
 
 export default async function TodayPage() {
   const { client, viewingAs } = await requireClient();
@@ -83,7 +85,7 @@ export default async function TodayPage() {
     : [];
 
   // Everything at once, rather than one lookup after another
-  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes, restRes] = await Promise.all([
+  const [cycle, askFeedback, week, weightRes, nutritionRes, targetsRes, retestRes, restRes, redos] = await Promise.all([
     cycleNow(),
     admin ? appFeedbackDue(admin, client.id).catch(() => false) : Promise.resolve(false),
     getCurrentWeek(client.id),
@@ -106,12 +108,20 @@ export default async function TodayPage() {
     clientRetest(supabase, client.id, client.timezone).catch(() => null),
     // Rest days they chose: a weekday every week, or just one date
     supabase.from("rest_days").select("weekday, rest_date").eq("client_id", client.id),
+    // Tests Chirag asked them to redo (migration 0057; none until it is run)
+    openRedos(supabase, client.id),
   ]);
   const restRows = (restRes.data ?? []) as { weekday: number | null; rest_date: string | null }[];
   const isoWeekday = new Date(today + "T12:00:00Z").getUTCDay() || 7;
   const restOnlyToday = restRows.some((r) => r.rest_date === today);
   const restToday = restOnlyToday || restRows.some((r) => r.weekday === isoWeekday);
-  const retest = retestRes?.retest && client.status === "active" ? <RetestBanner retest={retestRes.retest} today={retestRes.day} className="" /> : null;
+  const retestBanner = retestRes?.retest && client.status === "active" ? <RetestBanner retest={retestRes.retest} today={retestRes.day} className="" /> : null;
+  const retest = (retestBanner || redos.length > 0) && (
+    <>
+      {retestBanner}
+      <RedoTile names={redos.map((r) => r.test_name)} />
+    </>
+  );
   const billing = cycle?.blocked ? null : <BillingBanner clientId={client.id} today={today} />;
   // Paused (by Chirag, or on a break they took): say so, so last week's plan isn't mistaken for this week's
   const paused = client.status === "paused" && <PausedCallout clientId={client.id} />;

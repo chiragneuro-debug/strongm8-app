@@ -10,6 +10,7 @@ import Link from "next/link";
 import { QUESTIONS } from "@/lib/registration";
 import AssessmentResultsEditor from "@/components/coach/assessment-results-editor";
 import { testVideos } from "@/lib/test-videos";
+import { openRedos } from "@/lib/test-redos";
 import type { AssessmentRow } from "@/lib/progress-data";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null);
@@ -31,9 +32,10 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   // Height and weight from their fitness tests, for the call notes
   const { data: a1 } = await admin.from("assessments").select("id, assessment_results ( test_name, value, unit )").eq("client_id", clientId).eq("number", 1).maybeSingle();
   const tested = new Map(((a1?.assessment_results ?? []) as { test_name: string; value: string; unit: string | null }[]).map((r) => [r.test_name, `${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}`]));
-  const [{ data: firstRow }, videos] = await Promise.all([
+  const [{ data: firstRow }, videos, redos] = await Promise.all([
     sb.from("assessments").select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( id, section, test_name, value, value_numeric, unit, tested_on, notes, order_index )").eq("client_id", clientId).eq("number", 1).maybeSingle(),
     testVideos(sb, clientId).catch(() => ({})),
+    openRedos(sb, clientId),
   ]);
   const first = firstRow as AssessmentRow | null;
   const files = (media ?? []) as { id: string; storage_path: string; mime_type: string | null; caption: string | null; created_at: string }[];
@@ -153,6 +155,7 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
             clientId={clientId}
             assessments={first ? [first] : []}
             videos={videos}
+            redos={redos}
             title="Fitness test results"
             intro="Assessment #1, with the videos they sent beside each test. Enter your verdict, correct a result, or add a test that's missing."
             openFirst
