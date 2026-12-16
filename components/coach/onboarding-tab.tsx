@@ -8,6 +8,9 @@ import { Card, SectionTitle } from "@/components/ui";
 import { CoachStepButton, IntakeForm, LabsRequired, LevelConfirm } from "./onboarding-controls";
 import Link from "next/link";
 import { QUESTIONS } from "@/lib/registration";
+import AssessmentResultsEditor from "@/components/coach/assessment-results-editor";
+import { testVideos } from "@/lib/test-videos";
+import type { AssessmentRow } from "@/lib/progress-data";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null);
 
@@ -28,6 +31,11 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
   // Height and weight from their fitness tests, for the call notes
   const { data: a1 } = await admin.from("assessments").select("id, assessment_results ( test_name, value, unit )").eq("client_id", clientId).eq("number", 1).maybeSingle();
   const tested = new Map(((a1?.assessment_results ?? []) as { test_name: string; value: string; unit: string | null }[]).map((r) => [r.test_name, `${r.value}${r.unit && !r.value.includes(r.unit) ? ` ${r.unit}` : ""}`]));
+  const [{ data: firstRow }, videos] = await Promise.all([
+    sb.from("assessments").select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( id, section, test_name, value, value_numeric, unit, tested_on, notes, order_index )").eq("client_id", clientId).eq("number", 1).maybeSingle(),
+    testVideos(sb, clientId).catch(() => ({})),
+  ]);
+  const first = firstRow as AssessmentRow | null;
   const files = (media ?? []) as { id: string; storage_path: string; mime_type: string | null; caption: string | null; created_at: string }[];
   const { data: signed } = files.length ? await sb.storage.from("client-media").createSignedUrls(files.map((f) => f.storage_path), 3600) : { data: [] };
   const url = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
@@ -140,7 +148,17 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
             ) : <p className="text-sm text-ink">No to everything.</p>}
           </Card>
         )}
-        {o.tests_at && <Card><SectionTitle>Fitness tests</SectionTitle><p className="text-sm text-muted">Saved as Assessment #1: see the Profile tab.</p></Card>}
+        {(first || o.tests_at) && (
+          <AssessmentResultsEditor
+            clientId={clientId}
+            assessments={first ? [first] : []}
+            videos={videos}
+            title="Fitness test results"
+            intro="Assessment #1, with the videos they sent beside each test. Enter your verdict, correct a result, or add a test that's missing."
+            openFirst
+            allowNew={false}
+          />
+        )}
         {files.length > 0 && (
           <Card>
             <SectionTitle>Photos, videos and reports</SectionTitle>
