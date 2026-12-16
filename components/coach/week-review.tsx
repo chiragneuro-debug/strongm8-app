@@ -6,6 +6,7 @@ import Fold from "@/components/fold";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import { cardioText } from "@/lib/cardio-text";
 import EditLogs from "@/components/coach/edit-logs";
+import EditCardio from "@/components/coach/edit-cardio";
 
 const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
 
@@ -168,6 +169,7 @@ export default function WeekReview({
                     {log
                       ? cardioText(log) || "Done"
                       : "Not logged"}
+                    {log && <EditCardio clientId={clientId} log={log} />}
                   </p>
                 </li>
               );
@@ -181,6 +183,7 @@ export default function WeekReview({
                   <li key={i} className="text-ink/80">
                     <span className="font-medium text-ink">{l.mode ?? "Cardio"}</span> · {day(l.log_date)} ·{" "}
                     {cardioText(l)}
+                    <EditCardio clientId={clientId} log={l} />
                   </li>
                 ))}
               </ul>

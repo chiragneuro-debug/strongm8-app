@@ -109,7 +109,7 @@ export async function getFullWeek(weekId: string): Promise<FullWeek | null> {
 
 export type WeekLogs = {
   sets: LoggedSet[];
-  cardio: { cardio_prescription_id: string | null; log_date: string; mode: string | null; duration_minutes: number | null; distance_km: number | null; avg_heart_rate: number | null; notes: string | null }[];
+  cardio: { id?: string; cardio_prescription_id: string | null; log_date: string; mode: string | null; duration_minutes: number | null; distance_km: number | null; avg_heart_rate: number | null; notes: string | null }[];
   mobility: { log_date: string; set_label: string | null }[];
   weights: { log_date: string; weight: number; unit: string }[];
   nutrition: { log_date: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null }[];
@@ -143,7 +143,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     week.cardio.length
       ? supabase
           .from("cardio_logs")
-          .select("cardio_prescription_id, log_date, mode, duration_minutes, distance_km, avg_heart_rate, notes")
+          .select("id, cardio_prescription_id, log_date, mode, duration_minutes, distance_km, avg_heart_rate, notes")
           .in("cardio_prescription_id", week.cardio.map((c) => c.id))
       : Promise.resolve({ data: [] }),
     supabase.from("mobility_logs").select("log_date, set_label").eq("week_id", week.id),
@@ -162,7 +162,7 @@ export async function getWeekLogs(clientId: string, week: FullWeek): Promise<Wee
     dates.length
       ? supabase
           .from("cardio_logs")
-          .select("cardio_prescription_id, log_date, mode, duration_minutes, distance_km, avg_heart_rate, notes")
+          .select("id, cardio_prescription_id, log_date, mode, duration_minutes, distance_km, avg_heart_rate, notes")
           .eq("client_id", clientId)
           .is("cardio_prescription_id", null)
           .gte("log_date", dates[0])

@@ -66,3 +66,43 @@ export async function saveExerciseLogs(clientId: string, exerciseId: string, set
     return true;
   });
 }
+
+export type CardioEdit = {
+  log_date: string;
+  mode: string | null;
+  duration_minutes: number | null;
+  distance_km: number | null;
+  avg_heart_rate: number | null;
+};
+
+// Coach: correct one cardio log (planned or added by the client), or remove it.
+export async function saveCardioLog(clientId: string, logId: string, edit: CardioEdit | null) {
+  return attempt(async () => {
+    await requireCoach();
+    if (!UUID.test(clientId) || !UUID.test(logId)) throw new Error("Bad cardio log");
+    const sb = createClient();
+    if (!edit) {
+      const { error } = await sb.from("cardio_logs").delete().eq("id", logId).eq("client_id", clientId);
+      if (error) throw new Error(error.message);
+    } else {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(edit.log_date)) throw new Error("Pick a date.");
+      const hr = clean(edit.avg_heart_rate, 250);
+      const { data, error } = await sb
+        .from("cardio_logs")
+        .update({
+          log_date: edit.log_date,
+          mode: edit.mode?.trim() || null,
+          duration_minutes: clean(edit.duration_minutes, 1440),
+          distance_km: clean(edit.distance_km, 500),
+          avg_heart_rate: hr == null ? null : Math.round(hr),
+        })
+        .eq("id", logId)
+        .eq("client_id", clientId)
+        .select("id");
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error("That log wasn't found. Reload and try again.");
+    }
+    revalidatePath(`/coach/clients/${clientId}`);
+    return true;
+  });
+}
