@@ -5,6 +5,7 @@ import { Card, SectionTitle } from "@/components/ui";
 import Fold from "@/components/fold";
 import { answerText, asAnswers, asQuestions } from "@/lib/checkin";
 import { cardioText } from "@/lib/cardio-text";
+import EditLogs from "@/components/coach/edit-logs";
 
 const TRI: Record<string, string> = { yes: "Yes", partly: "Partly", no: "No" };
 
@@ -13,10 +14,12 @@ function day(d: string) {
 }
 
 export default function WeekReview({
+  clientId,
   week,
   logs,
   targets,
 }: {
+  clientId: string;
   week: FullWeek;
   logs: WeekLogs;
   targets: { calories_min: number | null; calories_max: number | null; protein_g: number | null } | null;
@@ -140,6 +143,7 @@ export default function WeekReview({
                         {notes.length > 0 && <p className="mt-1 text-xs text-[#9A5419]">{notes.join(" · ")}</p>}
                       </>
                     )}
+                    <EditLogs clientId={clientId} exerciseId={e.id} sets={sets} warmups={warm} />
                   </div>
                 </li>
               );

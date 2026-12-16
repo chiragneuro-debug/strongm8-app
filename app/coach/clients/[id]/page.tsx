@@ -196,7 +196,7 @@ async function WeekTab({ clientId, liveWeeks, selected }: { clientId: string; li
         Week {week.week_number} · {week.start_date ? `${niceDate(week.start_date)} to ${niceDate(new Date(Date.parse(week.start_date + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10))}` : "no start date"}
         {week.phase_label ? ` · ${week.phase_label}` : ""}
       </p>
-      <WeekReview week={week} logs={logs} targets={targets} />
+      <WeekReview clientId={clientId} week={week} logs={logs} targets={targets} />
     </>
   );
 }
