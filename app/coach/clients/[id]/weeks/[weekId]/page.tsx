@@ -16,6 +16,17 @@ import { formComments, formStatuses } from "@/lib/form-checks";
 import { videoKey } from "@/lib/video";
 import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
 import { inOrder, loadPlanPhase, planView } from "@/lib/plan-week";
+import { todayIn } from "@/lib/program";
+import { addDays } from "@/lib/pause";
+import { fmtWhen } from "@/lib/booking";
+
+// Midnight at the start of a date (YYYY-MM-DD) in a timezone, as a UTC timestamp
+function midnightIn(date: string, timeZone: string) {
+  const guess = Date.parse(`${date}T00:00:00Z`);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess).map((x) => [x.type, x.value]));
+  const shown = Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);
+  return guess - (shown - guess);
+}
 
 export default async function WeekEditorPage({ params }: { params: { id: string; weekId: string } }) {
   const [client, week] = await Promise.all([getCoachClient(params.id), getFullWeek(params.weekId)]);
@@ -44,6 +55,31 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
     // The saved phase plan's block for this week, if it has one (none before migration 0053)
     loadPlanPhase(supabase, client.id, week.week_number).catch(() => null),
   ]);
+  // Calls this week, for the "ask to book a call" tick: the client's current live
+  // week (from its start date), else Monday to Sunday, in their timezone
+  let callsThisWeek: { had: string[]; booked: string[] } | null = null;
+  if (week.status !== "live") {
+    const tz = client.timezone || "Asia/Kolkata";
+    const today = todayIn(tz);
+    const current = [...weeks].reverse().find((x) => x.status === "live" && x.start_date && x.start_date <= today && today < addDays(x.start_date, 7));
+    const from = current?.start_date ?? addDays(today, -((new Date(today + "T12:00:00Z").getUTCDay() + 6) % 7));
+    const start = new Date(midnightIn(from, tz)).toISOString();
+    const end = new Date(midnightIn(addDays(from, 7), tz)).toISOString();
+    const now = new Date().toISOString();
+    const [{ data: bk }, { data: cn }] = await Promise.all([
+      supabase.from("bookings").select("starts_at, ends_at").eq("client_id", client.id).eq("status", "booked").gte("starts_at", start).lt("starts_at", end).order("starts_at"),
+      supabase.from("call_notes").select("call_at").eq("client_id", client.id).gte("call_at", start).lt("call_at", end),
+    ]);
+    const rows = (bk ?? []) as { starts_at: string; ends_at: string }[];
+    const had = rows.filter((b) => b.starts_at <= now).map((b) => b.starts_at);
+    // Calls with Gemini notes but no booking in the app (an hour either side counts as the same call)
+    for (const n of (cn ?? []) as { call_at: string }[])
+      if (!had.some((h) => Math.abs(Date.parse(h) - Date.parse(n.call_at)) < 3600000)) had.push(n.call_at);
+    const booked = rows.filter((b) => b.starts_at > now).map((b) => b.starts_at);
+    const fmt = (iso: string) => fmtWhen(iso, "Asia/Kolkata");
+    callsThisWeek = { had: had.sort().map(fmt), booked: booked.map(fmt) };
+  }
+
   // Each exercise beside the plan's column for this week (lib/plan-week.ts)
   const plan = planPhase ? planView(planPhase, week.week_number, inOrder(week.sessions)) : null;
   // This draft starts the next phase while the last one's review is waiting
@@ -174,6 +210,7 @@ export default async function WeekEditorPage({ params }: { params: { id: string;
         formNotes={formNotes}
         phaseWeeksList={weeks.map((x) => ({ id: x.id, week_number: x.week_number, phase_label: x.phase_label }))}
         doneBefore={doneBefore}
+        callsThisWeek={callsThisWeek}
         askToBook={!!(askRow as { ask_to_book?: boolean } | null)?.ask_to_book}
         reviewChat={reviewChat as { id: string; display: DisplayEntry[] } | null}
         plan={plan}

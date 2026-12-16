@@ -90,12 +90,15 @@ export default function WeekEditor({
   doneBefore = [],
   reviewChat = null,
   askToBook = false,
+  callsThisWeek = null,
   plan = null,
 }: {
   /** The saved phase plan's column for this week, set against its exercises (lib/plan-week.ts) */
   plan?: PlanView | null;
   /** Ticked: publishing also asks the client to book a follow-up call */
   askToBook?: boolean;
+  /** Calls the client had or has booked this week (times in IST); null on a live week */
+  callsThisWeek?: { had: string[]; booked: string[] } | null;
   /** The "Discuss with AI" conversation about this draft, if there is one */
   reviewChat?: { id: string; display: DisplayEntry[] } | null;
   clientId: string;
@@ -150,6 +153,13 @@ export default function WeekEditor({
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [discuss, setDiscuss] = useState(!!reviewChat?.display.length);
   const [askBook, setAskBook] = useState(askToBook);
+  // Already had or booked a call this week: say so instead of offering the ask
+  const callAlready = callsThisWeek && (callsThisWeek.had.length || callsThisWeek.booked.length)
+    ? [
+        callsThisWeek.had.length ? `Had a call this week (${callsThisWeek.had.join(", ")})` : null,
+        callsThisWeek.booked.length ? `Call booked: ${callsThisWeek.booked.join(", ")}` : null,
+      ].filter(Boolean).join(". ")
+    : null;
   const logged = useMemo(() => new Set(loggedExerciseIds), [loggedExerciseIds]);
   const libByName = useMemo(() => new Map(library.map((l) => [l.name.trim().toLowerCase(), l])), [library]);
   const libById = useMemo(() => new Map(library.map((l) => [l.id, l])), [library]);
@@ -1096,7 +1106,12 @@ export default function WeekEditor({
               <p className="text-muted">{autoState === "saved" ? "All changes saved as a draft." : "Saved as a draft. Changes save automatically."}</p>
             )}
           </div>
-          {!live && (
+          {!live && callAlready && !askBook && (
+            <p className="text-sm text-muted" title="The ask to book a call is hidden because they've already had or booked one this week">
+              {callAlready}
+            </p>
+          )}
+          {!live && (!callAlready || askBook) && (
             <label className="flex cursor-pointer items-center gap-1.5 text-sm text-ink" title="When you publish, they get a push (or email) asking them to book a call, and their Today screen shows it">
               <input
                 type="checkbox"
