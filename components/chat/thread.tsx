@@ -159,7 +159,13 @@ export default function ChatThread({
     return true;
   }
   const list = useRef<HTMLOListElement>(null);
-  const toBottom = () => bottom.current?.scrollIntoView({ block: "end" });
+  // To the very end of the page, not just the last message into view: the
+  // typing bar sticks over the bottom of the screen and would cover it.
+  const page = () => document.scrollingElement ?? document.documentElement;
+  const atEnd = () => page().scrollTop + window.innerHeight >= page().scrollHeight - 1;
+  const toBottom = () => {
+    page().scrollTop = page().scrollHeight;
+  };
   // Only the reader's own scrolling (finger drag, wheel, keys) lets go or
   // re-pins: the page also scrolls by itself as media loads, when we hold a
   // message in place, and as the browser keeps the view steady.
@@ -237,8 +243,7 @@ export default function ChatThread({
     const until = performance.now() + 1000;
     const tick = () => {
       if (!pinned.current || performance.now() > until) return;
-      const mark = bottom.current?.getBoundingClientRect();
-      if (mark && mark.bottom > window.innerHeight + 1) toBottom();
+      if (!atEnd()) toBottom();
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
