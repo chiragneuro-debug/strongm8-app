@@ -49,7 +49,7 @@ export type AssessmentRow = {
   data_entry_date: string | null;
   is_full_fitness: boolean;
   submitted_by: string | null;
-  assessment_results: { section: string; test_name: string; value: string | null; value_numeric: number | null; unit: string | null; tested_on: string | null; notes: string | null; order_index: number }[];
+  assessment_results: { id: string; section: string; test_name: string; value: string | null; value_numeric: number | null; unit: string | null; tested_on: string | null; notes: string | null; order_index: number }[];
 };
 
 const GOAL_OLD = "id, description, target_value, status, horizon, category, evidence, order_index";
@@ -100,7 +100,7 @@ export const loadProgress = cache(async (clientId: string) => {
     sb.from("nutrition_targets").select("effective_from, calories_min, calories_max, protein_g").eq("client_id", clientId).order("effective_from"),
     sb
       .from("assessments")
-      .select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( section, test_name, value, value_numeric, unit, tested_on, notes, order_index )")
+      .select("id, number, data_entry_date, is_full_fitness, submitted_by, assessment_results ( id, section, test_name, value, value_numeric, unit, tested_on, notes, order_index )")
       .eq("client_id", clientId)
       .order("number"),
     loadGoals(sb, clientId),

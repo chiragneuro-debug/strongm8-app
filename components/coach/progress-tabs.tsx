@@ -23,6 +23,7 @@ import { checklistRows } from "@/lib/review-steps";
 import { missingText, retestRound, retestState } from "@/lib/retest";
 import PhaseTable from "@/components/coach/phase-table";
 import PinnedMilestonesCard from "@/components/coach/pinned-milestones";
+import AssessmentResultsEditor from "@/components/coach/assessment-results-editor";
 import { asZoom } from "@/lib/phase-table";
 import { clientPhase, phaseSpan } from "@/lib/phase-reviews";
 import { PHASE_LENGTH, clockDay } from "@/lib/phase-clock";
@@ -162,6 +163,7 @@ export async function CoachProfileTab({ clientId, zoom }: { clientId: string; zo
           coach
           events={lifeEvents}
           pins={p.pins}
+          coachExtras={<AssessmentResultsEditor assessments={assessments} />}
           goalsSlot={
             ready ? (
               <>
