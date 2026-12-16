@@ -1211,10 +1211,13 @@ const short = (n: string | null) => (n && n.length <= 14 ? n.toLowerCase() : nul
 const long = (n: string | null) => (n && n.length > 14 ? n : null);
 
 function Target({ label, value, sub, up }: { label: string; value: string; sub?: string | null; up: boolean }) {
+  // Size by the longest word too, so "Bodyweight" shrinks to fit instead of splitting mid-word
+  const word = Math.max(...value.split(/\s+/).map((w) => w.length));
+  const size = word > 8 ? "text-sm" : value.length > 10 || word > 6 ? "text-base" : "text-lg";
   return (
-    <div className={`rounded-xl px-2.5 py-2 ${up ? "bg-progressed" : "bg-navy-tint"}`}>
+    <div className={`min-w-0 rounded-xl px-2.5 py-2 ${up ? "bg-progressed" : "bg-navy-tint"}`}>
       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-      <p className={`mt-0.5 font-bold leading-tight text-ink ${value.length > 10 ? "text-base" : "text-lg"} line-clamp-2 break-words`}>{value}</p>
+      <p className={`mt-0.5 font-bold leading-tight text-ink ${size} line-clamp-2 break-words`}>{value}</p>
       {sub && <p className="text-xs font-medium text-muted">{sub}</p>}
     </div>
   );
