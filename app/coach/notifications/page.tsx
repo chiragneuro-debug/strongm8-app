@@ -44,13 +44,16 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
   const [{ data }, { data: week }, { data: clients }] = await Promise.all([
     q,
-    sb.from("notifications_sent").select("outcome, client_id, clients ( name )").not("client_id", "is", null).gte("created_at", since),
+    sb.from("notifications_sent").select("outcome, client_id, clients ( name )").not("client_id", "is", null).gte("created_at", since).order("created_at", { ascending: false }),
     sb.from("clients").select("id, name").order("name"),
   ]);
   const rows = (data ?? []) as unknown as Row[];
   const recent = (week ?? []) as unknown as { outcome: Row["outcome"]; client_id: string; clients: { name: string } | null }[];
   const count = (o: Row["outcome"]) => recent.filter((r) => r.outcome === o).length;
-  const unreachable = Array.from(new Set(recent.filter((r) => r.outcome === "no_device").map((r) => r.clients?.name).filter(Boolean)));
+  // Named only if their latest notification still had no phone: someone who has since set it up drops off.
+  const latest = new Map<string, (typeof recent)[number]>();
+  for (const r of recent) if (!latest.has(r.client_id) && r.outcome !== "off") latest.set(r.client_id, r);
+  const unreachable = Array.from(latest.values()).filter((r) => r.outcome === "no_device").map((r) => r.clients?.name).filter(Boolean);
   const link = (p: Record<string, string | undefined>) => {
     const s = new URLSearchParams(Object.entries({ who, client: searchParams.client, outcome: searchParams.outcome, ...p }).filter(([, v]) => v) as [string, string][]);
     return `/coach/notifications?${s}`;
