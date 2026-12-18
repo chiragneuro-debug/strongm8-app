@@ -735,6 +735,7 @@ export default function WeekEditor({
             key={s.id}
             flush
             desktopOpen
+            closeLabel={`Collapse ${s.label || `Session ${si + 1}`}`}
             title={s.label || `Session ${si + 1}`}
             summary={sessionSummary(si)}
           >

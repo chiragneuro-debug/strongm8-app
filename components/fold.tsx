@@ -16,6 +16,7 @@ export default function Fold({
   flush = false,
   tone,
   className = "",
+  closeLabel,
 }: {
   title: ReactNode;
   summary?: ReactNode;
@@ -26,6 +27,8 @@ export default function Fold({
   flush?: boolean;
   tone?: "amber";
   className?: string;
+  /** A button at the foot of a long card that folds it away again. */
+  closeLabel?: string;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -48,6 +51,24 @@ export default function Fold({
         </svg>
       </summary>
       <div className={`border-t border-line ${flush ? "" : "px-4 py-3"}`}>{children}</div>
+      {closeLabel && (
+        <button
+          type="button"
+          onClick={() => {
+            const el = ref.current;
+            if (!el) return;
+            el.open = false;
+            // Keep the folded card in view: its top may have scrolled far above
+            if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+          }}
+          className="flex w-full items-center justify-center gap-1.5 border-t border-line px-4 py-2 text-xs font-semibold text-muted"
+        >
+          <svg viewBox="0 0 20 20" className="h-4 w-4 rotate-180" aria-hidden>
+            <path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {closeLabel}
+        </button>
+      )}
     </details>
   );
 }
