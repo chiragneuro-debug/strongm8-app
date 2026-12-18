@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card, SectionTitle } from "@/components/ui";
 import { waNumber } from "@/lib/wa";
+import { macroCalorieCheck } from "@/lib/nutrition-suggest";
 import AutoTextarea from "@/components/auto-textarea";
 
 export const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
@@ -268,6 +269,12 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
   const { busy, error, saved, run } = useSave();
   const n = (s: string) => (s.trim() === "" ? null : Math.round(Number(s)));
   const rng = (lo: number | null | undefined, hi: number | null | undefined) => (lo != null && hi != null && lo !== hi ? `${lo}-${hi}` : lo ?? hi ?? "–");
+  const kcalCheck = macroCalorieCheck({
+    calories: { min: n(v.calories_min), max: n(v.calories_max) },
+    protein: { min: n(v.protein_g), max: n(v.protein_max) },
+    carbs: { min: n(v.carbs_g), max: n(v.carbs_max) },
+    fat: { min: n(v.fat_min), max: n(v.fat_max) },
+  });
 
   return (
     <Card>
@@ -288,6 +295,7 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (kcalCheck && !kcalCheck.ok) return; // the mismatch is shown in red above Save
             const today = new Date().toISOString().slice(0, 10);
             const ok = await run((sb) =>
               sb.from("nutrition_targets").upsert(
@@ -330,6 +338,13 @@ export function TargetsForm({ clientId, current }: { clientId: string; current: 
               </label>
             ))}
           </div>
+          {kcalCheck && (
+            <p className={`text-xs ${kcalCheck.ok ? "text-muted" : "text-red-700"}`}>
+              {kcalCheck.ok
+                ? `Macros add up to ${kcalCheck.macroMin === kcalCheck.macroMax ? kcalCheck.macroMin : `${kcalCheck.macroMin}–${kcalCheck.macroMax}`} kcal.`
+                : kcalCheck.message}
+            </p>
+          )}
           <SaveRow busy={busy} error={error} saved={saved} onCancel={() => setOpen(false)} />
         </form>
       )}

@@ -92,3 +92,30 @@ export function gap(avg: number | null, r: Range): { text: string; tone: "good" 
   if (avg > r.max) return { text: `${Math.round(avg - r.max)} over`, tone: avg > r.max * 1.15 ? "low" : "ok" };
   return { text: "in range", tone: "good" };
 }
+
+/**
+ * Calories implied by the macro targets (4 kcal/g protein and carbs, 9 kcal/g
+ * fat), checked against the calorie target. Compares midpoints (a missing max
+ * counts as the min) and allows 5% for rounding. Returns null when the
+ * targets can't be compared (calories, protein, carbs or fat left blank),
+ * otherwise the macro calories and, if they're too far off, a message.
+ */
+export type MaybeRange = { min: number | null; max: number | null };
+export function macroCalorieCheck(t: { calories: MaybeRange; protein: MaybeRange; carbs: MaybeRange; fat: MaybeRange }) {
+  const mid = (r: MaybeRange) => {
+    const lo = r.min ?? r.max, hi = r.max ?? r.min;
+    return lo == null || hi == null ? null : (lo + hi) / 2;
+  };
+  const end = (r: MaybeRange, which: "min" | "max") => r[which] ?? r[which === "min" ? "max" : "min"];
+  const kcal = mid(t.calories), p = mid(t.protein), c = mid(t.carbs), f = mid(t.fat);
+  if (kcal == null || p == null || c == null || f == null) return null;
+  const fromMacros = (w: "min" | "max") => Math.round(4 * end(t.protein, w)! + 4 * end(t.carbs, w)! + 9 * end(t.fat, w)!);
+  const macroMin = fromMacros("min"), macroMax = fromMacros("max");
+  const diff = 4 * p + 4 * c + 9 * f - kcal;
+  const ok = Math.abs(diff) <= 0.05 * kcal;
+  const shown = macroMin === macroMax ? `${macroMin}` : `${macroMin}–${macroMax}`;
+  return {
+    macroMin, macroMax, ok,
+    message: ok ? null : `Protein, carbs and fat add up to ${shown} kcal, ${Math.abs(Math.round(diff))} kcal ${diff > 0 ? "over" : "under"} the calorie target. Change the macros or the calories so they match.`,
+  };
+}

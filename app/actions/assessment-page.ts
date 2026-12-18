@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyUser } from "@/lib/notify";
 import { attempt } from "@/lib/action-result";
-import { NUTRITION_PHASES } from "@/lib/nutrition-suggest";
+import { NUTRITION_PHASES, macroCalorieCheck } from "@/lib/nutrition-suggest";
 
 const isId = (s: string) => /^[0-9a-f-]{36}$/.test(s);
 const LEVELS = ["Beginner", "Intermediate", "Advanced"];
@@ -77,6 +77,9 @@ async function saveTargetsRun(i: TargetsInput) {
   if (!NUTRITION_PHASES.includes(i.phase as never)) throw new Error("Pick a nutrition phase.");
   const ok = (r: [number, number]) => r.every((x) => Number.isFinite(x) && x >= 0) && r[0] <= r[1];
   if (![i.calories, i.protein, i.carbs, i.fat, i.fiber].every(ok)) throw new Error("Each range needs a min no higher than its max.");
+  const r = (x: [number, number]) => ({ min: x[0], max: x[1] });
+  const kcalCheck = macroCalorieCheck({ calories: r(i.calories), protein: r(i.protein), carbs: r(i.carbs), fat: r(i.fat) });
+  if (kcalCheck && !kcalCheck.ok) throw new Error(kcalCheck.message!);
   const today = new Date().toISOString().slice(0, 10);
   const { error } = await sb.from("nutrition_targets").upsert(
     {

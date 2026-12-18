@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, SectionTitle } from "@/components/ui";
-import { gap, NUTRITION_PHASES, suggestNutrition, type NutritionInput, type NutritionPhase, type Range } from "@/lib/nutrition-suggest";
+import { gap, macroCalorieCheck, NUTRITION_PHASES, suggestNutrition, type NutritionInput, type NutritionPhase, type Range } from "@/lib/nutrition-suggest";
 import { saveAssessmentTargets } from "@/app/actions/assessment-page";
 import { unwrap } from "@/lib/action-result";
 
@@ -57,11 +57,17 @@ export default function AssessmentNutrition({
     return Number.isFinite(a) && Number.isFinite(b) && v[0] !== "" && v[1] !== "" ? { min: a, max: b } : null;
   };
 
+  const kcalCheck = (() => {
+    const r = (k: Key) => range(k) ?? { min: null, max: null };
+    return macroCalorieCheck({ calories: r("calories"), protein: r("protein"), carbs: r("carbs"), fat: r("fat") });
+  })();
+
   async function save() {
     setErr(null);
     setMsg(null);
     const r = Object.fromEntries(KEYS.map(([k]) => [k, range(k)])) as Record<Key, Range | null>;
     if (KEYS.some(([k]) => !r[k])) return setErr("Fill in every min and max.");
+    if (kcalCheck && !kcalCheck.ok) return setErr(kcalCheck.message);
     setBusy(true);
     try {
       const pair = (x: Range) => [Math.round(x.min), Math.round(x.max)] as [number, number];
@@ -122,6 +128,13 @@ export default function AssessmentNutrition({
           );
         })}
       </div>
+      {kcalCheck && (
+        <p className={`mt-2 text-xs ${kcalCheck.ok ? "text-muted" : "text-red-700"}`}>
+          {kcalCheck.ok
+            ? `Protein, carbs and fat add up to ${kcalCheck.macroMin}–${kcalCheck.macroMax} kcal.`
+            : kcalCheck.message}
+        </p>
+      )}
       <p className="mt-2 text-xs text-muted">{intake ? `"Eats": average of ${intake.days} day${intake.days === 1 ? "" : "s"} (${intake.source}).` : "No food logged to compare with."}</p>
       {current && (
         <p className="mt-1 text-xs text-muted">
