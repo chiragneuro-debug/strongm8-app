@@ -100,8 +100,15 @@ export function readRound(all: AssessmentRow[], number: number, client: { date_o
   };
   let heightCm = val(/^height$/i);
   if (heightCm !== null && heightCm < 3) heightCm = heightCm * 100; // metres
-  const weightKg = val(/^weight$/i);
-  const leanKg = val(/lean (body )?mass/i);
+  // Weights may be stored in lb (unit "lb"/"lbs" or "201 lbs" in the value): everything here is kg
+  const kgOf = (name: RegExp) => {
+    const hit = Array.from(latest.values()).find((x) => name.test(x.r.test_name) && (x.r.value ?? "").trim());
+    const v = val(name);
+    if (v === null || !hit) return v;
+    return /\b(lbs?|pounds?)\b/i.test(`${hit.r.unit ?? ""} ${hit.r.value ?? ""}`) ? Math.round((v / 2.20462) * 10) / 10 : v;
+  };
+  const weightKg = kgOf(/^weight$/i);
+  const leanKg = kgOf(/lean (body )?mass/i);
   const bodyFat = val(/body fat/i);
   const bmiV = heightCm && weightKg ? Math.round((weightKg / (heightCm / 100) ** 2) * 10) / 10 : null;
   const body: BodyRead = {

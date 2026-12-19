@@ -65,11 +65,14 @@ export function BodyCard({ body, rows, coach, id }: { body: BodyRead; rows: Read
   const lean = bodyRows.find((r) => /lean (body )?mass/i.test(r.test));
   const weight = bodyRows.find((r) => /^weight$/i.test(r.test));
   const was = (r: ReadRow | undefined) => (r?.prev ? `was ${r.prev.value}` : null);
+  // Shown in kg; when it was entered in lb, the entered value too
+  const asEntered = (r: ReadRow | undefined) => (r && /\b(lbs?|pounds?)\b/i.test(`${r.unit ?? ""} ${r.value}`) ? `entered ${r.value}${/lb|pound/i.test(r.value) ? "" : " lb"}` : null);
+  const sub = (r: ReadRow | undefined) => [asEntered(r), was(r)].filter(Boolean).join(" · ") || null;
   const tiles: [string, string, Rating | null, string | null][] = [];
-  if (body.weightKg) tiles.push(["Weight", `${body.weightKg} kg`, null, was(weight)]);
+  if (body.weightKg) tiles.push(["Weight", `${body.weightKg} kg`, null, sub(weight)]);
   if (body.bmi) tiles.push(["BMI", String(body.bmi.value), body.bmi.rating, null]);
   if (body.bodyFat !== null) tiles.push(["Body fat", `${body.bodyFat}%`, fat?.rating ?? null, was(fat)]);
-  if (body.leanKg) tiles.push(["Lean mass", `${body.leanKg} kg`, null, was(lean)]);
+  if (body.leanKg) tiles.push(["Lean mass", `${body.leanKg} kg`, null, sub(lean)]);
   if (coach && body.ffmi) tiles.push(["FFMI", String(body.ffmi), null, null]);
   return (
     <Card>
