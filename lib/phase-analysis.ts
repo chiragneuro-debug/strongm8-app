@@ -242,7 +242,7 @@ const worse = (a: Mark, b: Mark): Mark => {
   return "hit";
 };
 
-type Span = { title: string; fromWeek: number; toWeek: number };
+export type Span = { title: string; fromWeek: number; toWeek: number };
 /** what kind of phase a label is: Hypertrophy, Strength and Muscular endurance by purpose, any other by its name */
 const kindKey = (label: string | null | undefined) => {
   const k = phaseKind(label);
@@ -263,6 +263,9 @@ function phaseSpans(weeks: PWeek[]): Span[] {
   }
   return out;
 }
+
+/** The phase a week is in, as the week titles split the program. */
+export const spanAt = (weeks: PWeek[], week: number): Span | null => phaseSpans(weeks).find((p) => p.fromWeek <= week && week <= p.toWeek) ?? null;
 
 export function phaseAnalysis(d: ProgressData, span: Span, today: string): PhaseAnalysis | null {
   const ws = d.weeks.filter((w) => w.start_date && w.week_number >= span.fromWeek && w.week_number <= span.toWeek).sort((a, b) => a.week_number - b.week_number);

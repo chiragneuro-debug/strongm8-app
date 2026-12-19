@@ -648,6 +648,51 @@ Open: in a Muscular endurance phase a rep test gives sets above 12 reps, which
 the est. 1RM doesn't read, so the next phase's base still comes from the 10 to
 12 rep weeks.
 
+## Changed 19 December: loads follow the logs
+
+Chirag asked for a critical review of the next-phase plan: the volume goal in Hypertrophy, the est. 1RM goal in Strength, and the templates. His words after it: the planning takes too long, the templates don't match the evidence so he rewrites everything by hand, and he doubts the volume goals. He approved all five changes below. Sections above that say otherwise ("the plan decides Weeks 1 to 4", the goal check, the template wave) describe the plan before this date.
+
+**What the review found**
+
+- Last week against last week volume was a load goal in disguise: both Week 4s were the same 5 × 6 to 8, so the only way to "more volume" was more weight. The check also compared the plan done in full with what was logged (8, 7, 6, 6, 6 logged, then the same load planned at 5 × 8, read as +21%).
+- One week's volume is noisy. Across 2,504 pairs of consecutive weeks with the same prescription, it moved by a median 7%, and by more than 10% in 38% of them.
+- Est. 1RM is the right thing to read in Strength, but a typed 4-week % goal sits inside the noise: one rep on the best set is about 3%. Block on block the median change on main lifts was +5% (722 pairs), with a quarter going down.
+- No typed goal was ever saved: 0 of the 4 saved plans and 0 phase notes had one.
+- The templates' weekly wave, 60 to 90 s rests on main lifts, 1 to 3 reps on every main lift by Week 4 of Strength, and accessories driven down to 6 to 8 at 45 s were the weak points. The sessions and movements were fine.
+
+**What changed**
+
+1. **A progressed lift holds one rep range, and its load follows the logs** (double progression). The plan sets the sets, reps and rest of each week and the load Week 1 starts at. After Week 1 the weekly draft moves last week's load by a fixed rule (`loadFromLogs` in `lib/plan-week.ts`):
+   - every planned set at the top of the range: up one step of the client's own ladder;
+   - the plan brings the reps down this week (4 to 6, then 3 to 5): up a step;
+   - a set under the range: the load stays, and comes down a step if that happens two weeks running;
+   - otherwise, or nothing logged: the load stays.
+   It carries on from the load the client used when that isn't the one written (most sets at one weight, within 25% of it). The draft's note says what moved and why. Work set out set by set, bodyweight, band and timed work are left alone. This replaces "the plan decides Weeks 1 to 4" for loads. 2-for-2 is no longer needed on these rows.
+2. **Where Week 1 starts**: the load the est. 1RM gives for the middle of the rep range with two reps in hand (Epley): 75% for 6 to 10, 71% for 8 to 12, 81% for 4 to 6, 78% for 5 to 8, 67% for 10 to 15. A lift whose rep range stays as it is keeps the load it is on. The grid shows the start as one box per row; it is his to change.
+3. **New templates** (`supabase/migrations/0059_templates_steady_reps.sql`; the old ones are kept in `templates_backup_2026_12_19`). Week 1 has a set fewer than Weeks 2 to 4. Sets stop 1 to 2 reps short; the rep test stays on the last set of Week 4.
+
+   | | Main lifts | Accessories |
+   |---|---|---|
+   | Hypertrophy, intermediate and advanced | 3 then 4 sets · 6 to 10 or 8 to 12 · 2 to 3 min | 2 then 3 sets · 10 to 15 · 60 to 90 s |
+   | Hypertrophy, beginner | 2 then 3 sets · 8 to 12 · 2 min | 2 then 3 sets · 10 to 15 · 60 to 90 s |
+   | Strength, intermediate and advanced | 3 then 4 sets · 4 to 6 (Weeks 1 and 2), 3 to 5 (Weeks 3 and 4); lunges and pulls 5 to 8 · 3 to 5 min | 2 then 3 sets · 8 to 12 · 90 s |
+   | Strength, beginner | 2 then 3 sets · 5 to 8 · 2 to 3 min | 2 then 3 sets · 8 to 12 · 90 s |
+
+   Core slots, sessions and movements are as they were. Muscular Endurance and Power are untouched for now.
+4. **6 to 10 and 8 to 12 alternate** in Hypertrophy past beginner. The grid has a "Main lifts, reps" switch per block, set to the other range than the phase before (off the old templates, which end on 6 to 8, that is 8 to 12). The template stores 6 to 10; the switch rewrites the main lifts.
+5. **No typed % goals.** The goal boxes and the goal check are gone from the grid. A lift is read as Up, Held (within 3%) or Down against the last phase of the same kind, as the Training step already does. The client's "This phase" card lists the progressed main lifts with that reading ("4 up, 3 level, 2 still building", each lift on a tap). Because a phase starts light, a lift is only called level or down once Week 4's rep test is logged. Rehab keeps its goal in words.
+6. **Programming Tools**: Hypertrophy rest is 1 to 3 min (was 30 s to 1.5 min) and Strength reps 8 or fewer (was 6 or fewer), so the new templates aren't marked amber. The % is no longer range-checked on a row that follows the logs: where Week 1 starts is not a target.
+
+**Plans saved before this date** have a load for every week and run on as they were (4 plans, all in their first or second week on 19 December). A row is handed to the logs by ticking "The load follows the logs" under Edit, or by changing the block's phase, level or template, which fills it again.
+
+**Not done, on purpose**
+
+- Logged RIR is not used to adjust est. 1RM or the rule: it is on 55% of sets and averages 0.7, too patchy to steer a load.
+- A swapped exercise sitting in a plan row's place keeps last week's load, as before: its ladder isn't known to the plan.
+- Week 1 always takes the plan's load, even where the range didn't change and last week's sets were all at the top. The rule picks that up a week later.
+
+**Checks**: `import-output/.checks/plan-week-test.ts` (the weekly rule, 60 checks), `plan-rules-test.ts` (start loads, rep ranges, ladder steps, 27), `phase-card-test.ts` (the client card, 10), `draft-e2e-test.ts` (a draft built end to end from the logs, 42). The grid and the client card were looked at on a phone width with made-up data; not yet tried signed in on a real client.
+
 ## Still an assumption
 
 - **Est. 1RM** uses the same rule as the phase table (sets of 12 reps or

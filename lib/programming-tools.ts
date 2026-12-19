@@ -3,6 +3,11 @@
 // next-phase plan, and used to mark cells that fall outside it. A cell outside
 // the range is marked, never blocked.
 //
+// Changed 19 December 2026, with the templates (PHASE-REVIEW-PLAN.md): the
+// sheet's Hypertrophy rest (30 s to 1.5 min) is now 1 to 3 min, and Strength
+// reps (6 or fewer) are 8 or fewer, so the new templates' own figures are not
+// marked. The rest of the table is the sheet's.
+//
 // Not in the sheet: Rehab and Maintenance, and a beginner column for Power.
 // Those get no table and no check.
 
@@ -44,7 +49,7 @@ const TABLE: Record<string, Phase> = {
   },
   hypertrophy: {
     duration: "2-4 weeks",
-    rest: ["30 s to 1.5 min", r(30, 90)],
+    rest: ["1-3 min", r(60, 180)],
     relationship: "Moderate volume, moderate intensity",
     levels: {
       beginner: { sets: ["1-3", r(1, 3)], reps: ["8-12", r(8, 12)], load: ["67-80%", r(67, 80)] },
@@ -57,9 +62,9 @@ const TABLE: Record<string, Phase> = {
     rest: ["2-5 min", r(120, 300)],
     relationship: "Low volume, high intensity",
     levels: {
-      beginner: { sets: ["1-3", r(1, 3)], reps: ["6 or fewer", r(null, 6)], load: ["70% or more", r(70, null)] },
-      intermediate: { sets: ["3 or more", r(3, null)], reps: ["6 or fewer", r(null, 6)], load: ["80% or more", r(80, null)] },
-      advanced: { sets: ["3 or more", r(3, null)], reps: ["6 or fewer", r(null, 6)], load: ["85% or more", r(85, null)] },
+      beginner: { sets: ["1-3", r(1, 3)], reps: ["8 or fewer", r(null, 8)], load: ["70% or more", r(70, null)] },
+      intermediate: { sets: ["3 or more", r(3, null)], reps: ["8 or fewer", r(null, 8)], load: ["80% or more", r(80, null)] },
+      advanced: { sets: ["3 or more", r(3, null)], reps: ["8 or fewer", r(null, 8)], load: ["85% or more", r(85, null)] },
     },
   },
   power: {

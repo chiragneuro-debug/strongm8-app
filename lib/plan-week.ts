@@ -23,12 +23,27 @@
 //    row is frozen and gets no "ahead" note.
 // The plan itself is never changed from here.
 //
+// Changed 19 December 2026: loads follow the logs. A progressed row of a plan
+// saved from then on (`follow`) has a load for Week 1 only, where the phase
+// starts. In Weeks 2 to 4 its sets, reps and rest are still the plan's, and
+// its load is last week's moved by what the client did (loadFromLogs):
+//  - every planned set at the top of the rep range: up a step of their ladder;
+//  - the plan brings the reps down this week (4 to 6, then 3 to 5): up a step;
+//  - a set under the range: the load stays, and comes down a step when that
+//    happens two weeks running;
+//  - anything else, or nothing logged: the load stays.
+// It carries on from the load the client used when that is not the one
+// written (most sets at one weight, within 25% of it). The draft says what
+// moved and why. Rows of plans saved before then have a load for every week
+// and take it as before.
+//
 // Pure, apart from loadPlanPhase. With no plan, or before 0053 is run, drafts
 // are made as before (lib/week-draft.ts).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { exerciseKey } from "@/lib/units";
-import { isMain, phaseTypeOf, weightText, type Aim, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession } from "@/lib/phase-plan";
+import { followsLogs, isMain, phaseTypeOf, stepFrom, unitIn, weightText, wholeLoad, wordingOf, type Aim, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession } from "@/lib/phase-plan";
+import { parseReps } from "@/lib/programming-tools";
 import { firstNum, topOfRange, twoForTwo } from "@/lib/progression";
 
 /** One 4-week block of a saved plan. */
@@ -126,19 +141,28 @@ export function planLabel(phase: SavedPhase, week: number, lastLabel: string | n
 // One plan row, one week
 // ---------------------------------------------------------------------------
 
-export type Planned = { sets: number | null; reps: string | null; weight: string | null; rest: string | null; /** % of est. 1RM, when the row has a load figure */ pct: number | null };
+export type Planned = {
+  sets: number | null; reps: string | null; weight: string | null; rest: string | null;
+  /** % of est. 1RM, when the row has a load figure */
+  pct: number | null;
+  /** the plan has no load for this week: it follows last week's logs */
+  byLogs?: boolean;
+};
 type Prescribed = { prescribed_sets: number | null; prescribed_reps: string | null; prescribed_weight: string | null; prescribed_rest: string | null };
 
 /** What the plan has for a row in a week of the block (index 0 to 3). Blanks fall back to what was prescribed. */
 export function planned(row: PlanRow, index: number, fallback?: Prescribed | null): Planned {
   const w = row.weeks[Math.min(Math.max(index, 0), row.weeks.length - 1)];
-  const text = weightText(row, w.weight ?? null).trim();
+  // After Week 1 a row that follows the logs has no load of its own: the load is last week's, moved by loadFromLogs
+  const byLogs = index > 0 && followsLogs(row);
+  const text = byLogs ? "" : weightText(row, w.weight ?? null).trim();
   return {
     sets: w.sets ?? fallback?.prescribed_sets ?? null,
     reps: (w.reps ?? "").trim() || fallback?.prescribed_reps || null,
     weight: text || fallback?.prescribed_weight || null,
     rest: (w.rest ?? "").trim() || fallback?.prescribed_rest || null,
-    pct: w.weight != null ? w.pct ?? null : null,
+    pct: !byLogs && w.weight != null ? w.pct ?? null : null,
+    ...(byLogs ? { byLogs } : {}),
   };
 }
 
@@ -151,7 +175,7 @@ const sameLoad = (e: Prescribed, p: Planned) => (e.prescribed_sets ?? null) === 
 /** "3 × 10 to 12 · 47.5 kg dumbbell in each hand (75%) · 60s" */
 export function plannedText(p: Planned) {
   const dose = [p.sets != null ? String(p.sets) : null, p.reps].filter(Boolean).join(" × ");
-  return [dose, p.weight ? `${p.weight}${p.pct != null ? ` (${p.pct}%)` : ""}` : null, p.rest].filter(Boolean).join(" · ");
+  return [dose, p.weight ? `${p.weight}${p.pct != null ? ` (${p.pct}%)` : ""}` : p.byLogs ? "load from the logs" : null, p.rest].filter(Boolean).join(" · ");
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +285,10 @@ export type LastWeekFacts = {
   before: Record<string, number | null | undefined>;
   /** exercises of a session skipped whole: the week's note says so once, so they get no note of their own */
   skipped?: Set<string>;
+  /** the weight of each logged set, in set order, by exercise id: as its prescription is written (one dumbbell of a pair) and in that text's unit */
+  loads?: Map<string, (number | null)[]>;
+  /** the week before, a set of the exercise fell under the bottom of its rep range: by exercise name (lower case) */
+  under?: Record<string, boolean | undefined>;
 };
 
 export type DraftRow = Prescribed & {
@@ -297,6 +325,84 @@ function leftPlan(src: Prescribed, was: Planned): string | null {
   if ((src.prescribed_sets ?? null) !== (was.sets ?? null) || norm(src.prescribed_reps) !== norm(was.reps))
     return `${[src.prescribed_sets, src.prescribed_reps].filter((x) => x != null && x !== "").join(" × ")} where the plan had ${[was.sets, was.reps].filter((x) => x != null && x !== "").join(" × ")}`;
   return null;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The load most of last week's sets were done at, when it is not the one written but near it. Further off is a slip in logging, or another way of counting the load. */
+function usedLoad(loads: (number | null)[] | undefined, written: number): number | null {
+  const ws = (loads ?? []).filter((w): w is number => w != null && w > 0);
+  if (!ws.length || written <= 0) return null;
+  const n = new Map<number, number>();
+  for (const w of ws) n.set(r2(w), (n.get(r2(w)) ?? 0) + 1);
+  const [top, count] = Array.from(n).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  if (count * 2 <= ws.length || Math.abs(top - written) < 0.01) return null;
+  return Math.abs(top / written - 1) <= 0.25 ? top : null;
+}
+
+/** What last week's logs make of a row's load. `steps` is rungs of the client's ladder: up, down, or 0 for the load staying. */
+export type LoadCall = { weight: string | null; steps: number; note: string | null };
+
+/**
+ * The new week's load for a row that follows the logs: last week's, moved by
+ * what the client did (the rule is at the top of this file). `nowReps` is the
+ * plan's rep range for the new week. Bodyweight, band and timed work have no
+ * figure to move, and work set out set by set is left for Chirag.
+ */
+export function loadFromLogs(row: PlanRow, src: SrcEx, nowReps: string | null, facts: LastWeekFacts): LoadCall {
+  const text = src.prescribed_weight;
+  const keep: LoadCall = { weight: text, steps: 0, note: null };
+  const range = parseReps(src.prescribed_reps);
+  const unit = unitIn(text) ?? row.unit;
+  const { wording, written } = wordingOf(text, unit);
+  if (written == null || !range || !wording.includes("{n}")) return keep;
+  if (src.set_plan?.length) return { ...keep, note: "Set by set last week, so the load is left as it was: move it by hand." };
+  const done = (facts.logged.get(src.id) ?? []).filter((r): r is number => r != null);
+  if (!done.length) return { ...keep, note: facts.anyLogged && !facts.skipped?.has(src.id) ? "Not logged last week, so the load stays." : null };
+
+  const used = usedLoad(facts.loads?.get(src.id), written);
+  const from = used ?? written;
+  // The ladder is in the unit the plan row is in; a weight written in another unit moves by that unit's usual step
+  const rungs = unit === row.unit ? row : { ...row, ladder: [], step: unit === "kg" ? 2.5 : 5 };
+  const write = (w: number) => wording.replace("{n}", String(r2(w)));
+  const said = done.join(", ");
+  const asked = src.prescribed_reps ?? "";
+  const next = parseReps(nowReps);
+  const lower = !!next && next.hi < range.hi;
+  const allTop = done.length >= (src.prescribed_sets ?? 1) && done.every((r) => r >= range.hi);
+  const under = done.some((r) => r < range.lo);
+  const again = under && !!facts.under?.[src.exercise_name.trim().toLowerCase()];
+
+  const steps = under ? (again && !lower ? -1 : 0) : (allTop ? 1 : 0) + (lower ? 1 : 0);
+  let to = from;
+  for (let i = 0; i < Math.abs(steps); i++) to = stepFrom(to, rungs, steps > 0 ? 1 : -1);
+  const out: string[] = [];
+  if (used != null) out.push(`Logged at ${write(used)} where ${text} was written: this week carries on from there.`);
+  if (steps < 0) out.push(`Load down: a set fell under ${asked} two weeks running (${said} last week).`);
+  else if (under) out.push(lower ? `A set fell under ${asked} last week (${said}), so the load stays while the reps come down to ${nowReps}.` : `A set fell under ${asked} last week (${said}), so the load stays. It comes down a step if that happens again.`);
+  else if (allTop && lower) out.push(`Load up two steps: every set reached the top of ${asked} last week (${said}), and the reps come down to ${nowReps}.`);
+  else if (allTop) out.push(`Load up: every set reached the top of ${asked} last week (${said}).`);
+  else if (lower) out.push(`Load up a step: the reps come down to ${nowReps} this week.`);
+  if (to !== from) {
+    out.push(`${write(from)} to ${write(to)}.`);
+    const whole = wholeLoad(from, row);
+    const change = whole > 0 ? Math.round((wholeLoad(to, row) / whole - 1) * 100) : 0;
+    if (change >= 10) out.push(`A big step (+${change}%): expect the reps to start at the bottom of the range.`);
+  }
+  return { weight: to === written ? text : write(to), steps, note: out.join(" ") || null };
+}
+
+/** The note on a row whose load follows the logs: what moved the load, and what else changed. */
+function followNote(row: PlanRow, index: number, src: SrcEx, now: Planned, call: LoadCall): string | null {
+  const out: string[] = [];
+  const reshaped = (src.prescribed_sets ?? null) !== (now.sets ?? null) || norm(src.prescribed_reps) !== norm(now.reps);
+  if (src.set_plan?.length && reshaped) out.push("Set by set last week: the plan's sets and reps replace those targets.");
+  if (call.note) out.push(call.note);
+  // last week's sets or reps were not the plan's (the load is not the plan's to compare)
+  const was = planned(row, index - 1, src);
+  const left = leftPlan({ ...src, prescribed_weight: was.weight }, was);
+  if (left) out.push(`Last week left the plan (${left}). This week takes the plan's sets and reps again; the load carries on from last week's.`);
+  return out.join(" ") || null;
 }
 
 function noteFor(row: PlanRow, index: number, src: SrcEx | null, now: Planned, facts: LastWeekFacts): string | null {
@@ -343,7 +449,10 @@ export function draftFromPlan(phase: SavedPhase, weekNumber: number, source: Src
   const withTest = (note: string | null, test: boolean) => [note, test ? REP_TEST_NOTE : null].filter(Boolean).join(" ") || null;
 
   const followed = (row: PlanRow, src: SrcEx | null): DraftRow => {
-    const now = planned(row, index, src);
+    const column = planned(row, index, src);
+    // After Week 1 a row that follows the logs takes last week's load, moved by what the client did
+    const call = src && column.byLogs ? loadFromLogs(row, src, column.reps, facts) : null;
+    const now = call ? { ...column, weight: call.weight } : column;
     const test = repTestDue(phase, weekNumber, row, src?.pattern, now.reps);
     return {
       from: src?.id ?? null,
@@ -354,7 +463,7 @@ export function draftFromPlan(phase: SavedPhase, weekNumber: number, source: Src
       aim: row.aim,
       keepSetPlan: !!src && sameLoad(src, now),
       rep_test: test,
-      suggestion: withTest(noteFor(row, index, src, now, facts), test),
+      suggestion: withTest(call && src ? followNote(row, index, src, now, call) : noteFor(row, index, src, now, facts), test),
     };
   };
 

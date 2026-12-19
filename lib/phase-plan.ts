@@ -2,8 +2,15 @@
 // Pure rules, shared by the review page (server) and the plan grid (browser).
 //
 // A plan is one, two or three blocks of 4 weeks. Each block has a training
-// phase and, for every exercise, maintain or progress, a goal, and Weeks 1 to
-// 4 as sets × reps @ % of est. 1RM (weight), rest.
+// phase and, for every exercise, maintain or progress, the sets, reps and rest
+// of Weeks 1 to 4, and the load Week 1 starts at.
+//
+// Changed 19 December 2026 (PHASE-REVIEW-PLAN.md): a progressed row holds one
+// rep range and its load follows the client's logs (`follow`). The plan sets
+// where Week 1 starts; Weeks 2 to 4 are worked out week by week in
+// lib/plan-week.ts. Plans saved before that have a load for every week and
+// run on as they were. The typed % goals and the goal check are gone: the
+// phase review's Up, Held or Down says how a lift did.
 //
 // The rules, in one place:
 //   - Est. 1RM is the phase table's figure: Epley from weighted sets of 12
@@ -14,9 +21,10 @@
 //     weight is help, not load. A row with no est. 1RM takes only sets and
 //     rest from the template; its reps and load are set by hand.
 //   - Pre-fill: sets, reps and rest from the template for the level, phase
-//     and days, matched by movement. The % is what the top of the week's rep
-//     range allows (Epley), pulled inside the Programming Tools range when the
-//     reps are inside it.
+//     and days, matched by movement. Week 1 starts at the load the est. 1RM
+//     gives for the middle of the rep range with two reps in hand (Epley):
+//     75% for 6 to 10, 71% for 8 to 12, 81% for 4 to 6. A row whose rep range
+//     stays as it is keeps the load it is on: the logs have already set it.
 //   - Every figure a row shows is in the terms its weight is written in: one
 //     dumbbell for "in each hand", one side for "each side". Clients sometimes
 //     log the pair instead (60 for "Barbell + 30 kg each side"), which would
@@ -41,15 +49,14 @@
 //     step is counted from the weight prescribed now, and the row says so.
 //     Loads are written in the words the plan already uses ("17.5 kg dumbbell
 //     in each hand").
-//   - The range check and the default goal apply to the main movements.
-//     Accessory and core rows are left alone: the templates themselves
-//     program those outside the phase's range (10 to 12 reps in Strength).
-//   - The goal check counts every set at the top of its rep range: the plan
-//     done in full.
+//   - The range check applies to the main movements. Accessory and core rows
+//     are left alone: the templates themselves program those outside the
+//     phase's range (8 to 12 reps in Strength). The % is only checked on a
+//     row with a load for every week: where Week 1 starts is not a target.
 
 import { bestE1rm, epley, exerciseKey, outlierSets, toUnit, type ProgressData, type PSet, type Unit } from "@/lib/progress-calc";
 import { bodyWeightNow, freeWeight, helped, helpOnly, machines, perOne, saysSupport, unitIn } from "@/lib/logged-weight";
-import { clampPct, outside, parseReps, type Tools } from "@/lib/programming-tools";
+import { outside, parseReps, type Tools } from "@/lib/programming-tools";
 import { clientReps, type TemplateSlot, type TemplateStructure } from "@/lib/progression";
 
 export type Aim = "maintain" | "progress";
@@ -59,8 +66,15 @@ export type PlanRow = {
   exercise: string;
   pattern: string | null;
   aim: Aim;
-  /** % up by Week 4: est. 1RM in Strength, volume in Hypertrophy */
-  goal: number | null;
+  /**
+   * Loads follow the logs: the plan sets where Week 1 starts, and each later
+   * week's load comes from what the client did the week before
+   * (lib/plan-week.ts). Not set on plans saved before 19 December 2026, whose
+   * rows have a load for every week.
+   */
+  follow?: boolean;
+  /** no longer used: the typed % goal of plans before 19 December 2026 */
+  goal?: number | null;
   /** the goal in words (Rehab) */
   goalNote: string;
   /** the unit this exercise is written and logged in: a client on kg can still train on lb plates */
@@ -70,9 +84,9 @@ export type PlanRow = {
   best: number | null;
   /** this row's own choice; null follows the plan's switch */
   pick: "last" | "best" | null;
-  /** volume of the last logged week of the phase just finished */
-  refVolume: number | null;
-  refWeek: number | null;
+  /** no longer used: what the volume goal was checked against */
+  refVolume?: number | null;
+  refWeek?: number | null;
   /** how the weight is written, with {n} for the figure: "{n} kg dumbbell in each hand", "Bodyweight" */
   wording: string;
   /** the client's usual step, counted from this weight: used only when the ladder is not known */
@@ -117,12 +131,11 @@ const SUPPORT = new Set(["accessory", "anterior core", "lateral core", "posterio
 /** A main movement (squat, hinge, lunge, push, press, the pulls): range-checked, and given a goal by default. */
 export const isMain = (pattern: string | null | undefined) => !!(pattern ?? "").trim() && !SUPPORT.has(pattern!.trim().toLowerCase());
 
-export type GoalKind = "e1rm" | "volume" | "note" | null;
-export function goalKind(phaseType: string): GoalKind {
-  const k = phaseKey(phaseType);
-  return k === "strength" ? "e1rm" : k === "hypertrophy" ? "volume" : k === "rehab" ? "note" : null;
-}
-export const GOAL_LABEL = { e1rm: "est. 1RM", volume: "volume" } as const;
+/** Rehab rows carry a goal in words ("Pain-free to 90 degrees"). No other phase has a typed goal. */
+export const goalInWords = (phaseType: string) => phaseKey(phaseType) === "rehab";
+
+/** The row's loads follow the logs after Week 1. A maintained row is frozen, so it never does. */
+export const followsLogs = (row: Pick<PlanRow, "follow" | "aim">) => !!row.follow && row.aim === "progress";
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -169,13 +182,29 @@ const written = (load: number, row: Body) => (row.body == null ? load : row.supp
 export const weightFromPct = (pct: number, base: number, row: Loaded) => onLadder(written((pct / 100) * base, row), row);
 export const pctFromWeight = (weight: number, base: number, row: Body) => (base > 0 ? Math.round((wholeLoad(weight, row) / base) * 100) : null);
 
-/** The % the top of a rep range allows, inside the Programming Tools range when the reps are. */
-export function pctFromReps(reps: string, tools: Tools | null, main: boolean): number | null {
+/** Reps left in hand on the first set of a phase: where Week 1 starts leaves room to climb the range. */
+export const START_IN_HAND = 2;
+/** The % of est. 1RM a rep range starts at: the middle of the range with two reps in hand (Epley). */
+export function startPct(reps: string): number | null {
   const r = parseReps(reps);
   if (!r) return null;
-  const raw = Math.round(100 / (1 + r.hi / 30));
-  if (!tools || !main) return raw;
-  return outside(tools, { sets: null, reps, pct: null, rest: "" }).reps ? raw : Math.round(clampPct(raw, tools));
+  return Math.round(100 / (1 + ((r.lo + r.hi) / 2 + START_IN_HAND) / 30));
+}
+
+/**
+ * The next weight up (1) or down (-1) from a written weight: the next rung of
+ * the client's ladder, and past its ends the gap at that end; with no ladder,
+ * their usual step. On a pull-up written as support, up is less support.
+ */
+export function stepFrom(weight: number, row: Pick<PlanRow, "step" | "ladder"> & Body, dir: 1 | -1): number {
+  const d = row.body != null && row.support ? -dir : dir;
+  const r2 = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+  const L = row.ladder;
+  if (L && L.length >= 2) {
+    if (d > 0) return L.find((w) => w > weight + 0.01) ?? r2(weight + (L[L.length - 1] - L[L.length - 2]));
+    return [...L].reverse().find((w) => w < weight - 0.01) ?? r2(weight - (L[1] - L[0]));
+  }
+  return r2(weight + d * (row.step > 0 ? row.step : 2.5));
 }
 
 /** How a planned weight reads to the client: "17.5 kg dumbbell in each hand". */
@@ -256,21 +285,64 @@ export function maintainWeeks(row: PlanRow, loadBase: LoadBase): PlanWeek[] {
   return WEEKS.map(() => ({ ...row.current, pct: base && row.current.weight != null ? pctFromWeight(row.current.weight, base, row) : null }));
 }
 
-/** Progress: the template's wave where there is one, and the load from each week's rep range. */
-export function progressWeeks(row: PlanRow, slots: (SavedSlot | null)[], tools: Tools | null, loadBase: LoadBase): PlanWeek[] {
+const sameRange = (a: string, b: string) => {
+  const x = parseReps(a), y = parseReps(b);
+  return !!x && !!y && x.lo === y.lo && x.hi === y.hi;
+};
+
+/** Hypertrophy past beginner: the main lifts take one of two rep ranges, turn about from phase to phase. */
+export const MAIN_REPS = ["6-10", "8-12"];
+const repsKey = (reps: string | null | undefined) => { const r = parseReps(reps); return r ? `${r.lo}-${r.hi}` : ""; };
+export const repChoices = (phaseType: string, level: string | null): string[] => (phaseKey(phaseType) === "hypertrophy" && (level ?? "").toLowerCase() !== "beginner" ? MAIN_REPS : []);
+/** The other range of the two. */
+export const otherReps = (reps: string | null) => (reps === MAIN_REPS[1] ? MAIN_REPS[0] : MAIN_REPS[1]);
+/** The range a block's progressed main lifts are on in Week 1, when it is one of the two. */
+export function mainRepsOf(sessions: PlanSession[]): string | null {
+  const n = new Map<string, number>();
+  for (const r of sessions.flatMap((s) => s.rows)) {
+    const k = repsKey(r.weeks[0]?.reps);
+    if (r.aim === "progress" && isMain(r.pattern) && MAIN_REPS.includes(k)) n.set(k, (n.get(k) ?? 0) + 1);
+  }
+  return Array.from(n).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+/**
+ * The range to plan next: the other one than the main lifts are on now. Off an
+ * older template, whose main lifts end a phase on 6 to 8, that is 8 to 12.
+ */
+export function nextMainReps(current: PlanSession[]): string {
+  const tops = current.flatMap((s) => s.rows).filter((r) => isMain(r.pattern)).map((r) => parseReps(r.current.reps)?.hi).filter((n): n is number => n != null).sort((a, b) => a - b);
+  if (!tops.length) return MAIN_REPS[0];
+  return tops[Math.floor(tops.length / 2)] <= 10 ? MAIN_REPS[1] : MAIN_REPS[0];
+}
+
+/**
+ * Progress: the template's sets, reps and rest for each week, and one load,
+ * where Week 1 starts. Weeks 2 to 4 carry that load only as a marker: the
+ * weekly draft works theirs out from the logs. `mainReps` is the rep range
+ * picked for the block's main lifts, where the phase has a choice.
+ */
+export function progressWeeks(row: PlanRow, slots: (SavedSlot | null)[], loadBase: LoadBase, mainReps?: string | null): PlanWeek[] {
   const base = baseOf(row, loadBase);
-  const main = isMain(row.pattern);
-  return WEEKS.map((wi) => {
+  const now = row.current;
+  const pick = mainReps && isMain(row.pattern) ? mainReps : null;
+  const scheme = WEEKS.map((wi) => {
     const slot = slots[wi];
-    const sets = slot ? parseInt(slot.sets, 10) || row.current.sets : row.current.sets;
-    const rest = slot?.rest ?? row.current.rest;
-    // The template brings reps down as the load goes up. With no est. 1RM the load can't follow,
-    // so the reps (or the time) stay as they are and only sets and rest take the template's wave.
-    if (!base) return { sets, reps: row.current.reps, rest, pct: null, weight: row.current.weight };
-    const reps = slot?.reps ? slotReps(slot.reps, row.current.reps) : row.current.reps;
-    const pct = slot?.pct ?? pctFromReps(reps, tools, main) ?? (row.current.weight != null ? pctFromWeight(row.current.weight, base, row) : null);
-    return { sets, reps, rest, pct, weight: pct != null ? weightFromPct(pct, base, row) : row.current.weight };
+    const sets = slot ? parseInt(slot.sets, 10) || now.sets : now.sets;
+    const rest = slot?.rest ?? now.rest;
+    // With no est. 1RM a new rep range has no load to go with it, so the reps (or the time) stay as they are
+    const asked = slot?.reps ? (pick && MAIN_REPS.includes(repsKey(slot.reps)) ? pick : slot.reps) : null;
+    return { sets, rest, reps: base && asked ? slotReps(asked, now.reps) : now.reps };
   });
+  let pct: number | null = null, weight = now.weight;
+  if (base) {
+    // The same range as now: the logs have already set the load, so it carries on
+    if (now.weight != null && sameRange(scheme[0].reps, now.reps)) pct = pctFromWeight(now.weight, base, row);
+    else {
+      pct = slots[0]?.pct ?? startPct(scheme[0].reps) ?? (now.weight != null ? pctFromWeight(now.weight, base, row) : null);
+      if (pct != null) weight = weightFromPct(pct, base, row);
+    }
+  }
+  return scheme.map((w) => ({ ...w, pct, weight }));
 }
 
 /** Loads again from the same %, after the base changed. Rows with no % keep their weights. */
@@ -282,17 +354,24 @@ export function reload(row: PlanRow, loadBase: LoadBase): PlanRow {
   return { ...row, weeks: row.weeks.map((w) => (w.pct != null ? { ...w, weight: weightFromPct(w.pct, base, row) } : w.weight != null ? { ...w, pct: pctFromWeight(w.weight, base, row) } : w)) };
 }
 
-/** A row set to an aim, its weeks filled for it and its goal reset for the phase. */
-export function withAim(row: PlanRow, aim: Aim, phaseType: string, slots: (SavedSlot | null)[], tools: Tools | null, loadBase: LoadBase): PlanRow {
-  const kind = goalKind(phaseType);
-  const next = { ...row, aim };
-  if (aim === "maintain") return { ...next, goal: null, weeks: maintainWeeks(next, loadBase) };
-  // Goals are the coach's to set: a phase with no numeric goal clears one left from another phase
-  return { ...next, goal: kind === "e1rm" || kind === "volume" ? row.goal : null, weeks: progressWeeks(next, slots, tools, loadBase) };
+/** A row set to an aim, its weeks filled for it. A progressed row's loads follow the logs from here on. */
+export function withAim(row: PlanRow, aim: Aim, slots: (SavedSlot | null)[], loadBase: LoadBase, mainReps?: string | null): PlanRow {
+  const next = { ...row, aim, follow: aim === "progress", goal: null };
+  return { ...next, weeks: aim === "maintain" ? maintainWeeks(next, loadBase) : progressWeeks(next, slots, loadBase, mainReps) };
 }
 
-/** Every row of a block filled again: after the phase, the level or the template changed. */
-export function refill(sessions: PlanSession[], phaseType: string, tpl: TemplateStructure | null, firstWeek: number, tools: Tools | null, loadBase: LoadBase, resetGoals = true): PlanSession[] {
+/** A row's load set for every week by hand again, or handed back to the logs (the weeks then carry Week 1's load). */
+export function withFollow(row: PlanRow, follow: boolean): PlanRow {
+  return { ...row, follow, weeks: follow ? row.weeks.map((w) => ({ ...w, pct: row.weeks[0].pct, weight: row.weeks[0].weight })) : row.weeks };
+}
+
+/** Where Week 1 starts, set by hand: on a row that follows the logs the other weeks carry the same marker. */
+export function withStart(row: PlanRow, patch: Pick<PlanWeek, "pct" | "weight">): PlanRow {
+  return { ...row, weeks: row.weeks.map((w, i) => (i === 0 || followsLogs(row) ? { ...w, ...patch } : w)) };
+}
+
+/** Every row of a block filled again: after the phase, the level, the template or the main lifts' rep range changed. */
+export function refill(sessions: PlanSession[], phaseType: string, tpl: TemplateStructure | null, firstWeek: number, loadBase: LoadBase, mainReps?: string | null): PlanSession[] {
   return sessions.map((s, si) => {
     const seen = new Map<string, number>();
     return {
@@ -303,7 +382,7 @@ export function refill(sessions: PlanSession[], phaseType: string, tpl: Template
         seen.set(k, nth + 1);
         const slots = slotsFor(tpl, firstWeek, si, r.pattern, nth);
         const aim: Aim = slots[0]?.aim ?? r.aim;
-        return withAim(resetGoals ? { ...r, goal: null } : r, phaseKey(phaseType) === "maintenance" ? "maintain" : aim, phaseType, slots, tools, loadBase);
+        return withAim(r, phaseKey(phaseType) === "maintenance" ? "maintain" : aim, slots, loadBase, mainReps);
       }),
     };
   });
@@ -315,7 +394,7 @@ export const newId = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
 export function blankRow(unit: Unit, pattern: string | null = null): PlanRow {
   const current: PlanWeek = { sets: 3, reps: "10 to 12", pct: null, weight: null, rest: "90s" };
   return {
-    id: newId(), exercise: "", pattern, aim: "progress", goal: null, goalNote: "", unit, last: null, best: null, pick: null, refVolume: null, refWeek: null,
+    id: newId(), exercise: "", pattern, aim: "progress", follow: true, goalNote: "", unit, last: null, best: null, pick: null,
     wording: `{n} ${unit}`, step: usualStep(unit), anchor: null, current, weeks: WEEKS.map(() => copy(current)),
   };
 }
@@ -324,7 +403,7 @@ export function blankRow(unit: Unit, pattern: string | null = null): PlanRow {
 export function swapped(row: PlanRow, f: Figures | undefined, loadBase: LoadBase): PlanRow {
   const unit = unitIn(f?.wording) ?? f?.unit ?? row.unit;
   const wording = f?.wording ?? (unit !== row.unit ? `{n} ${unit}` : row.wording);
-  return reload({ ...row, unit, wording, ...figuresFor(f, wording, unit), pick: null, refVolume: null, refWeek: null }, loadBase);
+  return reload({ ...row, unit, wording, ...figuresFor(f, wording, unit), pick: null }, loadBase);
 }
 
 /** A row whose weight is now written another way (per hand, or plain): the figures of the weeks written that way. */
@@ -387,34 +466,24 @@ export function weekParts(row: PlanRow, w: PlanWeek) {
 }
 export const sameWeek = (a: PlanWeek, b: PlanWeek) => a.sets === b.sets && a.reps === b.reps && a.weight === b.weight && a.rest === b.rest && a.pct === b.pct;
 
-const seconds = (reps: string) => {
-  const m = /(\d+)(?:\s*(?:-|–|to)\s*(\d+))?\s*(s|sec|secs|seconds)\b/i.exec(reps);
-  return m ? Number(m[2] ?? m[1]) : null;
-};
-
-/** Week 4 done in full (every set at the top of its range) against the goal. */
-export function goalCheck(row: PlanRow, kind: GoalKind, loadBase: LoadBase): { text: string; met: boolean | null } | null {
-  if (row.aim !== "progress" || (kind !== "e1rm" && kind !== "volume")) return null;
-  // Help that is not taken off a body weight is not load: more of it is less work
-  if (row.body == null && helped(row.exercise, row.wording)) return null;
-  // Without a goal the line is only shown for the main movements, to keep the grid short
-  if (row.goal == null && !isMain(row.pattern)) return null;
-  const w = row.weeks[3];
-  const reps = parseReps(w.reps);
-  const signed = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
-  const goal = row.goal != null ? ` Goal ${signed(row.goal)}.` : "";
-  if (kind === "e1rm") {
-    const base = baseOf(row, loadBase);
-    if (!base || w.weight == null || !reps || reps.hi > 12) return row.goal != null ? { text: "No est. 1RM to check this goal against.", met: null } : null;
-    const est = epley(wholeLoad(w.weight, row), reps.hi);
-    const change = Math.round((est / base - 1) * 100);
-    return { text: `Week 4 in full is an est. 1RM of ${round1(est)} ${row.unit}: ${signed(change)} on the base.${goal}`, met: row.goal != null ? change >= row.goal : null };
-  }
-  const amount = reps?.hi ?? seconds(w.reps);
-  if (!row.refVolume || !w.sets || !amount) return row.goal != null ? { text: "Nothing logged last phase to check this goal against.", met: null } : null;
-  const planned = w.sets * amount * (wholeLoad(w.weight ?? 0, row) || 1);
-  const change = Math.round((planned / row.refVolume - 1) * 100);
-  return { text: `Week 4 in full is ${signed(change)} volume on week ${row.refWeek} of last phase.${goal}`, met: row.goal != null ? change >= row.goal : null };
+/**
+ * A row's weeks in runs that read the same: "Week 1", "Weeks 2 to 4". On a row
+ * whose loads follow the logs the load is left out of the comparison: it is
+ * said once, as where Week 1 starts.
+ */
+export function weekRuns(row: PlanRow): { label: string; week: PlanWeek }[] {
+  const follow = followsLogs(row);
+  const same = (a: PlanWeek, b: PlanWeek) => (follow ? a.sets === b.sets && a.reps === b.reps && a.rest === b.rest : sameWeek(a, b));
+  const runs: { from: number; to: number; week: PlanWeek }[] = [];
+  row.weeks.forEach((w, i) => {
+    const last = runs[runs.length - 1];
+    if (last && same(last.week, w)) last.to = i;
+    else runs.push({ from: i, to: i, week: w });
+  });
+  return runs.map((r) => ({
+    week: r.week,
+    label: r.from === 0 && r.to === row.weeks.length - 1 ? "All four weeks" : r.from === r.to ? `Week ${r.from + 1}` : r.to === r.from + 1 ? `Weeks ${r.from + 1} and ${r.to + 1}` : `Weeks ${r.from + 1} to ${r.to + 1}`,
+  }));
 }
 
 /**
@@ -434,10 +503,14 @@ export function jump(row: PlanRow, machine?: FigMachine | null): string | null {
   return `${lead} Check the est. 1RM before trusting these loads: the logs may not match how the weight is written, or the load was cut on purpose.`;
 }
 
-/** The parts of a week's cell outside the Programming Tools range. Only progressed main movements are checked. */
+/**
+ * The parts of a week's cell outside the Programming Tools range. Only
+ * progressed main movements are checked, and the % only where the plan sets a
+ * load for every week: on a row that follows the logs it is where Week 1 starts.
+ */
 export function outsideRange(row: PlanRow, w: PlanWeek, tools: Tools | null) {
   if (!tools || row.aim !== "progress" || !isMain(row.pattern)) return { sets: false, reps: false, pct: false, rest: false };
-  return outside(tools, w);
+  return outside(tools, followsLogs(row) ? { ...w, pct: null } : w);
 }
 
 // ---------------------------------------------------------------------------
@@ -575,11 +648,6 @@ export type SourceSession = { id: string; label: string; order_index: number; ex
  * `ref` is the phase the "last phase" figures come from.
  */
 export function currentStructure(d: ProgressData, source: SourceSession[], ref: { fromWeek: number; toWeek: number } | null, figures: Record<string, Figures>): PlanSession[] {
-  const setsBy = new Map<string, PSet[]>();
-  for (const s of d.sets) setsBy.set(s.exercise_prescription_id, [...(setsBy.get(s.exercise_prescription_id) ?? []), s]);
-  const refWeeks = ref ? [...d.weeks].filter((w) => w.week_number >= ref.fromWeek && w.week_number <= ref.toWeek).sort((a, b) => b.week_number - a.week_number) : [];
-  const mach = machines(d);
-
   return [...source].sort((a, b) => a.order_index - b.order_index).map((s, si) => ({
     id: `s${si}`,
     label: s.label || `Session ${si + 1}`,
@@ -590,24 +658,12 @@ export function currentStructure(d: ProgressData, source: SourceSession[], ref: 
       const unit: Unit = unitIn(e.prescribed_weight) ?? f?.unit ?? d.unit;
       const { wording, written } = wordingOf(e.prescribed_weight, unit);
       const fig = figuresFor(f, wording, unit);
-      // The last logged week of the phase for this exercise in this session, on the machine the figures are from
-      let refVolume: number | null = null, refWeek: number | null = null;
-      for (const w of refWeeks) {
-        const sess = [...w.sessions].sort((a, b) => a.order_index - b.order_index)[si];
-        // Only a week written the way the weight is written now: a plain figure can be the pair or one dumbbell
-        const same = sess?.exercise_prescriptions.filter((x) => exerciseKey(x.exercise_name) === k && perOne(x.prescribed_weight) === perOne(e.prescribed_weight) && (!fig.machine || (mach.at.get(x.id) ?? 0) === fig.machine.n)).flatMap((x) => (setsBy.get(x.id) ?? []).map((set) => ({ set, text: x.prescribed_weight ?? null }))) ?? [];
-        if (same.length) {
-          refVolume = Math.round(same.reduce((t, x) => t + (x.set.duration_seconds ?? x.set.reps_logged ?? 0) * (x.set.weight_logged ? toUnit(Number(x.set.weight_logged), x.set.weight_unit, unit) : 1), 0));
-          refWeek = w.week_number;
-          break;
-        }
-      }
       // support that is taken off a body weight is a load like any other; a band, or no weigh-in, is not
       const assisted = fig.body == null && helped(e.exercise_name, e.prescribed_weight);
       const current: PlanWeek = { sets: e.prescribed_sets, reps: (e.prescribed_reps ?? "").trim(), pct: null, weight: written, rest: (e.prescribed_rest ?? "").trim() };
       const row: PlanRow = {
-        id: `s${si}r${xi}`, exercise: e.exercise_name.trim(), pattern: (e.pattern ?? "").trim() || null, aim: "progress", goal: null, goalNote: "", unit,
-        last: assisted ? null : fig.last, best: assisted ? null : fig.best, pick: null, refVolume, refWeek,
+        id: `s${si}r${xi}`, exercise: e.exercise_name.trim(), pattern: (e.pattern ?? "").trim() || null, aim: "progress", follow: true, goalNote: "", unit,
+        last: assisted ? null : fig.last, best: assisted ? null : fig.best, pick: null,
         wording, step: fig.step, anchor: current.weight ?? fig.anchor, ladder: fig.ladder ?? [], body: fig.body ?? null, support: !!fig.support, current, weeks: WEEKS.map(() => copy(current)),
       };
       return row;

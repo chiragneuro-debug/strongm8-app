@@ -1,4 +1,4 @@
-import { currentPhaseNote, standings, standingText, type PhaseNote } from "@/lib/phase-card";
+import { currentPhaseNote, standings, standingSummary, standingText, type PhaseNote } from "@/lib/phase-card";
 import { Card, Pill, SectionTitle } from "@/components/ui";
 import { LineChart, ScoreStrips, COLORS } from "@/components/charts";
 import { adherence, firstWeighIn, startWeight, strengthPanels, weeklyWeights, wellbeing } from "@/lib/progress-calc";
@@ -132,7 +132,9 @@ export default function ProfileView({
   const phaseNote = currentPhaseNote(phaseNotes, liveNos);
   // the note and goals belong to the phase running now: not shown once a later block of targets has started
   const thisPhase = phaseNote && latestLive <= phaseNote.from_week + 3 && (activeBlock == null || activeBlock <= phaseNote.from_week) ? phaseNote : null;
-  const stand = thisPhase ? standings(thisPhase.goals ?? [], data, thisPhase.from_week) : [];
+  // the lifts the phase plan is progressing; entries saved before 19 December 2026 (typed % goals) are not read
+  const stand = thisPhase ? standings((thisPhase.goals ?? []).filter((g) => g.kind === "lift" || g.kind === "note"), data, thisPhase.from_week, today) : [];
+  const liftsLine = standingSummary(stand);
   const phaseTitle = data.weeks.find((w) => w.week_number === latestLive)?.phase_label?.trim() || null;
 
   return (
@@ -193,15 +195,32 @@ export default function ProfileView({
           )}
           {stand.length > 0 && (
             <>
-              <p className={`mb-1 text-xs font-semibold uppercase tracking-wide text-muted ${nextTargets.length ? "mt-3" : ""}`}>Lifts to progress</p>
-              <ul className="flex flex-col gap-1 text-sm text-ink">
-                {stand.map((x, i) => (
-                  <li key={i} className="break-words">
-                    <span className="font-medium">{x.goal.exercise}:</span> {standingText(x)}
-                  </li>
-                ))}
-              </ul>
-              {stand.some((x) => x.goal.kind !== "note") && <p className="mt-1 text-xs text-muted">The goal is for the end of the phase. Where you are is from your latest logged week.</p>}
+              <p className={`mb-1 text-xs font-semibold uppercase tracking-wide text-muted ${nextTargets.length ? "mt-3" : ""}`}>{liftsLine ? "Main lifts" : "Goals"}</p>
+              {liftsLine ? (
+                <>
+                  <p className="text-sm text-ink">{liftsLine}</p>
+                  {/* a line a lift is long on a phone: the count first, each lift on a tap */}
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-sm font-medium text-navy">Each lift</summary>
+                    <ul className="mt-1 flex flex-col gap-1 text-sm text-ink">
+                      {stand.map((x, i) => (
+                        <li key={i} className="break-words">
+                          <span className="font-medium">{x.goal.exercise}:</span> {standingText(x)}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-xs text-muted">Est. 1RM is worked out from your best set. A phase starts light on purpose, so a lift is only called level or down once Week 4, which ends on a rep test, is logged.</p>
+                  </details>
+                </>
+              ) : (
+                <ul className="flex flex-col gap-1 text-sm text-ink">
+                  {stand.map((x, i) => (
+                    <li key={i} className="break-words">
+                      <span className="font-medium">{x.goal.exercise}:</span> {standingText(x)}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </>
           )}
           {(activeBlock != null || thisPhase) && <p className="mt-2 text-xs text-muted">From Week {thisPhase?.from_week ?? activeBlock}.</p>}

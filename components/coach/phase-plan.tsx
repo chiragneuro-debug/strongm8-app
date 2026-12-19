@@ -1,10 +1,12 @@
 "use client";
 
-// The next-phase plan grid on the phase review (PHASE-REVIEW-PLAN.md, stage 3).
-// One row per exercise: maintain or progress, the goal, the est. 1RM the loads
-// come from, and Weeks 1 to 4. Rules in lib/phase-plan.ts; the Programming
-// Tools ranges in lib/programming-tools.ts. Nothing here reaches the client:
-// the weekly drafts read the saved plan from stage 4.
+// The next-phase plan grid on the phase review (PHASE-REVIEW-PLAN.md, stage 3;
+// changed 19 December 2026). One row per exercise: maintain or progress, its
+// sets, reps and rest, and the load Week 1 starts at. After Week 1 a
+// progressed row's load follows the client's logs (lib/plan-week.ts), so the
+// grid has no load to set for Weeks 2 to 4 and no % goal. Rules in
+// lib/phase-plan.ts; the Programming Tools ranges in lib/programming-tools.ts.
+// Nothing here reaches the client: the weekly drafts read the saved plan.
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -12,9 +14,10 @@ import Link from "next/link";
 import { rebuildDraftFromPlan, removePlanTemplate, renamePlanTemplate, savePhasePlan, savePlanTemplate } from "@/app/actions/phase-plan";
 import { exerciseKey, type Unit } from "@/lib/progress-calc";
 import { LEVELS, asLevel, toolsFor, type Level, type Tools } from "@/lib/programming-tools";
+import { clientReps } from "@/lib/progression";
 import {
-  GOAL_LABEL, PHASE_TYPES, WEEKS, baseOf, blankRow, fromTemplate, goalCheck, goalKind, figuresFor, isMain, jump, ladderKnown, newId, outsideRange, pctFromWeight, refill, reload, reworded, sameWeek, slotsFor,
-  swapped, templateFor, toTemplate, weekParts, weightFromPct, withAim,
+  PHASE_TYPES, WEEKS, baseOf, blankRow, followsLogs, fromTemplate, goalInWords, figuresFor, jump, ladderKnown, mainRepsOf, newId, nextMainReps, otherReps, outsideRange, pctFromWeight, refill, reload, repChoices, reworded, slotsFor,
+  swapped, templateFor, toTemplate, weekParts, weekRuns, weightFromPct, withAim, withFollow, withStart,
   type Aim, type CardioWeek, type FigMachine, type Figures, type LoadBase, type PlanBlock, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession, type PlanWeek, type Tpl,
 } from "@/lib/phase-plan";
 
@@ -54,6 +57,7 @@ const link = "text-sm font-medium text-navy";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const num = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const span = (from: number) => `Weeks ${from} to ${from + 3}`;
+const rows0 = (b: PlanBlock) => b.sessions.flatMap((s) => s.rows);
 
 function Seg<T extends string>({ value, options, onChange, label }: { value: T | null; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
@@ -99,9 +103,11 @@ function ToolsStrip({ tools, level, phaseType }: { tools: Tools | null; level: L
 // ---------------------------------------------------------------------------
 
 function Row({
-  row, tools, loadBase, phaseType, names, check, machine, onChange, onAim, onRemove,
+  row, tools, loadBase, words, names, check, machine, onChange, onAim, onRemove,
 }: {
-  row: PlanRow; tools: Tools | null; loadBase: LoadBase; phaseType: string; names: string;
+  row: PlanRow; tools: Tools | null; loadBase: LoadBase; names: string;
+  /** a Rehab block: a progressed row has a goal in words */
+  words: boolean;
   /** set when the exercise was logged on more than one machine; the note shows when another was used in the phase under review */
   machine: FigMachine | null;
   /** block 1 only: later blocks are checked at their own review */
@@ -112,32 +118,41 @@ function Row({
 }) {
   const [open, setOpen] = useState(!row.exercise);
   const unit = row.unit;
-  const kind = goalKind(phaseType);
   const base = baseOf(row, loadBase);
   const picked: LoadBase | null = base == null ? null : (row.pick ?? loadBase) === "best" && row.best != null ? "best" : row.last != null ? "last" : "best";
-  const allSame = row.weeks.every((w) => sameWeek(w, row.weeks[0]));
-  const verdict = check ? goalCheck(row, kind, loadBase) : null;
+  // After Week 1 the load follows the logs: the row has one load, where it starts
+  const follow = followsLogs(row);
+  const runs = weekRuns(row);
+  const w1 = row.weeks[0];
+  const figure = row.wording.includes("{n}");
+  const [before, after] = figure ? row.wording.split("{n}").map((x) => x.trim()) : ["", ""];
+  const lighter = follow && runs.length === 2 && runs[0].label === "Week 1" && w1.reps === row.weeks[1].reps && w1.rest === row.weeks[1].rest && w1.sets != null;
+  const lighterOut = lighter && outsideRange(row, w1, tools).sets;
+  const choice = row.last != null && row.best != null && row.best !== row.last;
   const far = check ? jump(row, machine) : null;
   // Loads worked out from a %, with fewer than two logged weights to land on
   const noSteps = row.aim === "progress" && !ladderKnown(row) && row.weeks.some((w) => w.pct != null && w.weight != null);
 
   const setWeek = (wi: number, patch: Partial<PlanWeek>) => onChange({ ...row, weeks: row.weeks.map((w, i) => (i === wi ? { ...w, ...patch } : w)) });
+  const setLoad = (wi: number, patch: Pick<PlanWeek, "pct" | "weight">) => (follow ? onChange(withStart(row, patch)) : setWeek(wi, patch));
   const setPct = (wi: number, v: string) => {
     const pct = num(v);
-    setWeek(wi, { pct, ...(pct != null && base ? { weight: weightFromPct(pct, base, row) } : {}) });
+    setLoad(wi, { pct, weight: pct != null && base ? weightFromPct(pct, base, row) : row.weeks[wi].weight });
   };
   const setWeight = (wi: number, v: string) => {
     const weight = num(v);
-    setWeek(wi, { weight, pct: weight != null && base ? pctFromWeight(weight, base, row) : null });
+    setLoad(wi, { weight, pct: weight != null && base ? pctFromWeight(weight, base, row) : null });
   };
 
   const cell = (w: PlanWeek) => {
     const out = outsideRange(row, w, tools);
     const p = weekParts(row, w);
+    const load = follow ? "" : p.load;
     return (
       <>
-        <span className={out.sets || out.reps ? `font-medium ${AMBER}` : ""}>{p.volume}</span> {p.load && <span className={out.pct ? `font-medium ${AMBER}` : ""}>{p.load}</span>}
-        {p.rest && <span className={out.rest ? `font-medium ${AMBER}` : "text-muted"}>{p.load || p.volume ? ", " : ""}{p.rest}</span>}
+        <span className={out.sets || out.reps ? `font-medium ${AMBER}` : ""}>{p.volume}</span>
+        {load && <span className={out.pct ? `font-medium ${AMBER}` : ""}> {load}</span>}
+        {p.rest && <span className={out.rest ? `font-medium ${AMBER}` : "text-muted"}>, {p.rest}</span>}
       </>
     );
   };
@@ -157,9 +172,41 @@ function Row({
         </div>
       </div>
 
-      {row.aim === "progress" && (
+      {runs.length === 1 ? (
+        <p className="mt-2 text-sm text-ink">
+          <span className="text-xs font-semibold text-muted">{runs[0].label} </span>
+          {cell(runs[0].week)}
+        </p>
+      ) : lighter ? (
+        // the usual shape of a phase: a set fewer in Week 1, everything else the same
+        <p className="mt-2 text-sm text-ink">
+          <span className={lighterOut ? `font-medium ${AMBER}` : ""}>{w1.sets} sets in Week 1, then </span>
+          {cell(row.weeks[1])}
+        </p>
+      ) : (
+        <ol className="mt-2 grid gap-x-3 gap-y-1 text-sm text-ink sm:grid-cols-2 lg:grid-cols-4">
+          {runs.map((r) => (
+            <li key={r.label} className="min-w-0 break-words">
+              <span className="text-xs font-semibold text-muted">{r.label} </span>
+              {cell(r.week)}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {follow && figure && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink">
+          <span className="text-xs font-semibold text-muted">Starts at</span>
+          {before && <span>{before}</span>}
+          <input type="number" inputMode="decimal" min={0} step="any" className={`${field} w-[4.5rem]`} value={w1.weight ?? ""} onChange={(e) => setWeight(0, e.target.value)} aria-label={`Week 1 load for ${row.exercise}`} />
+          <span>{after || unit}</span>
+          {w1.pct != null && w1.weight != null && base != null && <span className="text-xs text-muted">{w1.pct}% of est. 1RM{choice ? "" : ` ${base} ${unit}`}</span>}
+        </p>
+      )}
+
+      {row.aim === "progress" && (!follow || choice || base == null || words || row.body != null || !!machine?.others.length) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-          {row.last != null || row.best != null ? (
+          {follow && !choice && base != null ? null : row.last != null || row.best != null ? (
             <span className="flex flex-wrap items-center gap-1.5">
               <span className="text-muted">Est. 1RM</span>
               {(["last", "best"] as const).map((k) =>
@@ -177,15 +224,9 @@ function Row({
               )}
             </span>
           ) : (
-            <span className="text-muted">No est. 1RM (bodyweight, timed, band-assisted, or never logged at 12 reps or fewer). Sets and rest follow the template; reps and load are yours to set.</span>
+            <span className="text-muted">No est. 1RM (bodyweight, timed, band-assisted, or never logged at 12 reps or fewer): sets and rest follow the template, the reps stay as they are.</span>
           )}
-          {(kind === "e1rm" || kind === "volume") && (
-            <label className="flex items-center gap-1.5 text-muted">
-              Goal: {GOAL_LABEL[kind]} +
-              <input type="number" inputMode="decimal" min={0} className={`${field} w-14 px-1.5 py-0.5 text-xs`} value={row.goal ?? ""} onChange={(e) => onChange({ ...row, goal: num(e.target.value) })} aria-label={`Goal for ${row.exercise}, percent`} />%
-            </label>
-          )}
-          {kind === "note" && (
+          {words && (
             <label className="flex min-w-0 flex-1 basis-56 items-center gap-1.5 text-muted">
               Goal:
               <input className={`${field} min-w-0 flex-1 px-1.5 py-0.5 text-xs`} value={row.goalNote} placeholder="Pain-free to 90 degrees" onChange={(e) => onChange({ ...row, goalNote: e.target.value })} />
@@ -207,25 +248,8 @@ function Row({
           )}
         </div>
       )}
-
-      {allSame ? (
-        <p className="mt-2 text-sm text-ink">
-          <span className="text-xs font-semibold text-muted">All four weeks </span>
-          {cell(row.weeks[0])}
-        </p>
-      ) : (
-        <ol className="mt-2 grid gap-x-3 gap-y-1 text-sm text-ink sm:grid-cols-2 lg:grid-cols-4">
-          {row.weeks.map((w, wi) => (
-            <li key={wi} className="min-w-0 break-words">
-              <span className="text-xs font-semibold text-muted">W{wi + 1} </span>
-              {cell(w)}
-            </li>
-          ))}
-        </ol>
-      )}
       {far && <p className={`mt-1.5 text-xs ${AMBER}`}>{far}</p>}
-      {noSteps && <p className={`mt-1.5 text-xs ${AMBER}`}>Step not known: fewer than two weights are logged for this exercise, so these loads move in steps of {row.step} {unit}. Check them against the equipment.</p>}
-      {verdict && <p className={`mt-1.5 text-xs ${verdict.met === true ? "text-done" : verdict.met === false ? AMBER : "text-muted"}`}>{verdict.text}{verdict.met === false ? " The plan falls short of it." : ""}</p>}
+      {noSteps && <p className={`mt-1.5 text-xs ${AMBER}`}>Step not known: fewer than two weights are logged for this exercise, so its load moves in steps of {row.step} {unit}. Check that against the equipment.</p>}
 
       {open && (
         <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
@@ -239,6 +263,13 @@ function Row({
               <input className={field} value={row.wording} onChange={(e) => onChange({ ...row, wording: e.target.value })} />
             </label>
           </div>
+          {row.aim === "progress" && (
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={!!row.follow} onChange={(e) => onChange(withFollow(row, e.target.checked))} />
+              The load follows the logs after Week 1
+              <span className="text-xs text-muted">{row.follow ? "(untick to set every week's load here)" : "(every week's load is set here)"}</span>
+            </label>
+          )}
           {row.weeks.map((w, wi) => (
             <div key={wi} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm text-muted">
               <span className="flex items-center gap-1.5">
@@ -247,13 +278,15 @@ function Row({
                 ×
                 <input className={`${field} w-24`} value={w.reps} onChange={(e) => setWeek(wi, { reps: e.target.value })} aria-label={`Week ${wi + 1} reps`} />
               </span>
-              <span className="flex items-center gap-1.5">
-                @
-                <input type="number" inputMode="decimal" min={0} className={`${field} w-14`} value={w.pct ?? ""} disabled={!base} onChange={(e) => setPct(wi, e.target.value)} aria-label={`Week ${wi + 1} percent of est. 1RM`} />
-                %
-                <input type="number" inputMode="decimal" min={0} step="any" className={`${field} w-[4.5rem]`} value={w.weight ?? ""} onChange={(e) => setWeight(wi, e.target.value)} aria-label={`Week ${wi + 1} weight`} />
-                {unit}
-              </span>
+              {(!follow || wi === 0) && (
+                <span className="flex items-center gap-1.5">
+                  @
+                  <input type="number" inputMode="decimal" min={0} className={`${field} w-14`} value={w.pct ?? ""} disabled={!base} onChange={(e) => setPct(wi, e.target.value)} aria-label={`Week ${wi + 1} percent of est. 1RM`} />
+                  %
+                  <input type="number" inputMode="decimal" min={0} step="any" className={`${field} w-[4.5rem]`} value={w.weight ?? ""} onChange={(e) => setWeight(wi, e.target.value)} aria-label={`Week ${wi + 1} weight`} />
+                  {unit}
+                </span>
+              )}
               <span className="flex items-center gap-1.5">
                 rest
                 <input className={`${field} w-24`} value={w.rest} onChange={(e) => setWeek(wi, { rest: e.target.value })} aria-label={`Week ${wi + 1} rest`} />
@@ -278,7 +311,11 @@ function Row({
 // The plan
 // ---------------------------------------------------------------------------
 
-type Draft = { planId: string | null; position: number; endPlanId: string | null; loadBase: LoadBase; level: Level | null; start: string; blocks: PlanBlock[] };
+type Draft = {
+  planId: string | null; position: number; endPlanId: string | null; loadBase: LoadBase; level: Level | null; start: string; blocks: PlanBlock[];
+  /** the rep range of each block's main lifts, where the phase has a choice (Hypertrophy past beginner): 6 to 10 or 8 to 12, turn about */
+  reps: (string | null)[];
+};
 
 export default function PhasePlan(p: Props) {
   const router = useRouter();
@@ -296,13 +333,15 @@ export default function PhasePlan(p: Props) {
     return chosen && chosen.phase.trim().toLowerCase() === phaseType.trim().toLowerCase() ? chosen : templateFor(tplList, level, phaseType, days);
   };
   const firstWeekOf = (t: Tpl | null, bi: number) => (t?.structure.weeks.some((w) => w.week === bi * 4 + 1) ? bi * 4 + 1 : 1);
-  const fill = (sessions: PlanSession[], phaseType: string, bi: number, start: string, level: Level | null, loadBase: LoadBase, resetGoals = true) => {
+  const fill = (sessions: PlanSession[], phaseType: string, bi: number, start: string, level: Level | null, loadBase: LoadBase, mainReps: string | null) => {
     const t = tplOf(start, level, phaseType, sessions.length);
-    return refill(sessions, phaseType, t?.structure ?? null, firstWeekOf(t, bi), toolsFor(phaseType, level), loadBase, resetGoals);
+    return refill(sessions, phaseType, t?.structure ?? null, firstWeekOf(t, bi), loadBase, repChoices(phaseType, level).length ? mainReps : null);
   };
-  const freshBlock = (phaseType: string, sessions: PlanSession[], bi: number, start: string, level: Level | null, loadBase: LoadBase): PlanBlock => ({
+  // The range the main lifts take when nothing is picked yet: the other one than the phase (or the block) before
+  const repsAfter = (before: string | null | undefined) => (before ? otherReps(before) : nextMainReps(p.current));
+  const freshBlock = (phaseType: string, sessions: PlanSession[], bi: number, start: string, level: Level | null, loadBase: LoadBase, mainReps: string | null): PlanBlock => ({
     phaseType,
-    sessions: fill(sessions, phaseType, bi, start, level, loadBase),
+    sessions: fill(sessions, phaseType, bi, start, level, loadBase, mainReps),
     cardio: bi === 0 ? p.cardio : [],
     mobility: bi === 0 ? p.mobility : { aim: "keep", note: "" },
     retest: null,
@@ -311,10 +350,12 @@ export default function PhasePlan(p: Props) {
   const [d, setD] = useState<Draft>(() => {
     const level = asLevel(p.saved?.level ?? p.level);
     if (p.saved) return { planId: p.saved.id, position: p.saved.position, endPlanId: null, loadBase: p.saved.loadBase, level, start: p.saved.templateId ?? "current",
+      // what each block's main lifts are on; a block on neither range is filled with the next in turn if it is filled again
+      reps: p.saved.blocks.map((b, bi, all) => mainRepsOf(b.sessions) ?? repsAfter(bi > 0 ? mainRepsOf(all[bi - 1].sessions) : null)),
       // A plan saved before loads followed the logged weights: its rows take their ladders now. No load moves until a row is changed.
       blocks: p.saved.blocks.map((b) => ({ ...b, sessions: b.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => (r.ladder ? r : { ...r, ladder: figuresFor(p.figures[exerciseKey(r.exercise)], r.wording, r.unit).ladder ?? [] })) })) })),
     };
-    return { planId: null, position: 1, endPlanId: null, loadBase: "last", level, start: "current", blocks: [freshBlock(p.phaseType, p.current, 0, "current", level, "last")] };
+    return { planId: null, position: 1, endPlanId: null, loadBase: "last", level, start: "current", reps: [repsAfter(null)], blocks: [freshBlock(p.phaseType, p.current, 0, "current", level, "last", repsAfter(null))] };
   });
   const change = (next: Draft) => {
     setD(next);
@@ -332,23 +373,29 @@ export default function PhasePlan(p: Props) {
   // -- whole-plan changes ---------------------------------------------------
   function startFrom(start: string) {
     const t = tplList.find((x) => x.id === start);
-    if (!t) return change({ ...d, start: "current", blocks: d.blocks.map((b, bi) => ({ ...b, sessions: fill(p.current, b.phaseType, bi, "current", d.level, d.loadBase) })) });
+    if (!t) return change({ ...d, start: "current", blocks: d.blocks.map((b, bi) => ({ ...b, sessions: fill(p.current, b.phaseType, bi, "current", d.level, d.loadBase, d.reps[bi]) })) });
     // A template brings its own level and phase; the client's exercises carry over by movement
     const level = asLevel(t.level) ?? d.level;
     const sessions = fromTemplate(t.structure, p.current, unit);
-    change({ ...d, start, level, blocks: d.blocks.map((b, bi) => (bi === 0 ? { ...b, phaseType: t.phase, sessions: fill(sessions, t.phase, 0, start, level, d.loadBase) } : { ...b, sessions: fill(sessions, b.phaseType, bi, start, level, d.loadBase) })) });
+    change({ ...d, start, level, blocks: d.blocks.map((b, bi) => (bi === 0 ? { ...b, phaseType: t.phase, sessions: fill(sessions, t.phase, 0, start, level, d.loadBase, d.reps[0]) } : { ...b, sessions: fill(sessions, b.phaseType, bi, start, level, d.loadBase, d.reps[bi]) })) });
   }
-  const setLevel = (level: Level | null) => change({ ...d, level, blocks: d.blocks.map((b, bi) => ({ ...b, sessions: fill(b.sessions, b.phaseType, bi, d.start, level, d.loadBase, false) })) });
+  const setLevel = (level: Level | null) => change({ ...d, level, blocks: d.blocks.map((b, bi) => ({ ...b, sessions: fill(b.sessions, b.phaseType, bi, d.start, level, d.loadBase, d.reps[bi]) })) });
+  const setMainReps = (bi: number, mainReps: string) =>
+    change({ ...d, reps: d.reps.map((r, i) => (i === bi ? mainReps : r)), blocks: d.blocks.map((b, i) => (i === bi ? { ...b, sessions: fill(b.sessions, b.phaseType, bi, d.start, d.level, d.loadBase, mainReps) } : b)) });
   const setLoadBase = (loadBase: LoadBase) => change({ ...d, loadBase, blocks: d.blocks.map((b) => ({ ...b, sessions: b.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => reload(r, loadBase)) })) })) });
   function setLength(weeks: number) {
     const want = weeks / 4 - (d.position - 1);
     if (want < 1 || want > maxBlocks) return;
     const blocks = d.blocks.slice(0, want);
-    // A new block starts as the same wave again, in the phase before it
-    while (blocks.length < want) blocks.push(freshBlock(blocks[blocks.length - 1].phaseType, blocks[blocks.length - 1].sessions, blocks.length, d.start, d.level, d.loadBase));
-    change({ ...d, blocks });
+    const reps = d.reps.slice(0, want);
+    // A new block is the phase before it again, its main lifts on the other rep range
+    while (blocks.length < want) {
+      reps.push(repsAfter(reps[reps.length - 1]));
+      blocks.push(freshBlock(blocks[blocks.length - 1].phaseType, blocks[blocks.length - 1].sessions, blocks.length, d.start, d.level, d.loadBase, reps[reps.length - 1]));
+    }
+    change({ ...d, blocks, reps });
   }
-  const setPhase = (bi: number, phaseType: string) => setBlock(bi, (b) => ({ ...b, phaseType, sessions: fill(b.sessions, phaseType, bi, d.start, d.level, d.loadBase) }));
+  const setPhase = (bi: number, phaseType: string) => setBlock(bi, (b) => ({ ...b, phaseType, sessions: fill(b.sessions, phaseType, bi, d.start, d.level, d.loadBase, d.reps[bi]) }));
 
   // -- rows -----------------------------------------------------------------
   function rowChanged(bi: number, si: number, ri: number, next: PlanRow, renamed?: boolean) {
@@ -366,7 +413,7 @@ export default function PhasePlan(p: Props) {
     const nth = rows.slice(0, ri).filter((r) => (r.pattern ?? "").trim().toLowerCase() === k).length;
     const t = tplOf(d.start, d.level, b.phaseType, b.sessions.length);
     const slots = slotsFor(t?.structure ?? null, firstWeekOf(t, bi), si, rows[ri].pattern, nth);
-    setRows(bi, si, (rs) => rs.map((r, i) => (i === ri ? withAim(r, aim, b.phaseType, slots, toolsFor(b.phaseType, d.level), d.loadBase) : r)));
+    setRows(bi, si, (rs) => rs.map((r, i) => (i === ri ? withAim(r, aim, slots, d.loadBase, repChoices(b.phaseType, d.level).length ? d.reps[bi] : null) : r)));
   }
 
   // Rows whose est. 1RM has moved since the plan was saved (a longer plan, at its next review)
@@ -380,19 +427,17 @@ export default function PhasePlan(p: Props) {
     }).length;
   }, [d.blocks, d.planId, figures, p.saved]);
   function useNewFigures() {
-    const ref = new Map(p.current.flatMap((s, si) => s.rows.map((r) => [`${si}|${exerciseKey(r.exercise)}`, r] as const)));
     change({
       ...d,
-      blocks: d.blocks.map((b, bi) => ({
+      blocks: d.blocks.map((b) => ({
         ...b,
-        sessions: b.sessions.map((s, si) => ({
+        sessions: b.sessions.map((s) => ({
           ...s,
           rows: s.rows.map((r) => {
             const f = figures[exerciseKey(r.exercise)];
-            const now = ref.get(`${si}|${exerciseKey(r.exercise)}`);
             if (!f || (r.last == null && r.best == null)) return r;
             const fig = figuresFor(f, r.wording, r.unit);
-            return reload({ ...r, last: fig.last, best: fig.best, ladder: fig.ladder ?? [], ...(bi === 0 && now ? { refVolume: now.refVolume, refWeek: now.refWeek } : {}) }, d.loadBase);
+            return reload({ ...r, last: fig.last, best: fig.best, ladder: fig.ladder ?? [] }, d.loadBase);
           }),
         })),
       })),
@@ -492,7 +537,7 @@ export default function PhasePlan(p: Props) {
           <button
             type="button"
             className="font-medium text-navy underline"
-            onClick={() => change({ planId: null, position: 1, endPlanId: d.planId, loadBase: d.loadBase, level: d.level, start: "current", blocks: [freshBlock(p.phaseType, p.current, 0, "current", d.level, d.loadBase)] })}
+            onClick={() => change({ planId: null, position: 1, endPlanId: d.planId, loadBase: d.loadBase, level: d.level, start: "current", reps: [repsAfter(null)], blocks: [freshBlock(p.phaseType, p.current, 0, "current", d.level, d.loadBase, repsAfter(null))] })}
           >
             end that plan here and start a new one
           </button>
@@ -548,7 +593,7 @@ export default function PhasePlan(p: Props) {
           </div>
         </div>
         <div className="flex flex-col gap-1 text-xs font-semibold text-muted">
-          Loads worked from the est. 1RM of
+          Week 1 loads worked from the est. 1RM of
           <div>
             <Seg label="Load base" value={d.loadBase} options={[["last", "Last phase"], ["best", "Best ever"]]} onChange={setLoadBase} />
           </div>
@@ -557,9 +602,10 @@ export default function PhasePlan(p: Props) {
 
       {d.blocks.map((b, bi) => {
         const tools = toolsFor(b.phaseType, d.level);
-        const kind = goalKind(b.phaseType);
+        const choices = repChoices(b.phaseType, d.level);
+        const byHand = rows0(b).filter((r) => r.aim === "progress" && !r.follow).length;
         const used = tplOf(d.start, d.level, b.phaseType, b.sessions.length);
-        const rows = b.sessions.flatMap((s) => s.rows);
+        const rows = rows0(b);
         const amber = rows.reduce((n, r) => n + r.weeks.filter((w) => Object.values(outsideRange(r, w, tools)).some(Boolean)).length, 0);
         const body = (
           <div className="flex flex-col gap-3">
@@ -573,24 +619,13 @@ export default function PhasePlan(p: Props) {
                   {!PHASE_TYPES.includes(b.phaseType) && <option value="other">{b.phaseType}</option>}
                 </select>
               </label>
-              {(kind === "e1rm" || kind === "volume") && (
-                <label className="flex items-center gap-1.5 text-xs text-muted">
-                  Goal for every progressed main lift: {GOAL_LABEL[kind]} +
-                  <input
-                    key={b.phaseType}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    className={`${field} w-14 px-1.5 py-0.5 text-xs`}
-                    placeholder="–"
-                    aria-label="Goal for every progressed main lift, percent"
-                    onChange={(e) => {
-                      const goal = num(e.target.value);
-                      setBlock(bi, (x) => ({ ...x, sessions: x.sessions.map((s) => ({ ...s, rows: s.rows.map((r) => (r.aim === "progress" && isMain(r.pattern) ? { ...r, goal } : r)) })) }));
-                    }}
-                  />
-                  %
-                </label>
+              {choices.length > 0 && (
+                <div className="flex flex-col gap-1 text-xs font-semibold text-muted">
+                  Main lifts, reps
+                  <div>
+                    <Seg label="Rep range of the main lifts" value={mainRepsOf(b.sessions)} options={choices.map((c) => [c, clientReps(c)] as [string, string])} onChange={(v) => setMainReps(bi, v)} />
+                  </div>
+                </div>
               )}
               <p className="text-xs text-muted">
                 {rows.filter((r) => r.aim === "progress").length} to progress, {rows.filter((r) => r.aim === "maintain").length} to maintain
@@ -600,8 +635,14 @@ export default function PhasePlan(p: Props) {
             <ToolsStrip tools={tools} level={d.level} phaseType={b.phaseType} />
             <p className="text-xs text-muted">
               {used ? `Sets, reps and rest of progressed rows follow ${used.name}, matched by movement.` : `No template for ${d.level ? cap(d.level) : "this level"} · ${b.phaseType}, so progressed rows keep their current sets, reps and rest.`}
-              {bi > 0 ? " Weights here are a guide: they follow the est. 1RM at that review." : ""}
+              {" "}A progressed lift holds its rep range. Week 1 starts from the est. 1RM; from Week 2 the load follows the logs: up a step when every set reaches the top of the range, down a step when a set falls under it two weeks running.
+              {bi > 0 ? " Starting loads here are a guide: they follow the est. 1RM at that review." : ""}
             </p>
+            {byHand > 0 && (
+              <p className="text-xs text-muted">
+                {byHand} progressed row{byHand === 1 ? " has" : "s have"} a load set for every week, as plans did before 19 December. {byHand === 1 ? "It runs" : "They run"} as planned. To hand one to the logs, tick &quot;The load follows the logs&quot; under Edit.
+              </p>
+            )}
             {b.sessions.map((s, si) => (
               <div key={s.id} className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
@@ -617,7 +658,7 @@ export default function PhasePlan(p: Props) {
                       row={r}
                       tools={tools}
                       loadBase={d.loadBase}
-                      phaseType={b.phaseType}
+                      words={goalInWords(b.phaseType)}
                       names={names}
                       check={bi === 0}
                       machine={figuresFor(figures[exerciseKey(r.exercise)], r.wording, r.unit).machine ?? null}
@@ -717,7 +758,7 @@ export default function PhasePlan(p: Props) {
             Templates you saved ({savedTpls.length})
           </button>
         </div>
-        {status ? <p className={`text-sm ${status.bad ? AMBER : "text-done"}`}>{status.text}</p> : p.saved && !dirty ? <p className="text-xs text-muted">Saved{p.saved.savedOn ? ` ${p.saved.savedOn}` : ""}. Each new week&apos;s draft takes its column from this plan: sets, reps, rest and loads. You still approve every week.</p> : dirty ? <p className="text-xs text-muted">Changes not saved yet.</p> : null}
+        {status ? <p className={`text-sm ${status.bad ? AMBER : "text-done"}`}>{status.text}</p> : p.saved && !dirty ? <p className="text-xs text-muted">Saved{p.saved.savedOn ? ` ${p.saved.savedOn}` : ""}. Each new week&apos;s draft takes its sets, reps and rest from this plan. A progressed lift&apos;s load is the plan&apos;s in Week 1 and follows the logs after that{d.blocks.some((b) => rows0(b).some((r) => r.aim === "progress" && !r.follow)) ? ", except on rows with a load set for every week" : ""}. You still approve every week.</p> : dirty ? <p className="text-xs text-muted">Changes not saved yet.</p> : null}
         {p.saved && p.draft && (
           <p className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm ${p.draft.differs && !dirty ? "bg-amber-tint text-ink" : "bg-paper text-muted"}`}>
             <span>
@@ -741,7 +782,7 @@ export default function PhasePlan(p: Props) {
         {tplForm && (
           <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
             <p className="text-sm text-ink">
-              Saves this grid ({length} weeks, {d.blocks[0].sessions.length} sessions) as a template for any client: the movements, sets, reps, rest, each row&apos;s % and maintain or progress. Exercises and weights stay with the client.
+              Saves this grid ({length} weeks, {d.blocks[0].sessions.length} sessions) as a template for any client: the movements, sets, reps, rest, the % each row starts at and maintain or progress. Exercises and weights stay with the client.
             </p>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-xs font-semibold text-muted">
@@ -778,7 +819,7 @@ export default function PhasePlan(p: Props) {
           </ul>
         )}
         <p className="text-xs text-muted">
-          Amber is outside the Programming Tools range for the phase and level; it is never blocked. Only progressed main movements are checked. The goal check counts every set of Week 4 at the top of its rep range. Est. 1RM is in the terms the weight is written in (one dumbbell, one side of the bar) and comes from the weeks written that way; a client's log of the pair is halved. An exercise logged on different machines (its usual weight 2.5 times apart or more) takes its figures from the machine used last. Loads land on weights the client has logged (on two sets or more); past the heaviest or lightest they carry on by the gap at that end. Pull-ups and chin-ups count the client&apos;s body weight: plus the weight added, less the support.
+          Amber is outside the Programming Tools range for the phase and level; it is never blocked. Only progressed main movements are checked. Week 1 starts at the load the est. 1RM gives for the middle of the rep range with two reps in hand; a lift whose rep range stays as it is keeps the load it is on. Est. 1RM is in the terms the weight is written in (one dumbbell, one side of the bar) and comes from the weeks written that way; a client's log of the pair is halved. An exercise logged on different machines (its usual weight 2.5 times apart or more) takes its figures from the machine used last. Loads land on weights the client has logged (on two sets or more); past the heaviest or lightest they carry on by the gap at that end. Pull-ups and chin-ups count the client&apos;s body weight: plus the weight added, less the support.
         </p>
       </div>
     </div>

@@ -1,93 +1,105 @@
-// The client's "This phase" card (PHASE-REVIEW-PLAN.md, stage 5): the goals of
-// the phase plan as the client sees them, and where each stands. Pure rules,
-// shared by the coach's actions (which copy the goals out of the plan) and the
-// client's profile (which reads them with the client's own logs).
+// The client's "This phase" card (PHASE-REVIEW-PLAN.md, stage 5; changed 19
+// December 2026): the main lifts the phase plan is progressing, and how each
+// is doing. Pure rules, shared by the coach's actions (which copy the lifts
+// out of the plan) and the client's profile (which reads them with the
+// client's own logs).
 //
-//   - A goal is shown for a progressed exercise that has one: volume up by a %
-//     (Hypertrophy), est. 1RM up by a % (Strength), or a goal in words (Rehab).
-//   - Volume stands at the latest logged week of this phase against the last
-//     logged week of the phase before (the figure the plan grid checks against).
-//   - Est. 1RM stands at the best of this phase so far against the base the
-//     plan's loads were worked from.
+//   - There are no typed % goals any more. A lift is read the way the phase
+//     review reads it (lib/phase-analysis.ts): the best est. 1RM of this phase
+//     against the last phase of the same kind, up or down by 3% or more, else
+//     level.
+//   - A phase starts light on purpose (sets stop two reps short, a set fewer
+//     in Week 1), so early in it the est. 1RM reads low. A lift is called "up"
+//     as soon as it is; it is only called level or down once the phase's last
+//     week, the one that ends on a rep test, has been logged. Until then it is
+//     "so far".
+//   - Rehab rows keep a goal in words.
 
-import { epley, exerciseKey, toUnit, type ProgressData, type Unit } from "@/lib/progress-calc";
-import { baseOf, goalKind, type LoadBase, type PlanSession } from "@/lib/phase-plan";
+import { exerciseKey, type ProgressData, type Unit } from "@/lib/progress-calc";
+import { goalInWords, isMain, type PlanSession } from "@/lib/phase-plan";
+import { HELD_WITHIN, phaseAnalysis, spanAt } from "@/lib/phase-analysis";
 
 export type PhaseGoal = {
   exercise: string;
   /** which session of the week the row is in (0 = the first) */
   session: number;
-  kind: "volume" | "e1rm" | "note";
-  /** % up by Week 4 */
-  goal: number | null;
+  kind: "lift" | "note";
   /** the goal in words (Rehab) */
   note?: string;
-  /** what it is measured against: last phase's volume, or the est. 1RM base */
-  ref: number | null;
-  refWeek?: number | null;
   unit: Unit;
 };
 export type PhaseNote = { from_week: number; note: string | null; goals: PhaseGoal[] };
 
-/** The goals of one 4-week block of a plan, as the client's card keeps them. */
-export function goalsOf(phaseType: string, sessions: PlanSession[], loadBase: LoadBase): PhaseGoal[] {
-  const kind = goalKind(phaseType);
-  if (!kind) return [];
+/** What the client's card follows for one 4-week block of a plan: its progressed main lifts, or in Rehab the goals in words. */
+export function goalsOf(phaseType: string, sessions: PlanSession[]): PhaseGoal[] {
+  const words = goalInWords(phaseType);
+  const seen = new Set<string>();
   return sessions.flatMap((s, si) =>
     s.rows.flatMap((r): PhaseGoal[] => {
-      if (r.aim !== "progress" || !r.exercise.trim()) return [];
-      if (kind === "note") return r.goalNote.trim() ? [{ exercise: r.exercise.trim(), session: si, kind, goal: null, note: r.goalNote.trim(), ref: null, unit: r.unit }] : [];
-      if (r.goal == null) return [];
-      return [{ exercise: r.exercise.trim(), session: si, kind, goal: r.goal, ref: kind === "volume" ? r.refVolume : baseOf(r, loadBase), refWeek: kind === "volume" ? r.refWeek : null, unit: r.unit }];
+      const name = r.exercise.trim();
+      if (r.aim !== "progress" || !name) return [];
+      if (words) return r.goalNote.trim() ? [{ exercise: name, session: si, kind: "note", note: r.goalNote.trim(), unit: r.unit }] : [];
+      // a lift trained on two days is one line
+      if (!isMain(r.pattern) || seen.has(exerciseKey(name))) return [];
+      seen.add(exerciseKey(name));
+      return [{ exercise: name, session: si, kind: "lift", unit: r.unit }];
     })
   );
 }
 
-export type Standing = { goal: PhaseGoal; /** % against the reference so far; null when nothing is logged yet or there is nothing to compare with */ at: number | null; week: number | null };
+export type Call = "up" | "level" | "down" | "so far" | "first" | "none";
+export type Standing = {
+  goal: PhaseGoal;
+  call: Call;
+  /** best est. 1RM of the phase so far, in the client's unit */
+  e1rm: number | null;
+  /** % on the earlier figure */
+  change: number | null;
+  /** what the earlier figure is from: "Hypertrophy VI", or "Week 29" when this phase's own first week stands in */
+  against: string | null;
+  unit: Unit;
+};
 
-/** Where each goal stands, from the client's logs in the phase's weeks (fromWeek to fromWeek + 3). */
-export function standings(goals: PhaseGoal[], d: Pick<ProgressData, "weeks" | "sets">, fromWeek: number): Standing[] {
-  const weeks = d.weeks.filter((w) => w.week_number >= fromWeek && w.week_number <= fromWeek + 3).sort((a, b) => b.week_number - a.week_number);
-  const setsBy = new Map<string, ProgressData["sets"]>();
-  for (const s of d.sets) setsBy.set(s.exercise_prescription_id, [...(setsBy.get(s.exercise_prescription_id) ?? []), s]);
+/** How each lift stands, from the client's logs in the phase's weeks (fromWeek to fromWeek + 3). */
+export function standings(goals: PhaseGoal[], d: ProgressData, fromWeek: number, today: string): Standing[] {
+  const toWeek = fromWeek + 3;
+  const lifts = goals.some((g) => g.kind === "lift");
+  const a = lifts ? phaseAnalysis(d, { title: spanAt(d.weeks, fromWeek)?.title ?? "", fromWeek, toWeek }, today) : null;
   return goals.map((g): Standing => {
-    if (g.kind === "note" || !g.ref) return { goal: g, at: null, week: null };
-    const k = exerciseKey(g.exercise);
-    if (g.kind === "volume") {
-      // the latest week with this exercise logged, in its own session
-      for (const w of weeks) {
-        const sess = [...w.sessions].sort((a, b) => a.order_index - b.order_index)[g.session];
-        const sets = (sess?.exercise_prescriptions ?? []).filter((x) => exerciseKey(x.exercise_name) === k).flatMap((x) => setsBy.get(x.id) ?? []);
-        if (!sets.length) continue;
-        const vol = sets.reduce((t, s) => t + (s.duration_seconds ?? s.reps_logged ?? 0) * (s.weight_logged ? toUnit(Number(s.weight_logged), s.weight_unit, g.unit) : 1), 0);
-        return { goal: g, at: Math.round((vol / g.ref - 1) * 100), week: w.week_number };
-      }
-      return { goal: g, at: null, week: null };
-    }
-    let best: number | null = null, week: number | null = null;
-    for (const w of weeks)
-      for (const s of w.sessions)
-        for (const x of s.exercise_prescriptions) {
-          if (exerciseKey(x.exercise_name) !== k) continue;
-          for (const set of setsBy.get(x.id) ?? []) {
-            if (!set.weight_logged || !set.reps_logged || set.reps_logged < 1 || set.reps_logged > 12) continue;
-            const est = epley(toUnit(Number(set.weight_logged), set.weight_unit, g.unit), set.reps_logged);
-            if (best == null || est > best) { best = est; week = w.week_number; }
-          }
-        }
-    return { goal: g, at: best == null ? null : Math.round((best / g.ref - 1) * 100), week };
+    const none: Standing = { goal: g, call: "none", e1rm: null, change: null, against: null, unit: d.unit };
+    if (g.kind !== "lift") return none;
+    // logged on two machines: the row with a figure
+    const r = (a?.rows ?? []).filter((x) => exerciseKey(x.name) === exerciseKey(g.exercise)).sort((x, y) => Number(y.e1rm != null) - Number(x.e1rm != null))[0];
+    if (!r || r.e1rm == null) return none;
+    const base = { ...none, e1rm: r.e1rm };
+    if (!r.before || r.change == null) return { ...base, call: "first" };
+    const against = r.before.from.replace(/\s*\(W[^)]*\)\s*$/, "") || "your earlier weeks";
+    const tested = r.cells.some((c) => c.week === toWeek && c.logged != null);
+    const call: Call = r.change >= HELD_WITHIN ? "up" : !tested ? "so far" : r.change <= -HELD_WITHIN ? "down" : "level";
+    return { ...base, call, change: r.change, against };
   });
 }
 
-const signed = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
-/** "volume +10%, at +6%" */
+/** "est. 1RM 82.5 kg, up 4% on Hypertrophy VI" */
 export function standingText(s: Standing): string {
-  const g = s.goal;
-  if (g.kind === "note") return g.note ?? "";
-  const what = g.kind === "volume" ? "volume" : "est. 1RM";
-  const goal = `${what} ${signed(g.goal ?? 0)}`;
-  if (s.at == null) return `${goal}, nothing logged yet`;
-  return `${goal}, at ${signed(s.at)}${g.goal != null && s.at >= g.goal ? " (reached)" : ""}`;
+  if (s.goal.kind === "note") return s.goal.note ?? "";
+  if (s.e1rm == null) return "nothing logged yet";
+  const fig = `est. 1RM ${s.e1rm} ${s.unit}`;
+  const pct = s.change != null ? Math.abs(Math.round(s.change)) : 0;
+  if (s.call === "up") return `${fig}, up ${pct}% on ${s.against}`;
+  if (s.call === "down") return `${fig}, down ${pct}% on ${s.against}`;
+  if (s.call === "level") return `${fig}, level with ${s.against}`;
+  if (s.call === "so far") return `${fig} so far`;
+  return `${fig}, your first figure for this lift`;
+}
+
+/** "4 up, 3 level, 1 down, 2 still building" */
+export function standingSummary(all: Standing[]): string | null {
+  const lifts = all.filter((s) => s.goal.kind === "lift");
+  if (!lifts.length) return null;
+  const n = (c: Call) => lifts.filter((s) => s.call === c).length;
+  const parts = [n("up") ? `${n("up")} up` : null, n("level") ? `${n("level")} level` : null, n("down") ? `${n("down")} down` : null, n("so far") ? `${n("so far")} still building` : null, n("first") ? `${n("first")} new` : null, n("none") ? `${n("none")} not logged yet` : null].filter(Boolean);
+  return parts.join(", ");
 }
 
 /** The phase a client is in: the newest note or goals whose first week is live. */

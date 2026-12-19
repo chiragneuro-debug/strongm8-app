@@ -11,7 +11,9 @@ import {
   type TemplateStructure,
 } from "@/lib/progression";
 import { cardioFromPlan, draftFromPlan, loadPlanPhase, planLabel, weekOfPhase, type CardioRow } from "@/lib/plan-week";
-import { exerciseKey } from "@/lib/units";
+import { exerciseKey, toUnit, type Unit } from "@/lib/units";
+import { pairAsWritten, unitIn } from "@/lib/logged-weight";
+import { parseReps } from "@/lib/programming-tools";
 import { asAnswers, asQuestions, painFreeTwoWeeks } from "@/lib/checkin";
 import type { SetTarget } from "@/lib/logging";
 
@@ -100,7 +102,8 @@ type DraftedRow = {
 
 /**
  * Next week's draft from a week. When a saved phase plan covers the new week,
- * its sets, reps, rest and loads come from the plan (lib/plan-week.ts);
+ * its sets, reps and rest come from the plan, and its loads from the plan or,
+ * where the plan's loads follow the logs, from last week's logs (lib/plan-week.ts);
  * otherwise from the template progression and the 2-for-2 check, as before.
  * `into` rebuilds a draft that already exists from the plan instead of adding
  * a week: its sessions and exercises are replaced, the rest of it stays.
@@ -130,14 +133,25 @@ export async function draftNextWeek(sb: SB, weekId: string, opts: { into?: { id:
   // previous time the same exercise name was done.
   const exIds = src.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
   const logged = exIds.length
-    ? (must(await sb.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, session_date").in("exercise_prescription_id", exIds)) as { exercise_prescription_id: string; set_number: number; reps_logged: number | null }[])
+    ? (must(await sb.from("logged_sets").select("exercise_prescription_id, set_number, reps_logged, weight_logged, weight_unit, session_date").in("exercise_prescription_id", exIds)) as { exercise_prescription_id: string; set_number: number; reps_logged: number | null; weight_logged: number | null; weight_unit: Unit | null }[])
     : [];
   const lastSet = (exId: string) => logged.filter((l) => l.exercise_prescription_id === exId).sort((a, b) => b.set_number - a.set_number)[0];
   const repsBy = new Map<string, (number | null)[]>();
-  for (const l of [...logged].sort((a, b) => a.set_number - b.set_number)) repsBy.set(l.exercise_prescription_id, [...(repsBy.get(l.exercise_prescription_id) ?? []), l.reps_logged]);
+  // The weight of each set as its prescription is written (one dumbbell of a pair) and in that text's unit: where the plan's loads follow the logs (lib/plan-week.ts)
+  const textOf = new Map(src.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, e.prescribed_weight] as const)));
+  const loadsBy = new Map<string, (number | null)[]>();
+  for (const l of [...logged].sort((a, b) => a.set_number - b.set_number)) {
+    repsBy.set(l.exercise_prescription_id, [...(repsBy.get(l.exercise_prescription_id) ?? []), l.reps_logged]);
+    const text = textOf.get(l.exercise_prescription_id) ?? null;
+    const unit: Unit = l.weight_unit === "lb" ? "lb" : "kg";
+    const load = l.weight_logged == null || !(Number(l.weight_logged) > 0) ? null : toUnit(pairAsWritten({ weight_logged: Number(l.weight_logged), weight_unit: unit }, text), unit, unitIn(text) ?? unit);
+    loadsBy.set(l.exercise_prescription_id, [...(loadsBy.get(l.exercise_prescription_id) ?? []), load]);
+  }
 
   const prevWeekRow = must(await sb.from("weeks").select("id").eq("program_id", src.week.program_id).lt("week_number", src.week.week_number).order("week_number", { ascending: false }).limit(1)) as { id: string }[];
   const prevLastByName: Record<string, number | null> = {};
+  // the week before, a set of the exercise fell under the bottom of its rep range
+  const prevUnder: Record<string, boolean> = {};
   if (prevWeekRow[0]) {
     const prev = await loadWeek(sb, prevWeekRow[0].id);
     const pIds = prev.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => e.id));
@@ -147,6 +161,8 @@ export async function draftNextWeek(sb: SB, weekId: string, opts: { into?: { id:
     for (const s of prev.sessions) for (const e of s.exercise_prescriptions) {
       const ls = pLogged.filter((l) => l.exercise_prescription_id === e.id).sort((a, b) => b.set_number - a.set_number)[0];
       if (ls) prevLastByName[e.exercise_name.trim().toLowerCase()] = ls.reps_logged;
+      const low = parseReps(e.prescribed_reps)?.lo;
+      if (low != null && pLogged.some((l) => l.exercise_prescription_id === e.id && l.reps_logged != null && l.reps_logged < low)) prevUnder[e.exercise_name.trim().toLowerCase()] = true;
     }
   }
 
@@ -187,7 +203,7 @@ export async function draftNextWeek(sb: SB, weekId: string, opts: { into?: { id:
   if (video.unmatchedProblem) notes.push(`They flagged a problem with an exercise in their check-in but it doesn't name one this week ("${video.unmatchedProblem}"). Tick "Ask for a video" on it.`);
 
   // Every session and exercise of the new week: from the plan, or last week moved on by the template and 2-for-2
-  const plan = phase ? draftFromPlan(phase, number, order, { anyLogged, logged: repsBy, before: prevLastByName, skipped: new Set(skipped.flatMap((s) => s.exercise_prescriptions.map((e) => e.id))) }) : null;
+  const plan = phase ? draftFromPlan(phase, number, order, { anyLogged, logged: repsBy, before: prevLastByName, skipped: new Set(skipped.flatMap((s) => s.exercise_prescriptions.map((e) => e.id))), loads: loadsBy, under: prevUnder }) : null;
   if (plan) notes.push(...plan.notes);
   const exById = new Map(src.sessions.flatMap((s) => s.exercise_prescriptions.map((e) => [e.id, e] as const)));
   const sessById = new Map(src.sessions.map((s) => [s.id, s] as const));
