@@ -11,12 +11,14 @@
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import PlanSuggestions from "@/components/coach/plan-suggestions";
 import { rebuildDraftFromPlan, removePlanTemplate, renamePlanTemplate, savePhasePlan, savePlanTemplate } from "@/app/actions/phase-plan";
 import { exerciseKey, type Unit } from "@/lib/progress-calc";
 import { LEVELS, asLevel, toolsFor, type Level, type Tools } from "@/lib/programming-tools";
 import { clientReps } from "@/lib/progression";
 import {
   PHASE_TYPES, WEEKS, baseOf, blankRow, followsLogs, fromTemplate, goalInWords, figuresFor, jump, ladderKnown, mainRepsOf, newId, nextMainReps, otherReps, outsideRange, pctFromWeight, refill, reload, repChoices, reworded, slotsFor,
+  adviceLines, applyCall, callsByRow, phaseKey, type AdviceLine, type PlanAdvice,
   swapped, templateFor, toTemplate, weekParts, weekRuns, weightFromPct, withAim, withFollow, withStart,
   type Aim, type CardioWeek, type FigMachine, type Figures, type LoadBase, type PlanBlock, type PlanCardio, type PlanMobility, type PlanRow, type PlanSession, type PlanWeek, type Tpl,
 } from "@/lib/phase-plan";
@@ -49,6 +51,8 @@ type Props = {
   retest: string | null;
   /** a draft week the saved plan covers, if there is one */
   draft?: PlanDraft | null;
+  /** what the AI's review suggests for this plan; nothing is set until a line is applied */
+  advice?: PlanAdvice | null;
 };
 
 const AMBER = "text-[#9A5419]";
@@ -416,6 +420,43 @@ export default function PhasePlan(p: Props) {
     setRows(bi, si, (rs) => rs.map((r, i) => (i === ri ? withAim(r, aim, slots, d.loadBase, repChoices(b.phaseType, d.level).length ? d.reps[bi] : null) : r)));
   }
 
+  // -- the AI's suggestions ---------------------------------------------------
+  // They are read against the first block: the phase being planned now.
+  const advice = p.advice ?? null;
+  const advised = advice ? PHASE_TYPES.find((t) => phaseKey(t) === phaseKey(advice.phase)) ?? null : null;
+  const phaseApplied = !!advised && phaseKey(d.blocks[0].phaseType) === phaseKey(advised);
+  const lines = advice ? adviceLines(d.blocks[0].sessions, advice.calls) : [];
+  /** A block with the suggestions applied to its rows: one line's, or every line's. */
+  function withCalls(b: PlanBlock, only: AdviceLine | null): PlanBlock {
+    const byRow = callsByRow(b.sessions, advice?.calls ?? []);
+    const t = tplOf(d.start, d.level, b.phaseType, b.sessions.length);
+    const mainReps = repChoices(b.phaseType, d.level).length ? d.reps[0] : null;
+    const wanted = only ? adviceLines(b.sessions, advice?.calls ?? []).find((l) => l.key === only.key) ?? null : null;
+    return {
+      ...b,
+      sessions: b.sessions.map((s, si) => {
+        const seen = new Map<string, number>();
+        return {
+          ...s,
+          rows: s.rows.map((r) => {
+            const k = (r.pattern ?? "").trim().toLowerCase();
+            const nth = seen.get(k) ?? 0;
+            seen.set(k, nth + 1);
+            const c = byRow.get(r.id) ?? null;
+            const call = c?.call ?? "progress";
+            if (only && (!wanted || wanted.call !== call || (call !== "progress" && !wanted.exercises.includes(r.exercise)))) return r;
+            return applyCall(r, call, c?.load ?? null, slotsFor(t?.structure ?? null, firstWeekOf(t, 0), si, r.pattern, nth), d.loadBase, mainReps);
+          }),
+        };
+      }),
+    };
+  }
+  const applyLine = (line: AdviceLine) => setBlock(0, (b) => withCalls(b, line));
+  const applyPhase = () => advised && setPhase(0, advised);
+  // The phase goes first: changing it fills every row again
+  const applyAll = () =>
+    setBlock(0, (b) => withCalls(advised && !phaseApplied ? { ...b, phaseType: advised, sessions: fill(b.sessions, advised, 0, d.start, d.level, d.loadBase, d.reps[0]) } : b, null));
+
   // Rows whose est. 1RM has moved since the plan was saved (a longer plan, at its next review)
   const stale = useMemo(() => {
     if (!p.saved || !d.planId) return 0;
@@ -530,6 +571,7 @@ export default function PhasePlan(p: Props) {
         ))}
       </datalist>
 
+      {advice && <PlanSuggestions advice={advice} phase={advised} phaseApplied={phaseApplied} lines={lines} onPhase={applyPhase} onLine={applyLine} onAll={applyAll} />}
       {!p.ready && <p className={`rounded-lg bg-amber-tint px-3 py-2 text-sm ${AMBER}`}>The grid works, but saving it needs database update 0053 (supabase/migrations/0053_phase_plans.sql), which has not been run yet.</p>}
       {carried && (
         <p className="rounded-lg bg-paper px-3 py-2 text-sm text-ink">

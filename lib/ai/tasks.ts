@@ -1,6 +1,6 @@
 import "server-only";
 import type { Admin } from "@/lib/supabase/admin";
-import { AI_MODEL_LIGHT, arr, nullableInt, nullableStr, obj, oneOf, runJson, str, submitBatchJson, type JsonSchema } from "./claude";
+import { AI_MODEL_LIGHT, arr, nullableInt, nullableNum, nullableStr, obj, oneOf, runJson, str, submitBatchJson, type JsonSchema } from "./claude";
 import { coachUserIds, notifyUser } from "@/lib/notify";
 import { buildContext, istWhen, type ContextOpts } from "./context";
 import { phaseFiguresText } from "./phase-figures";
@@ -137,7 +137,10 @@ export type ProfileReview = {
   // Since stage 5 of the phase review; drafts made before it don't have these
   steps?: StepNote[];
   next_phase?: { choice: "continue" | "switch"; phase: string; reason: string };
+  /** drafts made before 19 December 2026: what to hold on Maintain, in words */
   maintain?: { exercise: string; reason: string }[];
+  /** since 19 December 2026: what to maintain and what to hold, exercise by exercise; every other exercise is progressed */
+  calls?: { exercise: string; call: "maintain" | "hold"; load: number | null; reason: string }[];
   phase_note?: string;
 };
 const PROFILE_SCHEMA: JsonSchema = obj({
@@ -158,9 +161,14 @@ const PROFILE_SCHEMA: JsonSchema = obj({
     phase: str("The training phase for the next 4 weeks: Muscular Endurance, Hypertrophy, Strength, Power, Rehab or Maintenance."),
     reason: str("1-2 lines: why continue this phase type or switch, from the client's goals, level, the phase's results and how long they have been in this phase type."),
   }),
-  maintain: arr(
-    obj({ exercise: str("The exercise name, as written in the plan."), reason: str("One line: why hold it for the next phase (pain, a health entry, technique, a stall, or a deliberate focus elsewhere).") }),
-    "Exercises you would set to Maintain (same sets, reps, load and rest all phase) in the next phase's plan. Every other exercise is progressed. Empty if none."
+  calls: arr(
+    obj({
+      exercise: str("The exercise name, exactly as written in the latest week."),
+      call: oneOf(["maintain", "hold"], "maintain: frozen for the whole phase, same sets, reps, load and rest every week (pain, a health entry, an exercise being brought back, a deliberate focus elsewhere). hold: still progressed, but Week 1 starts at the load named instead of the load the app works out from the est. 1RM, and from Week 2 the load follows the logs as usual (technique to fix first, RIR 0 on the last sets, a stall, missed weeks)."),
+      load: nullableNum("The load to maintain or to start at, as a bare number in the unit and the terms the exercise's weight is written in (one dumbbell, one side of the bar, the support on an assisted machine). null to keep the load it is on now, and for body weight, bands and timed work."),
+      reason: str("One short line, 12 words at most, naming the data: 'Left kneecap discomfort after this lift in W25', 'RIR 0 on every set at 12.5 kg', 'Missed 3 of 4 weeks'. No instruction about the load: the load field says it."),
+    }),
+    "The exercises of the next phase's plan you would NOT simply progress: each one once, as maintain or hold. Every exercise not listed is progressed. Empty if none. Chirag reads this as a table and applies each line with a tap, so keep it to the exercises with a real reason."
   ),
   next_targets: arr(str(), "3-5 specific, measurable targets for the next 4 weeks, written for the client to read."),
   phase_note: str(
@@ -425,7 +433,7 @@ export async function draftProfileReview(
     // The phase's last week is saved with the draft, so each phase gets one automatic review
     { client_id: clientId, kind: "profile", week_id: phase?.lastWeekId ?? null },
     { weeksBack: 4, focusWeekId: phase?.lastWeekId },
-    `${what} Chirag does this review on his own, step by step: consistency, training, weight and nutrition, goals, challenges, cardio, mobility, tests, health, then the plan for the next phase, then the targets and a short note for the client. Score each current block target against the data, summarise the phase for Chirag, give your suggestion for each step, say whether to continue this phase type or switch and which exercises you would hold on Maintain, propose the targets for the next 4 weeks, and draft the phase note. You only suggest: Chirag sets the plan himself.${figures ? `\n\n${figures}` : ""}`,
+    `${what} Chirag does this review on his own, step by step: consistency, training, weight and nutrition, goals, challenges, cardio, mobility, tests, health, then the plan for the next phase, then the targets and a short note for the client. Score each current block target against the data, summarise the phase for Chirag, give your suggestion for each step, say whether to continue this phase type or switch and which exercises you would maintain or hold in the next phase's plan (every other one is progressed), propose the targets for the next 4 weeks, and draft the phase note. You only suggest: Chirag sets the plan himself.${figures ? `\n\n${figures}` : ""}`,
     PROFILE_SCHEMA,
     { model: AI_MODEL_LIGHT, ...run }
   );

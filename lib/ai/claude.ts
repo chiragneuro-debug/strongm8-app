@@ -154,6 +154,7 @@ export function obj(properties: Record<string, JsonSchema>): JsonSchema {
 }
 export const str = (description?: string): JsonSchema => ({ type: "string", ...(description ? { description } : {}) });
 export const nullableStr = (description?: string): JsonSchema => ({ type: ["string", "null"], ...(description ? { description } : {}) });
+export const nullableNum = (description?: string): JsonSchema => ({ type: ["number", "null"], ...(description ? { description } : {}) });
 export const nullableInt = (description?: string): JsonSchema => ({ type: ["integer", "null"], ...(description ? { description } : {}) });
 export const arr = (items: JsonSchema, description?: string): JsonSchema => ({ type: "array", items, ...(description ? { description } : {}) });
 export const oneOf = (values: string[], description?: string): JsonSchema => ({ type: "string", enum: values, ...(description ? { description } : {}) });

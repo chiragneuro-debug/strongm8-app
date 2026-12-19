@@ -29,7 +29,7 @@ import {
   type Span,
 } from "@/lib/review-steps";
 import { asAnswers, asQuestions } from "@/lib/checkin";
-import { WEEKS, currentStructure, exerciseFigures, phaseTypeOf, type CardioWeek, type PlanBlock, type PlanCardio, type SourceSession, type Tpl } from "@/lib/phase-plan";
+import { WEEKS, currentStructure, exerciseFigures, phaseTypeOf, type CardioWeek, type PlanAdvice, type PlanBlock, type PlanCardio, type SourceSession, type Tpl } from "@/lib/phase-plan";
 import type { TemplateStructure } from "@/lib/progression";
 import PhasePlan, { type PlanDraft, type SavedPlan } from "@/components/coach/phase-plan";
 import { inOrder, phaseAt, planGap, planView, type PlanRecord } from "@/lib/plan-week";
@@ -180,6 +180,10 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
   // What the AI draft says for each step (drafts made before stage 5 have none)
   const ai = (review as AiDraft<ProfileReview> | null)?.status === "proposed" ? (review as AiDraft<ProfileReview>).payload : null;
   const aiStep = (k: NonNullable<ProfileReview["steps"]>[number]["step"]) => ai?.steps?.find((x) => x.step === k)?.note?.trim() || null;
+  // What it suggests for the plan, exercise by exercise (a draft made before 19 December names only what to maintain)
+  const advice: PlanAdvice | null = ai?.next_phase
+    ? { ...ai.next_phase, calls: ai.calls ?? (ai.maintain ?? []).map((m) => ({ exercise: m.exercise, call: "maintain" as const, load: null, reason: m.reason })) }
+    : null;
   const aiNext = ai?.next_phase
     ? `${ai.next_phase.choice === "switch" ? `Switch to ${ai.next_phase.phase}` : `Continue ${ai.next_phase.phase}`}: ${ai.next_phase.reason}${ai.maintain?.length ? ` Maintain: ${ai.maintain.map((m) => `${m.exercise} (${m.reason.replace(/\.$/, "")})`).join("; ")}.` : " Nothing to hold on Maintain."}`
     : null;
@@ -732,7 +736,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
         </div>
       </Step>
 
-      <Step n={10} ai={aiNext} title={`Next phase: the plan from week ${planFromWeek}`} aside={planAside}>
+      <Step n={10} ai={structure.length || savedPlan ? null : aiNext} title={`Next phase: the plan from week ${planFromWeek}`} aside={planAside}>
         {structure.length || savedPlan ? (
           <PhasePlan
             key={savedPlan ? `${savedPlan.id}-${savedPlan.position}` : `new-${planFromWeek}`}
@@ -753,6 +757,7 @@ export default async function PhaseReview({ clientId }: { clientId: string }) {
             saved={savedPlan}
             retest={retestLine}
             draft={planDraft}
+            advice={advice}
           />
         ) : (
           <p className="text-sm text-muted">No sessions in the latest week to plan from.</p>

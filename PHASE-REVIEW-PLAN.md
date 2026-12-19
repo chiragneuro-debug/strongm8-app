@@ -704,6 +704,18 @@ Chirag: "I also want the training review to show me how volume changed from the 
 - The AI gets the same figures (lib/ai/phase-figures.ts) with the instruction to report a large move with its cause and never to judge a phase or set a target on volume.
 - Code: `lib/phase-analysis.ts` (`volume` on each row, `total.volume`, `volumeSummary`), `components/coach/phase-analysis-rows.tsx`, `components/coach/phase-analysis.tsx`. Checks: `phase-analysis-test.ts` section 7 (12 checks).
 
+## Added 19 December: the AI's suggestions as a table with Apply
+
+Chirag: "These AI suggestions need to have a better UX. It's too crowded. There should be a nice clean table of what to maintain, what to progress and what to hold. And there should be an option on each one to apply to the plan as well as an option at the end to apply all to the plan."
+
+- The paragraph at the top of the plan step is now a table: the phase (continue or switch), each exercise to maintain, each to hold, then one line for everything else on Progress. Columns: call, exercise, load, why. On a phone each line folds onto two.
+- Each line has Apply; the foot has "Apply all to the plan" (the phase first, since changing it fills every row again). A line reads "In plan" from the grid itself, so a row changed by hand afterwards shows as not applied. Nothing is saved until the plan is saved.
+- Maintain is the grid's own Maintain: same sets, reps, load and rest all phase, at the load named (or the load it is on now).
+- Hold (my definition, to confirm): still a progressed row, but Week 1 starts at the load named or the load it is on now, in place of the est. 1RM figure; from Week 2 the load follows the logs like any progressed row.
+- The AI's review now returns `calls` (exercise, maintain or hold, load, a reason of 12 words at most) in place of the `maintain` list. A draft made before this shows its maintain list in the table with the old, longer reasons and no hold lines until the review is run again.
+- A suggestion for an exercise the plan has no row for reads "Not in plan".
+- Code: `lib/phase-plan.ts` (`applyCall`, `callApplied`, `callsByRow`, `adviceLines`), `components/coach/plan-suggestions.tsx`, wired in `components/coach/phase-plan.tsx`; schema in `lib/ai/tasks.ts`. Checks: `plan-advice-test.ts` (23).
+
 ## Still an assumption
 
 - **Est. 1RM** uses the same rule as the phase table (sets of 12 reps or

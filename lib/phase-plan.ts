@@ -123,7 +123,7 @@ export type Figures = { name: string; unit: Unit; /** how its weight was last wr
 
 export const PHASE_TYPES = ["Muscular Endurance", "Hypertrophy", "Strength", "Power", "Rehab", "Maintenance"];
 export const WEEKS = [0, 1, 2, 3];
-const phaseKey = (p: string | null | undefined) => (p ?? "").split("/")[0].replace(/\(.*?\)/g, "").replace(/\bhypetrophy\b/i, "hypertrophy").trim().toLowerCase().replace(/\s+/g, " ");
+export const phaseKey = (p: string | null | undefined) => (p ?? "").split("/")[0].replace(/\(.*?\)/g, "").replace(/\bhypetrophy\b/i, "hypertrophy").trim().toLowerCase().replace(/\s+/g, " ");
 /** "Hypetrophy (Week 1)", "Muscular endurance/Neurological Adaptation" → the name in PHASE_TYPES, or the label tidied */
 export const phaseTypeOf = (label: string | null | undefined) => PHASE_TYPES.find((p) => p.toLowerCase() === phaseKey(label)) ?? ((label ?? "").trim() || "Hypertrophy");
 
@@ -358,6 +358,110 @@ export function reload(row: PlanRow, loadBase: LoadBase): PlanRow {
 export function withAim(row: PlanRow, aim: Aim, slots: (SavedSlot | null)[], loadBase: LoadBase, mainReps?: string | null): PlanRow {
   const next = { ...row, aim, follow: aim === "progress", goal: null };
   return { ...next, weeks: aim === "maintain" ? maintainWeeks(next, loadBase) : progressWeeks(next, slots, loadBase, mainReps) };
+}
+
+// ---------------------------------------------------------------------------
+// The AI's suggestions for the plan (Chirag, 2026-12-19): the phase review's
+// draft names, exercise by exercise, what to maintain and what to hold; every
+// other exercise is progressed. Nothing is set until Chirag applies it.
+//   maintain  frozen for the phase: same sets, reps, load and rest every week
+//   hold      still progressed, but Week 1 starts at the load it is on now (or
+//             the load named) in place of the est. 1RM figure; from Week 2 the
+//             load follows the logs as on any progressed row
+//   progress  the plan's own default
+// ---------------------------------------------------------------------------
+export type Call = "maintain" | "hold" | "progress";
+/** One exercise of the AI draft: `load` is in the terms the weight is written in (one dumbbell, one side); null is the load it is on now */
+export type AiCall = { exercise: string; call: "maintain" | "hold"; load: number | null; reason: string };
+
+/** The load a suggestion leaves the row on: null when the row has no figure to set. */
+const callLoad = (row: PlanRow, load: number | null) => (row.wording.includes("{n}") || !row.wording.trim() ? load ?? row.current.weight : null);
+
+/** A suggestion applied to a row. */
+export function applyCall(row: PlanRow, call: Call, load: number | null, slots: (SavedSlot | null)[], loadBase: LoadBase, mainReps?: string | null): PlanRow {
+  if (call === "progress") return row.aim === "progress" ? row : withAim(row, "progress", slots, loadBase, mainReps);
+  const next = withAim(row, call === "maintain" ? "maintain" : "progress", slots, loadBase, mainReps);
+  const weight = callLoad(row, load);
+  if (weight == null) return next;
+  const base = baseOf(next, loadBase);
+  const patch = { weight, pct: base ? pctFromWeight(weight, base, next) : null };
+  return { ...next, weeks: next.weeks.map((w) => ({ ...w, ...patch })) };
+}
+
+/** The row already stands as the suggestion has it. */
+export function callApplied(row: PlanRow, call: Call, load: number | null): boolean {
+  if (call === "progress") return row.aim === "progress";
+  const weight = callLoad(row, load);
+  if (call === "maintain") return row.aim === "maintain" && (load == null || weight == null || row.weeks.every((w) => w.weight === weight));
+  return row.aim === "progress" && (weight == null || row.weeks[0]?.weight === weight);
+}
+
+/** What the AI's review says about the next phase's plan, as the plan step shows it. */
+export type PlanAdvice = { choice: "continue" | "switch"; phase: string; reason: string; calls: AiCall[] };
+/** One line of the suggestions table. */
+export type AdviceLine = {
+  key: string;
+  call: Call;
+  /** the exercise as the plan writes it (as the AI wrote it when the plan has no such row); for Progress, every exercise it covers */
+  exercises: string[];
+  load: number | null;
+  /** the load the line leaves the exercise on, as the plan writes it */
+  loadText: string;
+  reason: string;
+  /** the plan has a row for it */
+  found: boolean;
+  applied: boolean;
+};
+
+/** The call for each row of a block: by name, and for a name the plan writes a little differently, the one row it can only mean. */
+export function callsByRow(sessions: PlanSession[], calls: AiCall[]): Map<string, AiCall> {
+  const rows = sessions.flatMap((s) => s.rows);
+  const names = [...new Set(rows.map((r) => exerciseKey(r.exercise)))];
+  const byName = new Map<string, AiCall>();
+  for (const c of calls) {
+    const k = exerciseKey(c.exercise);
+    if (k && names.includes(k) && !byName.has(k)) byName.set(k, c);
+  }
+  for (const c of calls) {
+    const k = exerciseKey(c.exercise);
+    if (!k || names.includes(k)) continue;
+    const near = names.filter((n) => !byName.has(n) && (n.includes(k) || k.includes(n)));
+    if (near.length === 1) byName.set(near[0], c);
+  }
+  const out = new Map<string, AiCall>();
+  for (const r of rows) {
+    const c = byName.get(exerciseKey(r.exercise));
+    if (c) out.set(r.id, c);
+  }
+  return out;
+}
+
+/** The suggestions table: what to maintain, what to hold, then everything else on Progress. */
+export function adviceLines(sessions: PlanSession[], calls: AiCall[]): AdviceLine[] {
+  const rows = sessions.flatMap((s) => s.rows);
+  const byRow = callsByRow(sessions, calls);
+  const lines: AdviceLine[] = [];
+  for (const call of ["maintain", "hold"] as const) {
+    calls.forEach((c, i) => {
+      if (c.call !== call) return;
+      const mine = rows.filter((r) => byRow.get(r.id) === c);
+      const row = mine[0];
+      const weight = row ? callLoad(row, c.load) : c.load;
+      lines.push({
+        key: `${call}-${i}`,
+        call,
+        exercises: [row?.exercise ?? c.exercise],
+        load: c.load,
+        loadText: row ? weightText(row, weight) : "",
+        reason: c.reason.trim(),
+        found: !!row,
+        applied: mine.length > 0 && mine.every((r) => callApplied(r, call, c.load)),
+      });
+    });
+  }
+  const rest = rows.filter((r) => !byRow.has(r.id));
+  if (rest.length) lines.push({ key: "progress", call: "progress", exercises: [...new Set(rest.map((r) => r.exercise))], load: null, loadText: "", reason: "", found: true, applied: rest.every((r) => r.aim === "progress") });
+  return lines;
 }
 
 /** A row's load set for every week by hand again, or handed back to the logs (the weeks then carry Week 1's load). */
