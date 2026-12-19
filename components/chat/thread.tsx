@@ -235,6 +235,10 @@ export default function ChatThread({
         return;
       }
     }
+    // Your own comment on a photo or video, sent while you're up the thread
+    // looking at it: stay there and let the reader scroll on their own.
+    const last = messages[messages.length - 1];
+    if (placed.current && !pinned.current && last?.sender === me && last.reply_to_media_id) return;
     placed.current = true;
     // A new message at the end: show it (older ones loaded above don't move the view)
     pinned.current = true;
