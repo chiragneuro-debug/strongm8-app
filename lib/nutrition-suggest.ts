@@ -1,10 +1,14 @@
 // Suggested nutrition targets from body composition and the nutrition phase
 // (Chirag's method, 2026-12-16). A starting point: he edits before saving.
+// Rules updated 2026-12-19:
 //   Energy: Katch-McArdle BMR from DEXA lean mass (Mifflin-St Jeor without it)
-//           × activity factor (training days, nudged up for an active job)
+//           × activity factor: 1.5–1.6 for most (training days), 1.7 when they
+//           already do endurance training, +0.1 for a job on their feet
 //           Deficit −20% / Maintenance / Surplus +10%, as a ±5% range
-//   Protein 1.6–2.2 g/kg of target weight (current weight when there's no target)
-//   Fat 25–35% of kcal, never under 0.6 g/kg
+//   Protein (g/kg of target weight, current weight when there's no target):
+//           deficit 2.0–2.2, maintenance and surplus 1.6–2.2; built up from
+//           what they eat now by 10–20 g a week
+//   Fat 0.5 g/kg (minimum) to 1 g/kg (preferred)
 //   Fibre 14 g per 1000 kcal (min) to 20 g per 1000 kcal (max)
 //   Carbs: what's left after mid-range protein and fat
 
@@ -21,6 +25,8 @@ export type NutritionInput = {
   targetKg: number | null;
   trainingDays: number | null;
   activeJob: boolean;
+  /** Already doing endurance training (running, cycling, swimming...) */
+  endurance?: boolean;
   phase: NutritionPhase;
   /** Coach override of the activity factor */
   factor?: number | null;
@@ -39,13 +45,28 @@ export type NutritionSuggestion = {
   carbs: Range;
   fiber: Range;
   proteinBasis: string;
+  proteinPerKg: Range;
 };
 
-/** Activity factor from training days a week, +0.1 for a job on their feet. */
-export function activityFactor(days: number | null, activeJob: boolean) {
+/** Activity factor: 1.5 up to 3 training days, 1.6 from 4, 1.7 with endurance training; +0.1 for a job on their feet. */
+export function activityFactor(days: number | null, activeJob: boolean, endurance = false) {
   const d = days ?? 3;
-  const base = d <= 1 ? 1.2 : d <= 3 ? 1.375 : d <= 5 ? 1.55 : 1.725;
-  return { factor: Math.round((base + (activeJob ? 0.1 : 0)) * 1000) / 1000, why: `${days ?? "3 (assumed)"} training days a week${activeJob ? ", active job" : ""}` };
+  const base = endurance ? 1.7 : d <= 3 ? 1.5 : 1.6;
+  const why = [`${days ?? "3 (assumed)"} training days a week`, endurance && "endurance training", activeJob && "active job"].filter(Boolean).join(", ");
+  return { factor: Math.round((base + (activeJob ? 0.1 : 0)) * 1000) / 1000, why };
+}
+
+/** Do their answers mention endurance training they already do? */
+export const soundsEndurance = (text: string | null | undefined) => /\b(marathons?|half[- ]?marathons?|running|runner|runs?\b.{0,15}(\d|once|twice)|\d+ ?k (run|race)|jog\w*|cycling|cyclist|triathl\w*|ironman|swimming|endurance)/i.test(text ?? "");
+
+/** g/kg protein for the phase */
+export const proteinPerKg = (phase: NutritionPhase) => (phase === "Calorie Deficit" ? { min: 2, max: 2.2 } : { min: 1.6, max: 2.2 });
+
+/** Weeks to get from what they eat to the target at 10–20 g a week */
+export function proteinBuildUp(eats: number | null, target: number) {
+  if (eats === null || eats >= target) return null;
+  const gap = target - eats;
+  return { gap: Math.round(gap), fast: Math.ceil(gap / 20), slow: Math.ceil(gap / 10), firstWeek: r5(eats + 15) };
 }
 
 /** Does their work description sound like a job on their feet? */
@@ -65,22 +86,23 @@ export function suggestNutrition(i: NutritionInput): NutritionSuggestion | null 
     bmr = 10 * w + 6.25 * i.heightCm - 5 * i.age + (i.sex === "male" ? 5 : -161);
     bmrMethod = "Mifflin-St Jeor (no DEXA lean mass)";
   } else return null;
-  const auto = activityFactor(i.trainingDays, i.activeJob);
+  const auto = activityFactor(i.trainingDays, i.activeJob, i.endurance);
   const factor = i.factor ?? auto.factor;
   const tdee = bmr * factor;
   const kcal = tdee * PHASE_FACTOR[i.phase];
   const calories = { min: r50(kcal * 0.95), max: r50(kcal * 1.05) };
   const pKg = i.targetKg ?? w;
-  const protein = { min: r5(1.6 * pKg), max: r5(2.2 * pKg) };
-  const fatFloor = 0.6 * w;
-  const fat = { min: r5(Math.max((0.25 * calories.min) / 9, fatFloor)), max: r5(Math.max((0.35 * calories.max) / 9, fatFloor)) };
+  const perKg = proteinPerKg(i.phase);
+  // Rounded to 5 g without dropping under the g/kg minimum
+  const protein = { min: Math.ceil((perKg.min * pKg) / 5) * 5, max: r5(perKg.max * pKg) };
+  const fat = { min: Math.ceil((0.5 * w) / 5) * 5, max: r5(1 * w) };
   // Carbs: the energy left after mid-range protein and fat, at each end of the energy range
   const pMid = (protein.min + protein.max) / 2, fMid = (fat.min + fat.max) / 2;
   const carbs = { min: Math.max(0, r5((calories.min - pMid * 4 - fMid * 9) / 4)), max: Math.max(0, r5((calories.max - pMid * 4 - fMid * 9) / 4)) };
   const fiber = { min: r5((14 * calories.min) / 1000), max: r5((20 * calories.max) / 1000) };
   return {
     bmr: Math.round(bmr), bmrMethod, factor, factorWhy: i.factor ? "set by you" : auto.why, tdee: Math.round(tdee),
-    calories, protein, fat, carbs, fiber,
+    calories, protein, fat, carbs, fiber, proteinPerKg: perKg,
     proteinBasis: i.targetKg ? `target weight ${i.targetKg} kg` : `current weight ${w} kg (no target weight set)`,
   };
 }

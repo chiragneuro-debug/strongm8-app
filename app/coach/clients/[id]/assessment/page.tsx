@@ -19,7 +19,7 @@ import AssessmentResultsEditor from "@/components/coach/assessment-results-edito
 import { testVideos } from "@/lib/test-videos";
 import { openRedos } from "@/lib/test-redos";
 import { daysPerWeek } from "@/lib/registration";
-import { soundsActive } from "@/lib/nutrition-suggest";
+import { soundsActive, soundsEndurance } from "@/lib/nutrition-suggest";
 import { STATUS_LABEL } from "@/lib/status";
 import ParqAnswers from "@/components/coach/parq-answers";
 import type { AssessmentRow } from "@/lib/progress-data";
@@ -235,6 +235,7 @@ export default async function AssessmentPage({ params, searchParams }: { params:
           base={{
             sex: read?.sex ?? null, age: read?.age ?? null, heightCm: read?.body.heightCm ?? null, weightKg: read?.body.weightKg ?? null,
             leanKg: read?.body.leanKg ?? null, targetKg, trainingDays: days, activeJob: soundsActive(reg.work),
+            endurance: soundsEndurance([reg.exercise, reg.training_years, reg.experience, reg.goals].filter(Boolean).join(". ")),
           }}
           phase={client.nutrition_phase}
           intake={intake}

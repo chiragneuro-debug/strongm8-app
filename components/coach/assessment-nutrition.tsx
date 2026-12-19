@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, SectionTitle } from "@/components/ui";
-import { gap, macroCalorieCheck, NUTRITION_PHASES, suggestNutrition, type NutritionInput, type NutritionPhase, type Range } from "@/lib/nutrition-suggest";
+import { gap, macroCalorieCheck, NUTRITION_PHASES, proteinBuildUp, suggestNutrition, type NutritionInput, type NutritionPhase, type Range } from "@/lib/nutrition-suggest";
 import { saveAssessmentTargets } from "@/app/actions/assessment-page";
 import { unwrap } from "@/lib/action-result";
 
@@ -94,13 +94,13 @@ export default function AssessmentNutrition({
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
           Activity factor
-          <input className={box} inputMode="decimal" placeholder={s ? String(s.factor) : "1.375"} value={factor} onChange={(e) => { setFactor(e.target.value); setEdit(null); }} />
+          <input className={box} inputMode="decimal" placeholder={s ? String(s.factor) : "1.5"} value={factor} onChange={(e) => { setFactor(e.target.value); setEdit(null); }} />
         </label>
       </div>
       {s ? (
         <p className="mb-3 text-xs text-muted">
           BMR {s.bmr} kcal ({s.bmrMethod}) × {s.factor} ({s.factorWhy}) = {s.tdee} kcal maintenance.
-          {phase === "Calorie Deficit" ? " −20%." : phase === "Calorie Surplus" ? " +10%." : ""} Protein 1.6–2.2 g/kg of {s.proteinBasis}; fat 25–35% of kcal (min 0.6 g/kg); fibre 14–20 g per 1000 kcal; carbs the rest.
+          {phase === "Calorie Deficit" ? " −20%." : phase === "Calorie Surplus" ? " +10%." : ""} Protein {s.proteinPerKg.min.toFixed(1)}–{s.proteinPerKg.max.toFixed(1)} g/kg of {s.proteinBasis}; fat 0.5–1 g/kg of current weight; fibre 14–20 g per 1000 kcal; carbs the rest.
         </p>
       ) : (
         <p className="mb-3 rounded-lg bg-amber-tint px-2 py-1.5 text-xs text-[#9A5419]">No suggestion: needs weight, and either DEXA lean mass or height, age and sex. You can still type targets in.</p>
@@ -135,6 +135,15 @@ export default function AssessmentNutrition({
             : kcalCheck.message}
         </p>
       )}
+      {(() => {
+        const p = range("protein");
+        const b = p ? proteinBuildUp(intake?.protein ?? null, p.min) : null;
+        return b ? (
+          <p className="mt-2 rounded-lg bg-amber-tint px-2 py-1.5 text-xs text-ink">
+            Protein: eats {intake!.protein} g, {b.gap} g short of {p!.min} g. Build up by 10–20 g a week (about {b.fast === b.slow ? b.fast : `${b.fast}–${b.slow}`} weeks), starting around {b.firstWeek} g in Week 1.
+          </p>
+        ) : null;
+      })()}
       <p className="mt-2 text-xs text-muted">{intake ? `"Eats": average of ${intake.days} day${intake.days === 1 ? "" : "s"} (${intake.source}).` : "No food logged to compare with."}</p>
       {current && (
         <p className="mt-1 text-xs text-muted">
