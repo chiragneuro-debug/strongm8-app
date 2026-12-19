@@ -20,6 +20,7 @@ import { openRedos } from "@/lib/test-redos";
 import { daysPerWeek } from "@/lib/registration";
 import { soundsActive } from "@/lib/nutrition-suggest";
 import { STATUS_LABEL } from "@/lib/status";
+import ParqAnswers from "@/components/coach/parq-answers";
 import type { AssessmentRow } from "@/lib/progress-data";
 import type { FoodDay } from "@/lib/onboarding";
 
@@ -192,7 +193,7 @@ export default async function AssessmentPage({ params, searchParams }: { params:
           {(parqYes.length > 0 || health.some(([, v]) => (v ?? "").trim())) && (
             <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${o?.parq_flagged && !o.parq_cleared_at ? "bg-red-50" : "bg-paper"}`}>
               <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Health</p>
-              {parqYes.map(([k, x]) => <p key={k} className="text-ink"><b>Yes</b>: {k.replace(/_/g, " ")}{x.note ? ` (${x.note})` : ""}</p>)}
+              {parqYes.length > 0 && <ParqAnswers parq={o?.parq} />}
               {health.filter(([, v]) => (v ?? "").trim()).map(([k, v]) => <p key={k} className="whitespace-pre-line text-ink"><span className="text-muted">{k}:</span> {v}</p>)}
               {o?.parq_cleared_at && <p className="text-xs text-muted">Health answers cleared {fmt(o.parq_cleared_at.slice(0, 10))}.</p>}
             </div>

@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import { submitAboutYou } from "@/app/actions/onboarding";
 import type { ParqAnswers } from "@/app/actions/assessments";
 import { ABOUT_QUESTIONS, HEALTH_OTHER, type Q } from "@/lib/registration";
-import { MAIN, ParqFields } from "./parq-form";
+import { ParqFields } from "./parq-form";
+import { MAIN } from "@/lib/parq-questions";
 import AutoTextarea from "@/components/auto-textarea";
 
 const input = "mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-base font-normal outline-none focus:border-navy";

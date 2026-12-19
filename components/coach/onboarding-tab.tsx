@@ -9,6 +9,7 @@ import { CoachStepButton, IntakeForm, LabsRequired, LevelConfirm } from "./onboa
 import Link from "next/link";
 import { QUESTIONS } from "@/lib/registration";
 import AssessmentResultsEditor from "@/components/coach/assessment-results-editor";
+import ParqAnswers from "@/components/coach/parq-answers";
 import { testVideos } from "@/lib/test-videos";
 import { openRedos } from "@/lib/test-redos";
 import type { AssessmentRow } from "@/lib/progress-data";
@@ -150,12 +151,7 @@ export default async function OnboardingTab({ clientId, status, level }: { clien
         {parq && (
           <Card className={o.parq_flagged && !o.parq_cleared_at ? "border-amber/60" : ""}>
             <SectionTitle>Health questionnaire</SectionTitle>
-            {Object.values(parq.main).some((x) => x.yes) ? (
-              <ul className="list-disc pl-4 text-sm">
-                {Object.entries(parq.main).filter(([, x]) => x.yes).map(([k, x]) => <li key={k}><b>Yes</b>: {k.replace(/_/g, " ")}{x.note ? ` (${x.note})` : ""}</li>)}
-                {Object.entries(parq.followups).filter(([, v]) => v).map(([k]) => <li key={k}>Follow-up {k.replace("f", "")}: yes</li>)}
-              </ul>
-            ) : <p className="text-sm text-ink">No to everything.</p>}
+            <ParqAnswers parq={parq} />
           </Card>
         )}
         {(first || o.tests_at) && (
