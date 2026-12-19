@@ -133,3 +133,16 @@ async function noteRun(input: { assessmentId: string; note: string; share: boole
 export async function saveAssessmentNote(input: { assessmentId: string; note: string; share: boolean }) {
   return attempt(() => noteRun(input));
 }
+
+/** Claude drafts the share note (lib/ai/assessment-note.ts); Chirag edits it before saving. */
+async function aiNoteRun(input: { clientId: string; number: number }) {
+  await coachOnly();
+  if (!isId(input.clientId) || !Number.isInteger(input.number)) throw new Error("Unknown assessment.");
+  const admin = createAdminClient();
+  if (!admin) throw new Error("SUPABASE_SERVICE_ROLE_KEY missing.");
+  const { draftAssessmentNote } = await import("@/lib/ai/assessment-note");
+  return { note: await draftAssessmentNote(admin, input.clientId, input.number) };
+}
+export async function draftAssessmentNoteAI(input: { clientId: string; number: number }) {
+  return attempt(() => aiNoteRun(input));
+}

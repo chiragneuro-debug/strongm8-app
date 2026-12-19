@@ -27,6 +27,8 @@ import type { FoodDay } from "@/lib/onboarding";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
+// The share box's "Draft with AI" runs as a server action on this page
+export const maxDuration = 120;
 
 const RESULT_COLS = "id, section, test_name, value, value_numeric, unit, tested_on, notes, order_index";
 type Row = AssessmentRow & { client_note?: string | null; shared_at?: string | null };
@@ -296,6 +298,8 @@ export default async function AssessmentPage({ params, searchParams }: { params:
           <AssessmentShare
             id="share"
             assessmentId={main.id}
+            clientId={client.id}
+            number={round!.number}
             note={main.client_note ?? null}
             sharedAt={main.shared_at ?? null}
             clientHref={`/view-as/${client.id}?to=/progress/assessment/${main.number}`}

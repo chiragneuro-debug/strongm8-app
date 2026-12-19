@@ -7,7 +7,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Card, SectionTitle } from "@/components/ui";
-import { saveAssessmentNote, saveAssessmentSetup } from "@/app/actions/assessment-page";
+import { draftAssessmentNoteAI, saveAssessmentNote, saveAssessmentSetup } from "@/app/actions/assessment-page";
 import { unwrap } from "@/lib/action-result";
 
 const field = "w-full min-w-0 rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-navy";
@@ -104,11 +104,11 @@ export function AssessmentSetup({
   );
 }
 
-export function AssessmentShare({ assessmentId, note: note0, sharedAt, clientHref, id }: { assessmentId: string; note: string | null; sharedAt: string | null; clientHref: string; id?: string }) {
+export function AssessmentShare({ assessmentId, clientId, number, note: note0, sharedAt, clientHref, id }: { assessmentId: string; clientId: string; number: number; note: string | null; sharedAt: string | null; clientHref: string; id?: string }) {
   const router = useRouter();
   const [note, setNote] = useState(note0 ?? "");
   const [shared, setShared] = useState(sharedAt);
-  const [busy, setBusy] = useState<"save" | "share" | null>(null);
+  const [busy, setBusy] = useState<"save" | "share" | "ai" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -127,6 +127,20 @@ export function AssessmentShare({ assessmentId, note: note0, sharedAt, clientHre
     }
   }
 
+  async function draft() {
+    if (note.trim() && !confirm("Replace what's in the box with an AI draft?")) return;
+    setBusy("ai"); setErr(null); setMsg(null);
+    try {
+      const r = await unwrap(draftAssessmentNoteAI({ clientId, number }));
+      setNote(r.note);
+      setMsg("AI draft: read it and edit before you save or share.");
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <Card>
       <span id={id} className="block scroll-mt-24" />
@@ -136,6 +150,7 @@ export function AssessmentShare({ assessmentId, note: note0, sharedAt, clientHre
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => go(true)} disabled={!!busy} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy === "share" ? "Sharing…" : shared ? "Share again" : "Share with client"}</button>
         <button type="button" onClick={() => go(false)} disabled={!!busy} className="rounded-lg border border-line px-4 py-2 text-sm font-medium text-navy disabled:opacity-50">{busy === "save" ? "Saving…" : "Save note only"}</button>
+        <button type="button" onClick={draft} disabled={!!busy} className="text-sm font-medium text-navy disabled:opacity-50">{busy === "ai" ? "Drafting… (up to a minute)" : "Draft with AI"}</button>
         <a href={clientHref} className="text-sm font-medium text-navy">What they see ›</a>
       </div>
       {msg && <p className="mt-2 text-sm text-done">{msg}</p>}
