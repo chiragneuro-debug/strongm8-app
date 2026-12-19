@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import type { ExerciseResult, WeekCell } from "@/lib/phase-analysis";
+import { volumeText, volumeUnit, type ExerciseResult, type WeekCell } from "@/lib/phase-analysis";
 import { MARK_TEXT, VERDICT_TEXT, type Verdict } from "@/lib/phase-marks";
 import { MARK_SIGN, MARK_STYLE } from "@/components/coach/phase-mark-styles";
 
@@ -44,6 +44,22 @@ function Strength({ r, unit }: { r: ExerciseResult; unit: string }) {
   );
 }
 
+/** What was lifted over the whole phase, against the phase before. Shown as it is: more volume is not a verdict. */
+function Volume({ r, unit }: { r: ExerciseResult; unit: string }) {
+  const v = r.volume;
+  if (!v) return <span className="text-muted">–</span>;
+  return (
+    <span className="whitespace-nowrap">
+      <span className="text-muted sm:hidden">Phase volume </span>
+      {v.before ? <>{Math.round(v.before.amount).toLocaleString("en-GB")} <span className="text-muted">→</span> </> : null}
+      {Math.round(v.amount).toLocaleString("en-GB")} {volumeUnit(v, unit)}
+      {v.change != null ? <span className="ml-1.5 text-xs text-muted">{signed(v.change)}</span>
+        // the two sums cover different numbers of weeks: no % to read
+        : v.before && v.before.weeks !== v.weeks ? <span className="ml-1.5 text-xs text-muted">{v.weeks} wk vs {v.before.weeks}</span> : null}
+    </span>
+  );
+}
+
 function Detail({ r, unit, strengthMax }: { r: ExerciseResult; unit: string; strengthMax: number }) {
   return (
     <div className="flex flex-col gap-2 text-[13px] text-ink">
@@ -68,6 +84,14 @@ function Detail({ r, unit, strengthMax }: { r: ExerciseResult; unit: string; str
           {r.before ? `. Against ${r.before.e1rm} ${unit} in ${r.before.from}${r.before.weak ? ": this phase's own first week, an easy one, so the change reads high" : ""}.` : ". No earlier phase of this kind to compare with."}
         </p>
       )}
+      {r.volume && (
+        <p className="text-muted">
+          Volume over the phase {volumeText({ ...r.volume, before: null }, unit)}, from {r.volume.sets} set{r.volume.sets === 1 ? "" : "s"} in {r.volume.weeks} week{r.volume.weeks === 1 ? "" : "s"}
+          {r.volume.before
+            ? `. Against ${volumeText({ ...r.volume.before, unit: r.volume.unit, before: null, change: null }, unit)}, from ${r.volume.before.sets} set${r.volume.before.sets === 1 ? "" : "s"} in ${r.volume.before.weeks} week${r.volume.before.weeks === 1 ? "" : "s"}, in ${r.volume.before.from}.`
+            : ". Not lifted in the phase before."}
+        </p>
+      )}
       {r.verdict === "little" && <p className={AMBER}>Under half the planned sets were logged: too little to judge the exercise on.</p>}
     </div>
   );
@@ -85,7 +109,8 @@ export default function PhaseAnalysisRows({ rows, weeks, unit, strengthMax }: { 
             Week
             <span className="mt-0.5 flex gap-1 font-normal">{weeks.map((w) => <span key={w} className="w-5 text-center text-[10px]">{w}</span>)}</span>
           </th>
-          <th className="whitespace-nowrap px-3 py-2 align-bottom font-medium">Sets · volume</th>
+          <th className="whitespace-nowrap px-3 py-2 align-bottom font-medium">Sets · of plan</th>
+          <th className="whitespace-nowrap px-3 py-2 align-bottom font-medium">Volume, last phase → this</th>
           <th className="px-3 py-2 align-bottom font-medium">Est. 1RM</th>
           <th className="px-3 py-2 text-right align-bottom font-medium">Result</th>
         </tr>
@@ -110,8 +135,9 @@ export default function PhaseAnalysisRows({ rows, weeks, unit, strengthMax }: { 
                 <td className={`order-4 justify-self-end whitespace-nowrap text-xs text-ink sm:text-sm ${cell}`}>
                   <span className={r.sets.of && r.sets.done / r.sets.of < 0.85 ? AMBER : ""}>{r.sets.done}/{r.sets.of}</span>
                   <span className="sm:hidden"> sets</span>
-                  {r.volumePct != null && <span className="text-muted"> · {r.volumePct}%<span className="sm:hidden"> vol.</span></span>}
+                  {r.volumePct != null && <span className="text-muted"> · {r.volumePct}%<span className="sm:hidden"> of plan</span></span>}
                 </td>
+                <td className={`order-6 col-span-2 pl-4 text-xs text-ink sm:pl-3 sm:text-sm ${cell}`}><Volume r={r} unit={unit} /></td>
                 <td className={`order-5 col-span-2 pl-4 text-xs text-ink sm:pl-3 sm:text-sm ${cell}`}><Strength r={r} unit={unit} /></td>
                 <td className={`order-2 justify-self-end sm:text-right ${cell}`}>
                   <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${VERDICT_STYLE[r.verdict]}`}>{VERDICT_TEXT[r.verdict]}</span>
@@ -119,7 +145,7 @@ export default function PhaseAnalysisRows({ rows, weeks, unit, strengthMax }: { 
               </tr>
               {shown && (
                 <tr className="block sm:table-row">
-                  <td colSpan={5} className="block border-t border-line bg-paper px-3 py-2.5 sm:table-cell">
+                  <td colSpan={6} className="block border-t border-line bg-paper px-3 py-2.5 sm:table-cell">
                     <Detail r={r} unit={unit} strengthMax={strengthMax} />
                   </td>
                 </tr>

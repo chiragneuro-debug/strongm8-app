@@ -44,6 +44,20 @@
 //
 // The est. 1RM here is the plan grid's "last phase" figure (lib/phase-plan.ts):
 // both come from bestE1rm, so the review and the next phase's loads agree.
+//
+// Volume against the phase before (Chirag, 2026-12-19): beside the est. 1RM,
+// each exercise shows what was lifted over the whole phase, load × reps on
+// every set logged in its finished weeks, against the same sum over the whole
+// of the phase just before it, whatever its kind, on the same machine. Never
+// one week against one week. Where the load isn't a plain figure (body weight,
+// a pull-up's counted body weight, support, timed work) the reps or the
+// seconds are summed instead. It is shown as it is, with no verdict: a phase
+// on 6 to 10 lifts about 15% less volume than one on 8 to 12 at the same
+// effort (8 reps at 75% against 10 at 71%), so the sets and the weeks are
+// given with it. A % change is only worked out where the exercise was logged
+// in the same number of weeks in both phases: four weeks against a two-week
+// phase, or against an exercise brought in for the last week, is not a change
+// in the work, and reads as +300%. There the two sums stand with their weeks.
 
 import { prescribedLoad } from "@/lib/blank-weight";
 import { addedWeight, bodyLabel, helped, helpOnly, loadText, machineLabel, machines, unitIn } from "@/lib/logged-weight";
@@ -94,7 +108,21 @@ export type ExerciseResult = {
   before: { e1rm: number; from: string; weak: boolean } | null;
   /** % change of the est. 1RM on `before` */
   change: number | null;
+  /** what was lifted over the whole phase, against the phase before it: null when nothing was logged */
+  volume: PhaseVolume | null;
   verdict: Verdict;
+};
+/** load × reps over every logged set ("load", in the client's unit), or the reps or seconds where the load isn't a plain figure */
+export type VolumeUnit = "load" | "reps" | "time";
+export type PhaseVolume = {
+  amount: number;
+  unit: VolumeUnit;
+  sets: number;
+  /** weeks of the phase it was logged in */
+  weeks: number;
+  before: { amount: number; sets: number; weeks: number; from: string } | null;
+  /** % change on `before`: only where both phases have the same number of weeks of it */
+  change: number | null;
 };
 export type PhaseAnalysis = {
   kind: PhaseKind;
@@ -107,6 +135,8 @@ export type PhaseAnalysis = {
     sets: { done: number; of: number };
     reps: { done: number; of: number };
     up: number; held: number; down: number; fresh: number;
+    /** load × reps over the whole phase on the weighted exercises lifted in the same number of weeks of the phase before: `of` of them, `uneven` more left out for their weeks. Null with no phase before, or nothing lifted in both. */
+    volume: { amount: number; before: number; change: number | null; of: number; more: number; less: number; uneven: number; from: string; weeks: number; weeksBefore: number } | null;
   };
 };
 
@@ -357,6 +387,49 @@ export function phaseAnalysis(d: ProgressData, span: Span, today: string): Phase
   const best = (ex: string, m: number, from: number, to: number, strength: boolean) =>
     bestE1rm((all.get(`${ex} #${m}`) ?? []).filter((x) => x.week >= from && x.week <= to).map((x) => ({ weight: toUnit(Number(x.s.weight_logged), x.s.weight_unit, unit), reps: x.s.reps_logged!, s: x.s, week: x.week })), strength);
 
+  // volume: every logged set of the phase and of the phase before it, by exercise
+  const prior = phaseSpans(d.weeks).filter((p) => p.toWeek < span.fromWeek).pop() ?? null;
+  const spanName = (p: Span) => `${p.title || "Weeks"} (W${p.fromWeek}${p.toWeek > p.fromWeek ? `–${p.toWeek}` : ""})`;
+  type Lift = { m: number | null; week: number; amount: number; load: number | null; timed: boolean };
+  const lifts = new Map<string, Lift[]>();
+  for (const w of d.weeks) {
+    const mineNow = w.week_number >= span.fromWeek && w.week_number <= span.toWeek && !!w.start_date && counted(w.week_number);
+    const before = !!prior && w.week_number >= prior.fromWeek && w.week_number <= prior.toWeek;
+    if (!mineNow && !before) continue;
+    for (const s of w.sessions)
+      for (const e of s.exercise_prescriptions) {
+        const logs = setsBy.get(e.id) ?? [];
+        if (!logs.length) continue;
+        const ex = exerciseKey(e.exercise_name);
+        // sets with no weight logged belong to no machine: they count with whichever the row is on
+        const m = logs.some((x) => x.weight_logged) ? mach.at.get(e.id) ?? 0 : null;
+        const list = lifts.get(ex) ?? [];
+        for (const x of logs) {
+          if (bad.has(x)) continue;
+          const timed = !!x.duration_seconds && !x.reps_logged;
+          const plain = !timed && !!x.weight_logged && x.bodyweight == null && !helpOnly(e.exercise_name, e.prescribed_weight ?? null, x);
+          list.push({ m, week: w.week_number, amount: x.duration_seconds && timed ? x.duration_seconds : x.reps_logged ?? 0, load: plain ? toUnit(Number(x.weight_logged), x.weight_unit, unit) : null, timed });
+        }
+        lifts.set(ex, list);
+      }
+  }
+  const volumeOf = (ex: string, m: number): PhaseVolume | null => {
+    const on = (lifts.get(ex) ?? []).filter((x) => x.m == null || x.m === m);
+    const now = on.filter((x) => x.week >= span.fromWeek);
+    const was = on.filter((x) => x.week < span.fromWeek);
+    if (!now.length) return null;
+    const share = (list: Lift[], pick: (x: Lift) => boolean) => (list.length ? list.filter(pick).length / list.length : 0);
+    const loaded = (x: Lift) => x.load != null;
+    // one measure for both phases, or the two sums would not compare
+    const mode: VolumeUnit = share(now, loaded) >= 0.5 && (!was.length || share(was, loaded) >= 0.5) ? "load" : share([...now, ...was], (x) => x.timed) >= 0.5 ? "time" : "reps";
+    const sum = (list: Lift[]) => Math.round(list.reduce((t, x) => t + (mode === "load" ? (x.load != null ? x.amount * x.load : 0) : mode === "time" ? (x.timed ? x.amount : 0) : x.timed ? 0 : x.amount), 0));
+    const weeksIn = (list: Lift[]) => new Set(list.map((x) => x.week)).size;
+    const amount = sum(now);
+    const b = was.length && prior ? { amount: sum(was), sets: was.length, weeks: weeksIn(was), from: spanName(prior) } : null;
+    const weeks = weeksIn(now);
+    return { amount, unit: mode, sets: now.length, weeks, before: b, change: b && b.amount > 0 && b.weeks === weeks ? Math.round(((amount - b.amount) / b.amount) * 100) : null };
+  };
+
   const rows: ExerciseResult[] = Array.from(acc.values())
     .sort((a, b) => {
       // the exercises of the latest week first, in program order; dropped ones after
@@ -373,7 +446,7 @@ export function phaseAnalysis(d: ProgressData, span: Span, today: string): Phase
       if (now) {
         for (const p of earlier) {
           const b = best(a.ex, a.m, p.fromWeek, p.toWeek, phaseKind(p.title) === "strength");
-          if (b) { before = { e1rm: round1(b.e1rm), from: `${p.title || "Weeks"} (W${p.fromWeek}${p.toWeek > p.fromWeek ? `–${p.toWeek}` : ""})`, weak: false }; break; }
+          if (b) { before = { e1rm: round1(b.e1rm), from: spanName(p), weak: false }; break; }
         }
         if (!before) {
           // no earlier phase of the kind: this phase's first logged week stands in, when a later week was logged too
@@ -403,7 +476,7 @@ export function phaseAnalysis(d: ProgressData, span: Span, today: string): Phase
         volumePct: a.vol.of > 0 ? Math.round((a.vol.done / a.vol.of) * 100) : null,
         e1rm, e1rmSet: now ? `${loadText(now.set.s, unit)} × ${now.set.reps}` : null,
         e1rmLoose: kind === "strength" && !!now && now.set.reps > STRENGTH_MAX_REPS,
-        before, change, verdict,
+        before, change, volume: volumeOf(a.ex, a.m), verdict,
       };
     });
 
@@ -431,13 +504,44 @@ export function phaseAnalysis(d: ProgressData, span: Span, today: string): Phase
   const sum = (pick: (r: ExerciseResult) => { done: number; of: number }) => rows.reduce((t, r) => ({ done: t.done + pick(r).done, of: t.of + pick(r).of }), { done: 0, of: 0 });
   const near = rows.reduce((t, r) => t + r.written.near, 0);
   const n = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
+  // like for like: the weighted exercises lifted in both phases
+  const inBoth = rows.filter((r) => r.volume?.unit === "load" && r.volume.before && r.volume.before.amount > 0);
+  const both = inBoth.filter((r) => r.volume!.weeks === r.volume!.before!.weeks);
+  const volNow = both.reduce((t, r) => t + r.volume!.amount, 0), volWas = both.reduce((t, r) => t + r.volume!.before!.amount, 0);
+  const volume = prior && inBoth.length
+    ? {
+        amount: volNow, before: volWas, change: volWas > 0 ? Math.round(((volNow - volWas) / volWas) * 100) : null, of: both.length,
+        more: both.filter((r) => r.volume!.amount > r.volume!.before!.amount).length, less: both.filter((r) => r.volume!.amount < r.volume!.before!.amount).length,
+        uneven: inBoth.length - both.length,
+        from: prior.title || "the phase before",
+        weeks: ws.filter((w) => counted(w.week_number)).length,
+        weeksBefore: d.weeks.filter((w) => w.start_date && w.week_number >= prior.fromWeek && w.week_number <= prior.toWeek).length,
+      }
+    : null;
   return {
     kind,
     weeks: ws.map((w) => ({ week: w.week_number, open: !!open.get(w.week_number) })),
     rows,
     movements,
-    total: { written: { done: sum((r) => r.written).done, near, of: sum((r) => r.written).of }, sets: sum((r) => r.sets), reps: sum((r) => r.reps), up: n("up"), held: n("held"), down: n("down"), fresh: n("new") },
+    total: { written: { done: sum((r) => r.written).done, near, of: sum((r) => r.written).of }, sets: sum((r) => r.sets), reps: sum((r) => r.reps), up: n("up"), held: n("held"), down: n("down"), fresh: n("new"), volume },
   };
+}
+
+const thousands = (n: number) => Math.round(n).toLocaleString("en-GB");
+const signedPct = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
+/** "kg", "reps" or "s": what a phase's volume is counted in */
+export const volumeUnit = (v: { unit: VolumeUnit }, unit: string) => (v.unit === "load" ? unit : v.unit === "time" ? "s" : "reps");
+/** "4,480 → 5,120 kg", or the one figure when the phase before has none */
+export const volumeText = (v: PhaseVolume, unit: string) => `${v.before ? `${thousands(v.before.amount)} → ` : ""}${thousands(v.amount)} ${volumeUnit(v, unit)}`;
+/** The phase's volume against the phase before, in a sentence: null when no weighted exercise was lifted in both. */
+export function volumeSummary(a: PhaseAnalysis, unit: string): string | null {
+  const v = a.total.volume;
+  if (!v) return null;
+  const wk = (n: number) => `${n} week${n === 1 ? "" : "s"}`;
+  const lengths = v.weeks !== v.weeksBefore ? ` This phase counts ${wk(v.weeks)} against ${v.weeksBefore}.` : "";
+  const uneven = v.uneven ? ` ${v.uneven} more ${v.uneven === 1 ? "was" : "were"} lifted in a different number of weeks, so ${v.uneven === 1 ? "its" : "their"} sums stand without a % change.` : "";
+  if (!v.of) return `Volume over the whole phase isn't compared with ${v.from}: no weighted exercise was lifted in the same number of weeks in both.${lengths}`;
+  return `Volume over the whole phase (load × reps on every logged set), on the ${v.of} weighted exercise${v.of === 1 ? "" : "s"} lifted in the same number of weeks in ${v.from}: ${thousands(v.before)} → ${thousands(v.amount)} ${unit}${v.change != null ? ` (${signedPct(v.change)})` : ""}; more on ${v.more}, less on ${v.less}.${uneven}${lengths}`;
 }
 
 const KIND_NAME: Record<PhaseKind, string> = { strength: "Strength", hypertrophy: "Hypertrophy", endurance: "Muscular endurance", other: "This phase" };
@@ -474,8 +578,11 @@ export function analysisLines(a: PhaseAnalysis, unit: string): string[] {
     ...phaseSummary(a),
     ...a.rows.map((r) => {
       const strength = r.e1rm != null ? `; est. 1RM ${r.before ? `${r.before.e1rm} (${r.before.from}${r.before.weak ? ", its own first week: reads high" : ""}) → ` : ""}${r.e1rm} ${unit}${r.change != null ? ` (${r.change > 0 ? "+" : ""}${r.change}%)` : ""} from ${r.e1rmSet}` : "";
-      return `- ${r.name}${r.machine ? ` [${r.machine}]` : ""}: ${VERDICT_TEXT[r.verdict]}; ${r.cells.map(mark).join(", ")}${r.volumePct != null ? `; volume ${r.volumePct}% of the plan in full` : ""}${strength}`;
+      const v = r.volume;
+      const volume = v ? `; whole-phase volume ${volumeText(v, unit)}${v.change != null ? ` (${signedPct(v.change)})` : ""}, ${v.sets} sets in ${v.weeks} wk${v.before ? ` against ${v.before.sets} sets in ${v.before.weeks} wk in ${v.before.from}` : ", not lifted in the phase before"}` : "";
+      return `- ${r.name}${r.machine ? ` [${r.machine}]` : ""}: ${VERDICT_TEXT[r.verdict]}; ${r.cells.map(mark).join(", ")}${r.volumePct != null ? `; volume ${r.volumePct}% of the plan in full` : ""}${volume}${strength}`;
     }),
+    ...(volumeSummary(a, unit) ? [`${volumeSummary(a, unit)} This is information, not a target: a change of rep range or of the number of sets or weeks moves it without the client doing better or worse.`] : []),
     ...(a.kind === "hypertrophy" && a.movements.length ? [`Sets done of planned, by movement: ${a.movements.map((m) => `${m.pattern} ${m.done}/${m.of}`).join(", ")}`] : []),
   ];
 }

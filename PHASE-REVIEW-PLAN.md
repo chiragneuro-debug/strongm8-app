@@ -693,6 +693,17 @@ Chirag asked for a critical review of the next-phase plan: the volume goal in Hy
 
 **Checks**: `import-output/.checks/plan-week-test.ts` (the weekly rule, 60 checks), `plan-rules-test.ts` (start loads, rep ranges, ladder steps, 27), `phase-card-test.ts` (the client card, 10), `draft-e2e-test.ts` (a draft built end to end from the logs, 42). The grid and the client card were looked at on a phone width with made-up data; not yet tried signed in on a real client.
 
+## Added 19 December: whole-phase volume against the phase before
+
+Chirag: "I also want the training review to show me how volume changed from the previous phase to this phase, apart from est1RM. Volume for the whole phase should be counted."
+
+- Each exercise in the Training step now has a volume figure beside its est. 1RM: load × reps on every set logged in the phase's finished weeks, against the same sum over the whole of the phase just before it (any kind), on the same machine. Reps or seconds are summed where the load isn't a plain figure (body weight, counted body weight on pull-ups, support, timed work).
+- A summary line gives the like-for-like total across the weighted exercises lifted in both phases.
+- No verdict and no target: the Result chip still comes from the est. 1RM. At the same effort 6 to 10 lifts about 15% less volume than 8 to 12 (8 reps at 75% against 10 at 71%), so the alternating rep ranges will move it on their own.
+- A % change is only worked out where the exercise was logged in the same number of weeks in both phases. On one client's real logs a 4-week phase after a 2-week one read +368% on the squat; there the two sums are shown with "4 wk vs 2" instead.
+- The AI gets the same figures (lib/ai/phase-figures.ts) with the instruction to report a large move with its cause and never to judge a phase or set a target on volume.
+- Code: `lib/phase-analysis.ts` (`volume` on each row, `total.volume`, `volumeSummary`), `components/coach/phase-analysis-rows.tsx`, `components/coach/phase-analysis.tsx`. Checks: `phase-analysis-test.ts` section 7 (12 checks).
+
 ## Still an assumption
 
 - **Est. 1RM** uses the same rule as the phase table (sets of 12 reps or
