@@ -5,10 +5,13 @@
 //           × activity factor: 1.5–1.6 for most (training days), 1.7 when they
 //           already do endurance training, +0.1 for a job on their feet
 //           Deficit −20% / Maintenance / Surplus +10%, as a ±5% range
-//   Protein (g/kg of target weight, current weight when there's no target):
-//           deficit 2.0–2.2, maintenance and surplus 1.6–2.2; built up from
-//           what they eat now by 10–20 g a week
-//   Fat 0.5 g/kg (minimum) to 1 g/kg (preferred)
+//   Protein, deficit: 2.3–3.1 g/kg DEXA lean mass (Helms 2014, ISSN 2017;
+//           lower half, 2.3–2.7, when body fat is high: men ≥25%, women ≥32%);
+//           without DEXA 2.0–2.2 g/kg of target weight (current weight when no target).
+//           Maintenance and surplus: 1.6–2.2 g/kg of target/current weight.
+//           Built up from what they eat now by 10–20 g a week.
+//   Fat: from the larger of 0.5 g/kg and 20% of kcal to the smaller of
+//        1 g/kg and 35% of kcal (AND/ACSM 2016 20–35%)
 //   Fibre 14 g per 1000 kcal (min) to 20 g per 1000 kcal (max)
 //   Carbs: what's left after mid-range protein and fat
 
@@ -22,6 +25,8 @@ export type NutritionInput = {
   heightCm: number | null;
   weightKg: number | null;
   leanKg: number | null;
+  /** DEXA body fat % (picks the lower half of the lean-mass protein range when high) */
+  bodyFat?: number | null;
   targetKg: number | null;
   trainingDays: number | null;
   activeJob: boolean;
@@ -44,8 +49,8 @@ export type NutritionSuggestion = {
   fat: Range;
   carbs: Range;
   fiber: Range;
-  proteinBasis: string;
-  proteinPerKg: Range;
+  proteinWhy: string;
+  fatWhy: string;
 };
 
 /** Activity factor: 1.5 up to 3 training days, 1.6 from 4, 1.7 with endurance training; +0.1 for a job on their feet. */
@@ -59,8 +64,8 @@ export function activityFactor(days: number | null, activeJob: boolean, enduranc
 /** Do their answers mention endurance training they already do? */
 export const soundsEndurance = (text: string | null | undefined) => /\b(marathons?|half[- ]?marathons?|running|runner|runs?\b.{0,15}(\d|once|twice)|\d+ ?k (run|race)|jog\w*|cycling|cyclist|triathl\w*|ironman|swimming|endurance)/i.test(text ?? "");
 
-/** g/kg protein for the phase */
-export const proteinPerKg = (phase: NutritionPhase) => (phase === "Calorie Deficit" ? { min: 2, max: 2.2 } : { min: 1.6, max: 2.2 });
+/** High body fat for the lean-mass protein range: ACE "obese" cut-offs */
+const highFat = (bf: number | null | undefined, sex: "male" | "female" | null) => bf != null && bf >= (sex === "female" ? 32 : 25);
 
 /** Weeks to get from what they eat to the target at 10–20 g a week */
 export function proteinBuildUp(eats: number | null, target: number) {
@@ -91,19 +96,26 @@ export function suggestNutrition(i: NutritionInput): NutritionSuggestion | null 
   const tdee = bmr * factor;
   const kcal = tdee * PHASE_FACTOR[i.phase];
   const calories = { min: r50(kcal * 0.95), max: r50(kcal * 1.05) };
+  // Protein: lean mass in a deficit when there's a DEXA, else target (or current) weight
   const pKg = i.targetKg ?? w;
-  const perKg = proteinPerKg(i.phase);
+  const weightBasis = i.targetKg ? `target weight ${i.targetKg} kg` : `current weight ${w} kg (no target weight set)`;
+  const onLean = i.phase === "Calorie Deficit" && !!i.leanKg;
+  const perKg = onLean ? { min: 2.3, max: highFat(i.bodyFat, i.sex) ? 2.7 : 3.1 } : i.phase === "Calorie Deficit" ? { min: 2, max: 2.2 } : { min: 1.6, max: 2.2 };
+  const basisKg = onLean ? i.leanKg! : pKg;
   // Rounded to 5 g without dropping under the g/kg minimum
-  const protein = { min: Math.ceil((perKg.min * pKg) / 5) * 5, max: r5(perKg.max * pKg) };
-  const fat = { min: Math.ceil((0.5 * w) / 5) * 5, max: r5(1 * w) };
+  const protein = { min: Math.ceil((perKg.min * basisKg) / 5) * 5, max: r5(perKg.max * basisKg) };
+  const proteinWhy = `Protein ${perKg.min.toFixed(1)}–${perKg.max.toFixed(1)} g/kg of ${onLean ? `lean mass ${i.leanKg} kg${perKg.max === 2.7 ? ` (lower half: body fat ${i.bodyFat}%)` : ""}` : weightBasis}`;
+  // Fat: at least 0.5 g/kg and 20% of kcal, at most 1 g/kg and 35% of kcal
+  const fatMin = Math.ceil(Math.max(0.5 * w, (0.2 * calories.min) / 9) / 5) * 5;
+  const fat = { min: fatMin, max: Math.max(fatMin, r5(Math.min(1 * w, (0.35 * calories.max) / 9))) };
+  const fatWhy = `fat from the larger of 0.5 g/kg and 20% of kcal to the smaller of 1 g/kg and 35% of kcal`;
   // Carbs: the energy left after mid-range protein and fat, at each end of the energy range
   const pMid = (protein.min + protein.max) / 2, fMid = (fat.min + fat.max) / 2;
   const carbs = { min: Math.max(0, r5((calories.min - pMid * 4 - fMid * 9) / 4)), max: Math.max(0, r5((calories.max - pMid * 4 - fMid * 9) / 4)) };
   const fiber = { min: r5((14 * calories.min) / 1000), max: r5((20 * calories.max) / 1000) };
   return {
     bmr: Math.round(bmr), bmrMethod, factor, factorWhy: i.factor ? "set by you" : auto.why, tdee: Math.round(tdee),
-    calories, protein, fat, carbs, fiber, proteinPerKg: perKg,
-    proteinBasis: i.targetKg ? `target weight ${i.targetKg} kg` : `current weight ${w} kg (no target weight set)`,
+    calories, protein, fat, carbs, fiber, proteinWhy, fatWhy,
   };
 }
 

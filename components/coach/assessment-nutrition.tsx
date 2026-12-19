@@ -100,7 +100,7 @@ export default function AssessmentNutrition({
       {s ? (
         <p className="mb-3 text-xs text-muted">
           BMR {s.bmr} kcal ({s.bmrMethod}) × {s.factor} ({s.factorWhy}) = {s.tdee} kcal maintenance.
-          {phase === "Calorie Deficit" ? " −20%." : phase === "Calorie Surplus" ? " +10%." : ""} Protein {s.proteinPerKg.min.toFixed(1)}–{s.proteinPerKg.max.toFixed(1)} g/kg of {s.proteinBasis}; fat 0.5–1 g/kg of current weight; fibre 14–20 g per 1000 kcal; carbs the rest.
+          {phase === "Calorie Deficit" ? " −20%." : phase === "Calorie Surplus" ? " +10%." : ""} {s.proteinWhy}; {s.fatWhy}; fibre 14–20 g per 1000 kcal; carbs the rest.
         </p>
       ) : (
         <p className="mb-3 rounded-lg bg-amber-tint px-2 py-1.5 text-xs text-[#9A5419]">No suggestion: needs weight, and either DEXA lean mass or height, age and sex. You can still type targets in.</p>
