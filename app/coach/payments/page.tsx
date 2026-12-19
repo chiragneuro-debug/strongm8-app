@@ -29,6 +29,9 @@ export default async function PaymentsPage() {
     sb.from("price_book").select("currency, amount_minor, effective_from").order("effective_from"),
   ]);
   const cs = (clients ?? []) as ClientRow[];
+  // Separate so the page still loads before migration 0060 is run
+  const { data: payerRows } = await sb.from("clients").select("id, payer_contacts").eq("billing_mode", "manual");
+  const payers = new Map((payerRows ?? []).map((r) => [r.id as string, (r.payer_contacts as string[] | null) ?? []]));
   const rows = (subs ?? []) as SubRow[];
   const name = new Map(cs.map((c) => [c.id, c.name]));
 
@@ -48,7 +51,7 @@ export default async function PaymentsPage() {
     .map((c) => {
       const late = !!c.paid_till && c.paid_till < today;
       return {
-        id: c.id, name: c.name, currency: c.currency, paidTill: c.paid_till, price: states.get(c.id)?.currentPrice?.amount_minor ?? null,
+        id: c.id, name: c.name, currency: c.currency, paidTill: c.paid_till, payers: payers.get(c.id) ?? [], price: states.get(c.id)?.currentPrice?.amount_minor ?? null,
         nextFrom: c.paid_till ? addDays(c.paid_till, 1) : today, overdue: late || !c.paid_till,
         label: c.paid_till ? `${late ? "Due since" : "Paid till"} ${fmtDay(late ? addDays(c.paid_till, 1) : c.paid_till)}` : "No payment recorded",
       };

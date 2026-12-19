@@ -67,6 +67,8 @@ export type RzPayment = {
   status: string;
   method: string;
   email: string | null;
+  contact?: string | null;
+  customer_id?: string | null;
   invoice_id: string | null;
   created_at: number;
   error_description: string | null;

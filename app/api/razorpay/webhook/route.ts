@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { validWebhook, toDate, toIso, type RzPayment, type RzSubscription } from "@/lib/razorpay";
 import { matchClient, saveSubscription, tidyClient } from "@/lib/billing";
 import { coachUserIds, notifyUser } from "@/lib/notify";
+import { isLoosePayment, recordLoosePayment } from "@/lib/manual-pay";
 
 // Razorpay calls this for subscription events (set up in Razorpay: Settings →
 // Webhooks, URL https://app.strongm8.com/api/razorpay/webhook, the subscription.*
@@ -41,6 +42,12 @@ export async function POST(req: Request) {
     if (pay && body.event === "payment.captured" && payNotes.purpose === "onboarding" && payNotes.client_id) {
       await recordOnboardingFee(admin, payNotes.client_id, pay);
       return NextResponse.json({ ok: true, onboarding: true });
+    }
+    // A payment link or other one-off payment: for a client who pays by hand, paid by them or a listed payer
+    if (pay && body.event === "payment.captured" && isLoosePayment(pay)) {
+      const clientId = await recordLoosePayment(admin, pay);
+      if (!clientId) await admin.from("billing_events").update({ error: "not recorded: no single manual-pay client matches this payer, or already recorded" }).eq("id", eventId);
+      return NextResponse.json({ ok: true, loose: true, matched: !!clientId });
     }
     const sub = body.payload.subscription?.entity;
     if (!sub) return NextResponse.json({ ok: true, ignored: body.event });

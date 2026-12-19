@@ -4,10 +4,9 @@
 // subscription). Chirag records each payment; it moves their Paid Till on.
 
 import { revalidatePath } from "next/cache";
-import { waitUntil } from "@vercel/functions";
 import { getViewer } from "@/lib/auth";
 import { createAdminClient, type Admin } from "@/lib/supabase/admin";
-import { cycleState, makeDraft } from "@/lib/cycle";
+import { applyManualPayment, backfillLoosePayments, contactKey } from "@/lib/manual-pay";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
@@ -46,21 +45,10 @@ export async function recordManualPayment(input: { clientId: string; amount: str
   const { data: c } = await admin.from("clients").select("id, name, currency, paid_till, timezone, billing_mode").eq("id", input.clientId).single();
   if (!c) throw new Error("Client not found.");
   if (c.billing_mode !== "manual") throw new Error("Mark them as paying by UPI first.");
-  const coversTo = addDays(input.coversFrom, weeks * 7 - 1);
-  const { error } = await admin.from("payments").insert({
-    client_id: c.id, amount_minor: Math.round(amount * 100), currency: c.currency || "INR", status: "captured", method: "upi_manual",
-    purpose: "subscription", paid_at: `${input.paidOn}T12:00:00+05:30`, covers_from: input.coversFrom, covers_to: coversTo, note: input.note.trim().slice(0, 300) || null,
+  const { paidTill } = await applyManualPayment(admin, { id: c.id, name: c.name as string, currency: c.currency as string | null, paid_till: c.paid_till as string | null, timezone: c.timezone as string | null }, {
+    amountMinor: Math.round(amount * 100), currency: (c.currency as string) || "INR", weeks, paidAt: `${input.paidOn}T12:00:00+05:30`,
+    coversFrom: input.coversFrom, note: input.note.trim().slice(0, 300) || null,
   });
-  if (error) throw new Error(error.message);
-  const paidTill = [c.paid_till as string | null, coversTo].filter(Boolean).sort().pop()!;
-  await admin.from("clients").update({ paid_till: paidTill, subscription_status: "Manual UPI" }).eq("id", c.id);
-  // A plan on hold for payment carries on straight away
-  waitUntil(
-    (async () => {
-      const st = await cycleState(admin, c.id, (c.timezone as string) || "Asia/Kolkata");
-      if (st?.due) await makeDraft(admin, c.id, c.name as string, st.weekId, st.weekNumber);
-    })().catch(() => {})
-  );
   revalidatePath("/", "layout");
   return { paidTill };
 }
@@ -77,4 +65,19 @@ export async function undoManualPayment(paymentId: string) {
     await admin.from("clients").update({ paid_till: addDays(p.covers_from as string, -1) }).eq("id", p.client_id);
   }
   revalidatePath("/", "layout");
+}
+
+/** Other people who pay for this client (phones or emails); their Razorpay payments are recorded for the client. */
+export async function setPayerContacts(clientId: string, raw: string) {
+  const admin = await coach();
+  const list = Array.from(new Set(raw.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean)));
+  const bad = list.filter((x) => !contactKey(x));
+  if (bad.length) throw new Error(`Not a phone number or email: ${bad.join(", ")}`);
+  if (list.length > 5) throw new Error("Up to 5 payers.");
+  const { error } = await admin.from("clients").update({ payer_contacts: list }).eq("id", clientId);
+  if (error) throw new Error(error.message.includes("payer_contacts") ? "Run migration 0060 first." : error.message);
+  // Payments that came in before the payer was added
+  const found = await backfillLoosePayments(admin);
+  revalidatePath("/", "layout");
+  return { found };
 }
