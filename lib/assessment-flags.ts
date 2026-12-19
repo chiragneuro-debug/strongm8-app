@@ -30,6 +30,10 @@ export function assessmentFlags(input: {
   /** Days of in-app nutrition logs in the last 14 days (retests) */
   loggedFoodDays: number;
   openRedos: number;
+  /** The round was done before clients joined through the app (no About you form then) */
+  beforeApp?: boolean;
+  /** Link that opens the results editor with this test ready to add */
+  addHref?: (test: string) => string;
 }): Flag[] {
   const f: Flag[] = [];
   const details = `/coach/clients/${input.clientId}?tab=profile&view=details`;
@@ -57,7 +61,10 @@ export function assessmentFlags(input: {
         })
         .map(([, name]) => name)
         .filter((name) => !answer(name)?.value?.trim() && !answer(name)?.notes?.trim());
-  if (missing.length) f.push({ level: "gap", text: `Tests not in: ${missing.join(", ")}.` });
+  // "6-minute walk or 3-minute step test" is a choice: the Fix link starts on the first of the pair
+  const firstOf = (name: string) => TESTS.find((t) => t.oneOf === name)?.name ?? name;
+  const add = (test: string) => input.addHref?.(test);
+  if (missing.length) f.push({ level: "gap", text: `Tests not in: ${missing.join(", ")}.`, href: add(firstOf(missing[0])) });
   const awaiting = rows.filter((r) => r.awaitingVerdict).map((r) => r.test);
   if (awaiting.length) f.push({ level: "gap", text: `Video sent, waiting for your verdict: ${awaiting.join(", ")}.` });
   if (input.openRedos) f.push({ level: "info", text: `${input.openRedos} redo${input.openRedos === 1 ? "" : "s"} asked for and not sent yet.` });
@@ -72,8 +79,8 @@ export function assessmentFlags(input: {
   if (!dexa) {
     if (input.first) f.push({ level: o?.labs_required ? "stop" : "info", text: o?.labs_required ? "DEXA not in, and you marked it needed before Week 1." : "No DEXA yet (due by Week 4): energy uses Mifflin-St Jeor, not lean mass." });
   } else {
-    if (bmdT && !bmdZ && (input.age === null || input.age < 50)) f.push({ level: "gap", text: "BMD Z-score missing: under 50 the Z-score is the one to read. Add it from the report." });
-    if (!rows.some((r) => /visceral/i.test(r.test) && r.value)) f.push({ level: "gap", text: "Visceral fat not entered from the DEXA report." });
+    if (bmdT && !bmdZ && (input.age === null || input.age < 50)) f.push({ level: "gap", text: "BMD Z-score missing: under 50 the Z-score is the one to read. Add it from the report.", href: add("Bone mineral density Z-score") });
+    if (!rows.some((r) => /visceral/i.test(r.test) && r.value)) f.push({ level: "gap", text: "Visceral fat not entered from the DEXA report.", href: add("Visceral adipose tissue") });
   }
   if (input.first && !rows.some((r) => r.section === "Bloods" && r.value))
     f.push({ level: o?.labs_required ? "stop" : "info", text: o?.labs_required ? "Bloods not in, and you marked them needed before Week 1." : "No blood tests yet (due by Week 4)." });
@@ -89,8 +96,8 @@ export function assessmentFlags(input: {
   } else if (input.loggedFoodDays < 5) f.push({ level: "gap", text: `Only ${input.loggedFoodDays} day${input.loggedFoodDays === 1 ? "" : "s"} of food logged in the last 2 weeks.` });
   if (!client.target_weight) f.push({ level: "info", text: "No target weight: protein is worked out on current weight.", href: details });
 
-  // About you (first round)
-  if (input.first && o) {
+  // About you (first round; clients from before the app never had the form)
+  if (input.first && o && !input.beforeApp) {
     const reg = o.registration ?? {};
     const blank = [["goals", "goals"], ["days", "days and times"], ["equipment", "equipment"], ["sleep", "sleep"], ["work", "work"]].filter(([k]) => !(reg[k] ?? "").trim()).map(([, l]) => l);
     if (!o.registration) f.push({ level: "gap", text: "About you not filled in." });

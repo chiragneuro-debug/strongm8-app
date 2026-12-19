@@ -104,7 +104,7 @@ export function retestState(r: Retest, today: string): "overdue" | "this_week" |
 // ---------------------------------------------------------------------------
 
 /** Rounds finished before the app took over (imported from Sheets) count however complete they were. */
-const STRICT_FROM = "2026-12-06";
+export const STRICT_FROM = "2026-12-06";
 /** Results from this many days before the retest week count towards it. */
 const EARLY_DAYS = 14;
 /** Bloods and DEXA are asked for once the last report is this old: every other retest. */

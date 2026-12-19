@@ -52,6 +52,7 @@ export default function AssessmentResultsEditor({
   intro = "Fix a typo, a date or a note, enter your verdict on a video, or add a test that's missing. The profile, goals and retest checks use what's saved here.",
   openFirst = false,
   allowNew = true,
+  addTest,
 }: {
   clientId: string;
   assessments: AssessmentRow[];
@@ -64,6 +65,8 @@ export default function AssessmentResultsEditor({
   openFirst?: boolean;
   /** offer "Add an assessment" */
   allowNew?: boolean;
+  /** open the newest assessment with this test ready to add (Fix links on the Assessment page) */
+  addTest?: string;
 }) {
   const list = [...assessments].sort((a, b) => b.number - a.number);
   const [adding, setAdding] = useState(false);
@@ -77,18 +80,19 @@ export default function AssessmentResultsEditor({
       <ul className="flex flex-col divide-y divide-line">
         {list.map((a, i) => (
           // keyed by contents so a save (or another device's) starts the drafts afresh
-          <AssessmentBlock key={`${a.id}-${a.assessment_results.length}`} a={a} videos={a.number === 1 ? videos : {}} redos={redos.filter((r) => r.assessment_id === a.id)} open={openFirst && i === 0} />
+          <AssessmentBlock key={`${a.id}-${a.assessment_results.length}-${i === 0 ? addTest ?? "" : ""}`} a={a} videos={a.number === 1 ? videos : {}} redos={redos.filter((r) => r.assessment_id === a.id)} open={(openFirst || !!addTest) && i === 0} addTest={i === 0 ? addTest : undefined} />
         ))}
       </ul>
     </Card>
   );
 }
 
-function AssessmentBlock({ a, videos, redos, open }: { a: AssessmentRow; videos: TestVideos; redos: OpenRedo[]; open: boolean }) {
+function AssessmentBlock({ a, videos, redos, open, addTest }: { a: AssessmentRow; videos: TestVideos; redos: OpenRedo[]; open: boolean; addTest?: string }) {
   const rows = [...a.assessment_results].sort((x, y) => (x.section === y.section ? x.order_index - y.order_index : SECTIONS.indexOf(x.section) - SECTIONS.indexOf(y.section)));
   const [date, setDate] = useState(a.data_entry_date ?? "");
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(rows.map((r) => [r.id, draftOf(r)])));
-  const [addFor, setAddFor] = useState<string | null>(null);
+  // A test already in this assessment is edited above, not added again
+  const [addFor, setAddFor] = useState<string | null>(addTest && !a.assessment_results.some((r) => r.test_name === addTest) ? addTest : null);
   // Asking the client to redo some tests: the ticked results, and why
   const [redo, setRedo] = useState<{ ids: string[]; reason: string } | null>(null);
   const { busy, error, saved, run } = useSave();

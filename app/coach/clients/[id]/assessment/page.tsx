@@ -11,6 +11,7 @@ import { getCoachClient, getProgram } from "@/lib/coach";
 import { Card, SectionTitle } from "@/components/ui";
 import { readRound } from "@/lib/assessment-read";
 import { assessmentFlags, type Flag } from "@/lib/assessment-flags";
+import { STRICT_FROM } from "@/lib/retest";
 import { BodyCard, ResultSections } from "@/components/assessment/read-view";
 import AssessmentNutrition from "@/components/coach/assessment-nutrition";
 import { AssessmentSetup, AssessmentShare } from "@/components/coach/assessment-setup";
@@ -33,7 +34,7 @@ const fmt = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateSt
 const flagStyle: Record<Flag["level"], string> = { stop: "bg-red-50 text-red-800", gap: "bg-amber-tint text-ink", info: "bg-paper text-muted" };
 const flagMark: Record<Flag["level"], string> = { stop: "!", gap: "•", info: "·" };
 
-export default async function AssessmentPage({ params, searchParams }: { params: { id: string }; searchParams: { n?: string } }) {
+export default async function AssessmentPage({ params, searchParams }: { params: { id: string }; searchParams: { n?: string; add?: string } }) {
   const sb = createClient();
   const admin = createAdminClient();
   const client = await getCoachClient(params.id);
@@ -88,6 +89,8 @@ export default async function AssessmentPage({ params, searchParams }: { params:
     ? assessmentFlags({
         clientId: client.id, first, client, age: read.age, body: read.body, rows: read.rows,
         onboarding: o, food, loggedFoodDays: logged.length, openRedos: redos.length, prevTests: read.prevTests,
+        beforeApp: !!read.round.date && read.round.date < STRICT_FROM,
+        addHref: (test) => `/coach/clients/${client.id}/assessment?n=${read.round.number}&add=${encodeURIComponent(test)}#add`,
       })
     : [{ level: "gap", text: "No results yet." } as Flag];
   if (needsMigration) flags.unshift({ level: "info", text: "Run migration 0058 in the SQL editor to save a note and share with the client." });
@@ -216,10 +219,10 @@ export default async function AssessmentPage({ params, searchParams }: { params:
             </div>
           )}
           {main && (
-            <details className="mt-4 border-t border-line pt-3">
+            <details id="add" open={!!searchParams.add} className="mt-4 scroll-mt-24 border-t border-line pt-3">
               <summary className="cursor-pointer text-sm font-medium text-navy">Edit results, enter video verdicts, ask for a redo</summary>
               <div className="mt-3">
-                <AssessmentResultsEditor clientId={client.id} assessments={round!.parts} videos={videos} redos={redos} title="Results" openFirst allowNew={false} />
+                <AssessmentResultsEditor clientId={client.id} assessments={round!.parts} videos={videos} redos={redos} title="Results" openFirst allowNew={false} addTest={searchParams.add} />
               </div>
             </details>
           )}
